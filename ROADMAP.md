@@ -1052,7 +1052,9 @@ and two review-found repairs beyond the plan — the catalog-migration gate had
 gone blind to its own class of defect, and the inherited `--full-refresh --to
 <horizon>` advice was off by one look.
 
-### M17 — app integration (agentic) → `0.10.0` 📐 contour — **NEXT** (pulled ahead of M15/M16, 2026-11-29)
+### M17 — app integration (agentic) → `0.10.0` 📐 designed — **NEXT** (pulled ahead of M15/M16, 2026-11-29)
+**Design session ran 2026-11-29** → [m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) (APP-1…APP-9; the text below is its input and is kept as written).
+
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the
 `abk` CLI?) and cuts the WPs. **Embedding a BI tool is explicitly OUT** (owner
@@ -1138,12 +1140,17 @@ cohort generation written through the existing exposures path, the SRM gate as
 a sanity check of our own split. **Never a default**; no-copy semantics per
 M8. Design session mandatory (boundary questions). ~3–4 sessions.
 
-> **M15–M17 have no detailed WP breakdowns yet — each opens with its own
+> **M15 and M16 have no detailed WP breakdowns yet — each opens with its own
 > design session** (verification pass → WP breakdown → design doc in
 > `docs/specs/`) before any implementation, exactly like the M7–M14 docs were
 > produced. (M13's ran on 2026-08-03 and shipped as
 > [m13-implementation-plan.md](docs/specs/m13-implementation-plan.md); M14's on
-> 2026-08-05 as [m14-implementation-plan.md](docs/specs/m14-implementation-plan.md).)
+> 2026-08-05 as [m14-implementation-plan.md](docs/specs/m14-implementation-plan.md);
+> **M17's on 2026-11-29 as
+> [m17-implementation-plan.md](docs/specs/m17-implementation-plan.md)** — ten
+> WPs (APP-1…APP-9, APP-7 split into 7a/7b), reviewed once adversarially (26
+> findings, all folded in), in three proposed cuts: `0.10.0` read + plan +
+> local path, `0.10.1` writes + proposals, `0.10.2` the web + the exit gate.)
 
 ## Post-baseline hardening (multi-arm UX + stats-core), tiered by version
 

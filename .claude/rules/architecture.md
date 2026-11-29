@@ -2108,8 +2108,12 @@ test_multi_arm_decisions.py` reproduces two persisted tables and seven read
 two-arm surfaces from a real
 `v0.8.0` checkout field for field against an enumerated 17-key addition set, and
 asserts the two deliberate moves with their direction (DEC-6 facts above).
-M17 (next), M15 and M16 are still contours,
-each opening with its own design session. The `0.6.x`
+M17 (next) has its design contract —
+[m17-implementation-plan.md](../../docs/specs/m17-implementation-plan.md)
+(APP-1…APP-9: `abkit/control/` extracted from the dashboard, planning as an
+API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
+exploratory path, writes + proposals, the web) — none of it is built yet;
+M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../docs/specs/cli-and-dx.md) "`abk plan` sizing
 gaps"); the second `0.6.x` interstitial is closed too, released as `0.6.4` —
