@@ -56,6 +56,12 @@ CI runs the full matrix on every push; keep it green.
   update it in the same PR.
 - Repo docs and code comments are English; keep comments to constraints the
   code can't show.
+- **Nothing company-specific in this repo** (m17 §6 Q7). Real deployment facts —
+  the gateway, hosts, headers, the config repository, bot and experiment names —
+  live in the private `abkit-private` repo, cloned beside this checkout at
+  `../abkit-private` (the detectkit-private pattern). Before a commit, run its
+  leak check over the change: `../abkit-private/scripts/check-leaks.sh .`
+  (`--all` audits every tracked file).
 
 ## Adding a statistical method (the plugin checklist)
 
