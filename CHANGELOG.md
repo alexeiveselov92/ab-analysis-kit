@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-29
+
 ### Added
 - **DEC-6 — the M14 exit gate** (`tests/e2e/test_multi_arm_decisions.py`, with
   the capture in `tests/e2e/_m14_baseline.py`). The milestone's №1 assertion is
@@ -250,6 +252,16 @@ number change).
   `--from`/`--to` bounds are parsed naive and compared against naive-UTC
   `end_ts`, while the YAML window is local — so the off-by-one bit on some
   timezones and not others).
+- **`statsmodels` is pinned below `0.15`.** `statsmodels 0.15.0` changed what
+  `solve_power` returns when its root finder does not converge: `0.14` returned
+  the last point it evaluated (for a t-test sample size, the solver's start
+  value `10`), `0.15` returns `nan`. abkit's sizing entries round that value to
+  an integer, so under `0.15` `abk plan` failed outright on a very large effect
+  (`cannot convert float NaN to integer`) — and so would any `0.8.0` install
+  resolving the new release. The pin keeps every sizing number on the captured
+  baseline. Treating a non-converged solve honestly (it is not a solution under
+  either version) is a number change and goes through change control; it is
+  recorded as an M15 hand-off.
 
 ## [0.8.0] - 2026-08-05
 

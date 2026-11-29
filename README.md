@@ -11,8 +11,19 @@ stabilization chart), writes them to a clean warehouse table any BI can read, an
 gives you a local cockpit to tune the analysis and a harness to prove your method is
 actually calibrated.
 
-> **Status: `0.8.0` (Alpha) — the latest on PyPI**
-> (milestones **M1–M13** shipped — M13 is the **versioned statistics**
+> **Status: `0.9.0` (Alpha) — the latest on PyPI**
+> (milestones **M1–M14** shipped — M14 is the **multi-arm decision layer**: an
+> experiment declares its baseline (`assignment.control`), every declared pair
+> gets a verdict labelled as a ship decision (vs control) or as evidence
+> (treatment vs treatment), and each main metric gets a rollup naming the leader
+> — the arm that beat the control and every other treatment — or saying why
+> none can be named. The report, the dashboard, `abk explore`, notifications and
+> the `abk run` line all read that one layer; `abk validate` calibrates the
+> contrast it actually runs, `abk plan` sizes every declared contrast, and a
+> failed SRM gate names the culprit arm. No `_ab_results` number, alpha or
+> verdict `0.8.0` issued moved (measured against a real `v0.8.0` checkout), and
+> a two-arm experiment renders exactly what it rendered before.
+> M13 is the **versioned statistics**
 > milestone: five opt-in options that each buy power or fix an interval, with
 > **no default moved** — a project that changes nothing reproduces `0.7.0` row
 > for row. `correction: holm` is uniformly more powerful than one-step
@@ -66,7 +77,8 @@ pip install ab-analysis-kit          # Python 3.10+; add a DB extra for real dat
 pip install "ab-analysis-kit[clickhouse]"   # or [postgres] / [mysql] / [all-db]
 ```
 
-(`pip install ab-analysis-kit` gets `0.8.0` — the opt-in M13 statistics (Holm,
+(`pip install ab-analysis-kit` gets `0.9.0` — the multi-arm decision layer
+(declared control, treatment-pair verdicts, per-metric leader), the opt-in M13 statistics (Holm,
 the declared contrast set, the score and Fieller intervals, the A/A sign
 column), opt-in notifications across nine channels, `abk dashboard` with its
 YAML editor, `abk ui`, CUPED-aware `abk plan` sizing, `abk plan --from-history`

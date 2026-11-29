@@ -1,7 +1,7 @@
 # abkit architecture — as built
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M13 shipped, M14 code-complete (`0.9.0` release pending)** and
+> Reflects: **M1–M14 shipped (latest `0.9.0`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -20,10 +20,12 @@
 > behind `abk validate --notify`), and the exit gate + `verdict_change`. The
 > milestone's implementation record is
 > [m12-implementation-plan.md](../../docs/specs/m12-implementation-plan.md) §7.
-> **M14 is code-complete** — DEC-1…DEC-6 merged, the multi-arm decision layer on
-> every surface, `0.9.0` not yet cut. Its record is
+> **M14 shipped as `0.9.0`** — DEC-1…DEC-6 merged and released, the multi-arm
+> decision layer on every surface (the cut also pinned `statsmodels<0.15`:
+> `0.15.0` returns `nan` from a non-converged `solve_power`). Its record is
 > [m14-implementation-plan.md](../../docs/specs/m14-implementation-plan.md).
-> Design contracts for what is being *built next* (M15–M17 of the polish track)
+> Design contracts for what is being *built next* (M17 first — reordered
+> 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
 > this file must never claim unbuilt code exists.
 > Keep in sync with `docs/` and the packaged `init-claude` payload
@@ -2077,7 +2079,8 @@ column `fpr_negative_share`, with **no default moved** and no
 `ALGORITHM_VERSION` bumped (facts above; record:
 [m13](../../docs/specs/m13-implementation-plan.md)).
 
-**Next — the polish track continues: M14–M17 → `0.9.0`…`0.12.0`** (track
+**Next — the polish track continues: M17 → `0.10.0`, then M15 → `0.11.0`, M16 →
+`0.12.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
 approved 2026-07-18; it absorbs the whole "Post-baseline hardening" backlog —
 see the track section in [ROADMAP.md](../../ROADMAP.md);
 [m7](../../docs/specs/m7-implementation-plan.md),
@@ -2092,7 +2095,7 @@ records now, and **so is
 all six WPs are merged (✅ DEC-1 the declared `control:` → ✅ DEC-2
 treatment-pair verdicts + the per-metric rollup → ✅ DEC-3 the report →
 ✅ DEC-4 dashboard·explore·notify·CLI → ✅ DEC-5 `validate`/`plan`/SRM →
-✅ DEC-6 the exit gate), **`0.9.0` release pending**, under
+✅ DEC-6 the exit gate), **released as `0.9.0`**, under
 the posture that **M14 moves no persisted number, no alpha and no verdict
 `0.8.0` already issues — with ONE deliberate exception, DEC-5's `_ab_aa_runs`
 power/achieved-MDE for multi-arm experiments, which were measuring a design
@@ -2105,7 +2108,7 @@ test_multi_arm_decisions.py` reproduces two persisted tables and seven read
 two-arm surfaces from a real
 `v0.8.0` checkout field for field against an enumerated 17-key addition set, and
 asserts the two deliberate moves with their direction (DEC-6 facts above).
-M15–M17 are still contours,
+M17 (next), M15 and M16 are still contours,
 each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../docs/specs/cli-and-dx.md) "`abk plan` sizing
