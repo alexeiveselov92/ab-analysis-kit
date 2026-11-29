@@ -378,6 +378,7 @@ spec before writing code:
 | The A/A FPR matrix (`abk validate`) | [docs/specs/aa-false-positive-matrix.md](docs/specs/aa-false-positive-matrix.md) |
 | CLI, explore cockpit, init-claude, Prefect, docs | [docs/specs/cli-and-dx.md](docs/specs/cli-and-dx.md) |
 | `abk dashboard` — the launcher discipline, the row shape, the job routes | [docs/specs/m11-implementation-plan.md](docs/specs/m11-implementation-plan.md) |
+| **The hosted backend + MCP — M17, NEXT** (`abkit/control/`, `abk serve`, stdio `abk mcp`, planning as an API, the local exploratory path; APP-1…APP-9) | [docs/specs/m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) |
 | **The multi-arm decision layer** (✅ `control:`, ✅ the verdicts + the rollup, ✅ the report, ✅ the other surfaces, ✅ validate·plan·SRM, ✅ the exit gate — an implementation record now) | [docs/specs/m14-implementation-plan.md](docs/specs/m14-implementation-plan.md) |
 | **What must be true before/after each milestone** | [docs/specs/quorum-review.md](docs/specs/quorum-review.md) (the must-fix gate) |
 

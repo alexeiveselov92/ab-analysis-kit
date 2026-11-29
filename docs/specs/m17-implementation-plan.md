@@ -1,0 +1,945 @@
+# M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
+
+> **STATUS: DRAFT (2026-11-29), reviewed.** Written in the M17 design session and
+> revised after one adversarial review round. That round produced 26 findings,
+> one of them a blocker; all are folded in, and the log is §9.
+>
+> Nothing here blocks APP-1. The open owner questions are in §6, and each has a
+> proposed answer.
+>
+> M17 was pulled ahead of M15/M16 on 2026-11-29 (maintainer). It keeps its name
+> and ships as `0.10.0`.
+>
+> **Inputs:**
+> - the owner's direction in [ROADMAP.md](../../ROADMAP.md) §M17 (#115);
+> - detectkit's RFC 0001, the hosted control plane
+>   (`../detektkit/docs/rfcs/0001-hosted-control-plane.md`), phases 1–3 as built
+>   in detectkit `0.68.0` at `027f44a`. Its `/api/v1` arrived later in `e1e41d7`
+>   and is not released yet;
+> - two code audits run at the top of the session: abkit at `f9143ee` (the
+>   `0.9.0` cut) and detectkit at the same commits.
+>
+> Every statement here about what the code does today was read, not remembered.
+>
+> **No blind re-derivation was run.** M17 adds no estimator, interval or
+> correction. Every number the platform shows comes from a function that already
+> exists.
+
+## 0. Goal, posture, and what exists
+
+### 0.1 The goal (owner, 2026-11-29)
+
+Soon:
+- analysts and product managers both work with abkit through MCP;
+- analysts have a web app with a backend to manage experiments, behind the
+  company's gateway;
+- product managers use the library in their own reports.
+
+The direction in ROADMAP §M17 fixes the shape:
+- abkit owns its backend and MCP, grown out of the UI server;
+- two access levels, operate and read;
+- planning is a set of MCP tools, including the choice of the primary and
+  guardrail metrics;
+- exploratory breakdowns are computed by the library on the caller's machine,
+  over a per-unit file, never by the server;
+- the team's rules are readable as settings;
+- BI embedding stays out, and `_ab_results` stays the contract.
+
+### 0.2 Posture: what M17 must not move
+
+**1. No statistical number moves.** There is no `ALGORITHM_VERSION` bump and no
+new method math.
+- Read tools serialize what `readout.evaluate()`, `build_report_payload` and
+  `build_experiment_row` already return.
+- Planning tools call the same `planning/sizing.py` functions, with the same
+  constants. No trajectory count or history window is ever clamped silently. An
+  over-limit request is **refused**, not shrunk, because shrinking would change
+  the number (review #18).
+- The local path calls `abkit.stats` with the same `MethodConfig` the
+  confirmatory run binds.
+
+**2. The launcher discipline of M11 extends to the platform.**
+- The server never runs the pipeline in-process. Every `run`, `validate`,
+  `unlock` and `clean` is a real `abk` subprocess.
+- The server never takes the pipeline lock. The read-only `check_lock` probe is
+  allowed, as in M11.
+- Computation happens only through named library seams: `pipeline/readout`,
+  `reporting/builder`, and `planning`. That is not a new exception. The report
+  route already runs `srm_culprit` and `srm_summary` through
+  `reporting/builder`, and the planner builds moments today.
+- The gate is an import rule. `abkit/control/` and `abkit/serve/` never import
+  `abkit.stats` directly. That rule is a new AST gate with a hostile fixture.
+  There is no existing "no statistic except via evaluate" gate to extend; the M11
+  gate covers lock names, plus one `evaluate` spy on the editor routes
+  (review #13).
+
+**3. The server holds no dataset beyond one call's working set.** Some read
+calls do materialize warehouse rows in server memory:
+- a direct-mode cohort snapshot;
+- a population window for planning.
+
+Every such call is bounded (D12). Nothing is cached across calls, and nothing
+exploratory is ever persisted (review #11).
+
+**4. Existing commands keep their behaviour.**
+- `abk plan` text output is byte-identical (APP-2 golden).
+- `abk dashboard` / `abk ui` DOM and route JSON are byte-identical.
+- The report is byte-identical.
+- Every `_ab_*` table the pipeline creates is unchanged.
+
+There are two deliberate, flagged CLI changes. Both are invisible unless an
+environment switch is set, or they are a new flag:
+- **`ABK_RESULT_LINE=1`** makes `abk run` / `abk validate` print one
+  machine-readable `::abk-result::{json}` line, carrying the per-experiment
+  status including `locked` (APP-5). That is needed because a locked
+  `abk run` exits **0**: `run.py` prints a no-op line and raises only on
+  `failed`. A job that collided with another replica would otherwise read as a
+  green success that computed nothing — the M11 lesson about a CLI that exits 0
+  on an empty selection, again (review #6).
+- **`abk plan --json`** (APP-2).
+
+**5. Optional and isolated.**
+- `abkit/control/` and `abkit/serve/` sit behind a `[serve]` extra, together with
+  the MCP SDK.
+- The pipeline, `cli.main` and `abkit.stats` never import them. This is enforced
+  by the detectkit subprocess isolation test: a fresh interpreter, and
+  `sys.modules` inspected after the import.
+- The platform's own tables are created only by `abk serve --enable-writes`.
+
+### 0.3 What exists today (audit at `f9143ee`)
+
+**No MCP layer exists yet.**
+- There is no MCP, no ASGI/HTTP-framework dependency, and no `actor`, `role` or
+  `audit` concept (`pyproject.toml`, grep).
+- So everything below is new surface.
+
+**The dashboard calls the library directly.**
+- It is a stdlib `ThreadingHTTPServer` on 127.0.0.1, authenticated with a
+  one-shot `?token=`.
+- Its routes call `overview`, `jobs`, `config_files` and `reporting` directly
+  (`tuning/dashboard_server.py:930`, `:973`).
+- APP-1 extracts those calls into `abkit/control/`.
+
+**The read seams are already library functions that do not print.**
+- `readout.evaluate(experiment, rows, *, project)` is pure, and
+  `ExperimentReadout.to_dict()` serializes it (`pipeline/readout.py:617`, `:236`).
+- `load_experiment_readout` (`notify/dispatch.py:89`).
+- `build_experiment_row(_safe)` (`tuning/overview.py:696`, `:734`).
+- `build_report_payload` (`reporting/builder.py:380`).
+- `find_calibration` (`tuning/recompute.py:274`).
+- `get_aa_runs`.
+- The read tools wrap these.
+
+**The declared-pair predicate is the same in four copies, but each surface warns
+differently.**
+- The copies: `overview.py:463`, `dispatch.py:70`, `builder.py:424-447`,
+  `session.py:511-518`.
+- `dispatch` is silent and returns `None` when only undeclared rows exist.
+- `overview` warns once.
+- `builder` counts the dropped rows per metric.
+- `session` uses `UNDECLARED_PAIR_CAUSES`.
+- `control/` therefore shares a `(kept, dropped)` helper, and every surface keeps
+  its own wording. This follows the architecture rule "each owes its own loud
+  line" (review #1).
+
+**`ProjectContext` / `load_project_context` is the nearest thing to a project
+handle (`cli/commands/_context.py:27`, `:48`).**
+- It finds the root from the cwd.
+- It raises `click.ClickException`.
+- It requires `profiles.yml`.
+- `validate_project_configs` also refuses missing or empty `experiments/` and
+  `metrics/` directories (`config/validator.py:109-150`).
+- `control.load_project(root=…)` relaxes each of those four deliberately
+  (review #2).
+
+**One `BaseDatabaseManager` holds one connection.**
+- The connection lives at `_sql_manager.py:86` / `clickhouse_manager.py:65`.
+- `InternalTablesManager` also carries per-instance state:
+  - the `next_version_ts` monotonic source (`_base.py:51-74`);
+  - lock ownership;
+  - the per-manager PK/version registration used by the insert path
+    (`_sql_manager.py:84`, `:185-193`).
+- That shapes the D12 pool and the D13 single-writer rule (review #9).
+
+**The planner is reachable only through the CLI and only prints**
+(`cli/commands/plan.py:70`, `:134`, `:313`, `:948`).
+- It needs an experiment YAML.
+- Its helpers raise click exceptions, and the command ends with `SystemExit(1)`.
+- Internally the result is already structured: `ComparisonPlan`,
+  `SizingResult`, `RuntimePlan` and `AsnResult` (`planning/sizing.py:193`).
+- APP-2 lifts the planner into an API.
+
+**`--from-history` already exists, but it measures distinct units, not a daily
+rate** (`loaders/exposure_source.py:287`, `compute/recompute_backend.py:186-221`).
+- It renders a metric over whole days before an experiment's start, without a
+  cohort, and returns per-unit aggregates over the whole window.
+- That count is distinct units over W days, not a per-day rate (review #17).
+- It yields no covariate correlation.
+- APP-2 reuses it, and the plan names exactly what it estimates.
+
+**`RecomputeBackend.render` renders the metric window only**
+(`recompute_backend.py:131-133`).
+- It takes no pre-period window, while `load_cutoff` passes `cov_window`.
+- The CUPED covariate is joined in Python, with absent units set to 0.0
+  (`metric_loader.py:88-91`).
+- APP-7b adds a `render_cutoff` that returns both renders plus the join rule
+  (review #12).
+
+**A direct-mode cohort read always runs `validate_and_snapshot`.** That pulls the
+whole cohort into memory (`exposure_source.py:343-354`; `plan.py:274-299`).
+APP-7b adds a render-only path with no snapshot (review #11).
+
+**Jobs live in memory only (`tuning/jobs.py:212`).**
+- Limits: 20 jobs, 5000 lines, one pipeline job at a time per process, no actor.
+- They spawn through `_CLI_PREFIX`, the M11 bootstrap that drops the cwd from
+  `sys.path` (`dashboard_server.py:234-260`).
+- Gates already in place: the `JOB_KINDS` whitelist, `spawn_deduped`, and
+  `JobManagerClosed`.
+- **This is the registry the platform keeps.** detectkit's spawns
+  `python -m detectkit.cli.main`, the cwd-injection shape M11 fixed (review #5).
+
+**No CLI command has `--json`** (grep). The server never parses CLI text (§0.2
+point 4).
+
+**`abk clean` takes no lock, and `abk unlock` clears locks**
+(`cli/commands/clean.py`, `unlock.py:44-49`).
+- Only the in-process `spawn_pipeline` gate keeps them from overlapping a run
+  today.
+- With several replicas, nothing does.
+- D13 has to answer this (review #15).
+
+**`abk explore` cannot be hosted as it is** (`tuning/server.py:381`, `:495`,
+`:929`).
+- It writes `_ab_aa_runs` in-process under the validate lock.
+- It shuts itself down on Apply.
+- It bakes its token into the HTML.
+- It assumes one experiment per process.
+- So explore is not hosted in M17 (D11).
+
+**There is no winsorization or cap anywhere in the stats core.**
+- D14 was arbitrated but not implemented
+  ([m4-implementation-plan.md](m4-implementation-plan.md) D14, :591).
+- A cap can be written in a metric's SQL today.
+- A cap as a method param is an M15 change-control item (D9, review #3).
+
+**What "the team's rules" resolve to.**
+- The CUPED lookback is a param of the comparison's `MethodConfig`.
+- Alpha and `desired_direction` are experiment-level and are not in
+  `method_config_id`, which is a pure function of `(name, params)`
+  (`config/method_config.py:24-66`).
+- D8 builds on this.
+
+## 1. Shape
+
+```
+ product / analyst agent ─► company MCP gateway (OAuth, groups, tool selectors) ─► /mcp      (bearer A) ┐
+                                                                                                         ├ abk serve ─┬─► project A: git checkout (refreshed, D15), _ab_* state
+ analyst browser ─► sign-in proxy (identity header) ──────────────────────────► /, /api/v1 (bearer B) ┘  (control   └─► project B …
+                                                                                                            layer)      + abk subprocesses (jobs)
+ analyst laptop ─► abk dashboard / abk ui / abk explore   (localhost — unchanged)
+ any laptop     ─► abk mcp (stdio): read tools over a local checkout + local-file analysis
+                ─► python: abkit.local.compare_file(...) ◄── per-unit file + sidecar ◄── abk export | get_unit_query
+```
+
+**`abkit/control/`** is the one layer both doors call.
+- **Queries** are reads.
+- **Actions** are mutations. Each takes an `Actor`, checks a role, and writes the
+  audit log.
+
+**`abk serve`** is one process.
+- It serves MCP over Streamable HTTP (stateless, JSON responses) at `/mcp`, the
+  versioned API at `/api/v1`, and `/health`.
+- From APP-8 it also serves the web app.
+- It serves several projects and is stateless across replicas.
+
+**`abk mcp`** (stdio) is the local door.
+- Its read tools run over a local checkout, read-only by enforced design.
+- It also carries the local-file analysis tools.
+
+## 2. Decisions
+
+The **Source** column records where each decision comes from:
+- **owner** — the 2026-11-29 direction;
+- **session** — proposed here and open to owner override (§6);
+- **port** — detectkit's as-built choice;
+- **review** — changed by the review round (§9).
+
+| # | Decision | Source |
+|---|---|---|
+| D1 | **Port RFC 0001's shape, not its code wholesale.** | owner, port, review |
+| D2 | **The command is `abk serve`.** | session (§6 Q1) |
+| D3 | **Auth v1 trusts the gateway, with one token per door.** | port, review |
+| D4 | **Read and operate run on one server, enforced twice.** | owner, port |
+| D5 | **Roles are three cumulative email lists.** | session (§6 Q6) |
+| D6 | **Config changes are proposals.** | owner, port, review |
+| D7 | **Exploratory breakdowns run on the caller's machine.** | owner |
+| D8 | **"The team's rules" are the resolved comparison, delivered signed.** | session, review |
+| D9 | **M17 has no cap or winsorization.** | session |
+| D10 | **The exploratory marker is structural.** | session |
+| D11 | **`abk explore` is not hosted in M17.** | session |
+| D12 | **Concurrency and bounds.** | session, review |
+| D13 | **Jobs and audit persist, with one writer per job.** | port, review |
+| D14 | **Release cadence.** | session (§6 Q5) |
+| D15 | **The served checkout is refreshed, and `local` mode is single-replica.** | review |
+
+### D1 — Port RFC 0001's shape, not its code wholesale
+
+Near-verbatim ports, with renames:
+- `actor`, `errors`, `roles`, `confirm`;
+- `registry`, minus its row shape;
+- `subprocess_env`;
+- the `proposals` Protocol, `ConfigChange` and the `LocalStore` skeleton;
+- `GitHubStore`;
+- the settings-validation pattern and the auth gate;
+- the `call`/`act` timeout wrappers;
+- the audit/track/flush loop and authorize→run→audit;
+- the isolation tests, the Dockerfile and the image workflow.
+
+**Kept from abkit, not ported:** the job registry, `tuning/jobs.py` with
+`_CLI_PREFIX`. Only persistence and the actor fields come from detectkit.
+
+**Rewritten:** queries, overview, experiment files, the planners and the role
+meanings.
+
+**`/api/v1` follows detectkit's `e1e41d7` design**, not a released one: GET-only,
+a strict query parser, ISO timestamps.
+
+### D2 — The command is `abk serve`
+
+- This keeps parity with `dtk serve`, so one gateway setup describes both tools.
+- Environment variables use the prefix `ABK_SERVE_*`.
+
+### D3 — Auth v1 trusts the gateway, with one token per door
+
+**One bearer per door.**
+- `ABK_SERVE_MCP_TOKEN` guards `/mcp` and nothing else.
+- `ABK_SERVE_WEB_TOKEN` guards `/` and `/api/v1` and nothing else.
+- `via` is derived from which token matched, never self-reported. A leak on one
+  door cannot forge identities on the other.
+- The `Bearer` scheme is matched case-insensitively.
+
+**Identity.**
+- The person is read from a configured identity header. It may differ per door:
+  `--mcp-identity-header`, `--web-identity-header`.
+- With no identity, a caller can only read.
+
+**Starting with writes enabled requires:**
+- an identity header on every enabled door;
+- a dedicated `ABK_SERVE_CONFIRM_SECRET`. A per-replica random secret would break
+  "preview on A, confirm on B".
+
+**Confirm tokens** bind `(action, project, target, actor, sha256(params))`.
+Without the params digest, a `preview_clean` could confirm a broader clean.
+
+**Gate details.**
+- `/health` needs no auth, touches no DB, and returns `{status, version}` only.
+  It never returns project names or the writes flag.
+- Only the `lifespan` ASGI scope bypasses the gate; websocket and every other
+  scope are refused.
+
+**Web writes get CSRF defence.** Required from APP-8:
+- the `Origin` / `Sec-Fetch-Site` must be same-origin;
+- a custom request header must be present.
+
+A full OAuth resource server stays "later".
+
+### D4 — Read and operate run on one server, enforced twice
+
+**What counts as a read.** A read writes nothing and has a bounded warehouse
+cost.
+
+**Naming is the gateway's read ceiling.**
+- Every read tool's name starts with a read verb: `^(list|get|query|plan)_`.
+- Every read tool carries `readOnlyHint`.
+- No write tool may start with a read verb, so a gateway's regex selector is a
+  reliable read-only ceiling.
+- abkit's read verbs differ from detectkit's by `plan`, which replaces `replay`.
+
+**One declaration table.**
+- One table, `(name, description, annotations, role, doors)`, defines both the
+  stdio and the hosted tools.
+- The naming test runs over the union of every tool with every switch on.
+  detectkit's naming test misses its proposal tools.
+
+**Warehouse-cost reads are rate-limited per identity.** These are the `plan_*`
+tools and `get_unit_query`. Anonymous callers get the lowest budget
+(`--anon-plan-budget`).
+
+### D5 — Roles are three cumulative email lists
+
+- `ABK_SERVE_ANALYSTS` may run and validate, and propose an experiment create or
+  change.
+- `ABK_SERVE_OPERATORS` may also unlock.
+- `ABK_SERVE_ADMINS` may also clean, and propose a delete.
+- Anyone identified is a reader. A reader may read and plan, within the budget.
+
+### D6 — Config changes are proposals
+
+**Modes and branches.**
+- `--config-writes pr|local`, with detectkit's semantics.
+- A manual run uses the default branch only.
+- A proposal covers experiment YAML only. Metrics stay deferred (UI-3).
+- Branches are named `abk/<project>/<kind>-<experiment>-<hex12>`.
+- `list_proposals` filters by project and paginates.
+
+**A proposal created from `plan_draft` is incomplete by construction** (review
+#16):
+- the draft YAML carries an explicitly unfilled assignment;
+- level 1 refuses an unfilled assignment;
+- so `propose_experiment_create` requires the caller to supply the assignment
+  SQL, or a `query_file` that exists in the repository.
+
+### D7 — Exploratory breakdowns run on the caller's machine
+
+**The local entry.** `abkit.local.compare_file(...)` takes a per-unit file plus
+its sidecar (D8) and returns an `ExploratoryResult`.
+
+**Where the file comes from:**
+- `abk export`, for an analyst with a warehouse profile;
+- the caller running the SQL that `get_unit_query` returns. The server returns
+  SQL, never rows.
+
+**What stays off the server:** nothing exploratory is written to `_ab_*`, and
+the server-side variants stay rejected.
+
+**Path scope.** The stdio tools read only under `--files-root`, which defaults to
+the cwd. An agent cannot read arbitrary local files through them (review #26).
+
+### D8 — "The team's rules" are the resolved comparison, delivered signed
+
+**What the server returns.** `get_method_settings` returns the comparison's
+settings:
+- `method`, `params`, `method_config_id`;
+- `effective_alpha`, `test_type`, `desired_direction`;
+- `covariate_lookback`;
+- plus the identity context the confirmatory row was computed under: experiment,
+  metric, pair orientation, `min_units_per_arm`.
+
+**Signing.**
+- The server **HMAC-signs** the dict with `ABK_SERVE_SETTINGS_SECRET`.
+- The library verifies the signature only when it holds that key, so a laptop
+  without the key can still run the comparison.
+- `ExploratoryResult` reports `settings_verified: bool` and the local
+  `ALGORITHM_VERSION` beside the server's.
+
+**What the check does not do.** A bare `method_config_id` comparison cannot stop
+a substitution: the id is a pure function of `(name, params)`, and alpha and
+direction are not in it. So the unsigned check is stated as an **integrity and
+version-skew check**, never as an anti-substitution guarantee (review #8).
+
+**Defaults for a metric with no experiment.** An optional, additive project-level
+`statistics.method_defaults` block (by metric type) supplies them. It touches no
+existing hash, and it is built in APP-2 (review #23).
+
+### D9 — M17 has no cap or winsorization
+
+- No cap exists today.
+- A cap as a method param belongs to M15, under change control.
+- A cap can already be written in a metric's SQL.
+
+### D10 — The exploratory marker is structural
+
+`ExploratoryResult` carries:
+- `exploratory: true`, `decision_valid: false`;
+- a fixed note: uncorrected for multiplicity, and not a decision;
+- the `method_config_id` and `settings_verified`;
+- `reproduces_row: bool | None` (APP-7a).
+
+These are fields, not prose (STAT-1's `family_divergence` lesson).
+
+### D11 — `abk explore` is not hosted in M17
+
+- Its four assumptions in §0.3 do not survive a shared server.
+- Analysts keep running it locally.
+- A follow-up could host it, with Apply turned into a proposal and validate into
+  a job.
+
+### D12 — Concurrency and bounds
+
+**The pool.**
+- Each project gets a pool of K `(manager, InternalTablesManager)` pairs:
+  `--db-pool`, default 4.
+- For the dashboard, `ProjectHandle` uses K=1 and exposes the existing
+  `db_lock`, so `TestDbLock` and the render-holds-lock tests keep their meaning
+  (review #14).
+- Each pool member registers the platform tables at checkout. Otherwise the
+  insert path degrades to a plain INSERT, which duplicate-keys.
+
+**Timeouts.**
+- Each call runs under `anyio.fail_after(--tool-timeout)`, around
+  `to_thread.run_sync(..., abandon_on_cancel=True)`. Without
+  `abandon_on_cancel`, the timeout does not fire until the thread returns.
+- Every pooled connection gets a server-side statement timeout ≤
+  `--tool-timeout`:
+  - PostgreSQL: `statement_timeout`;
+  - MySQL: `max_execution_time`;
+  - ClickHouse: `max_execution_time`.
+  So an abandoned thread ends.
+- A pair whose thread outlives 2× the timeout, or whose connection is in an
+  aborted transaction, is evicted and closed.
+- A full pool answers "busy" at once.
+
+**What a timeout means.** A timed-out write may already have spawned its job, so
+audit `error` is not the same as "nothing happened". The reply says so
+(review #10).
+
+**Bounds on warehouse reads.**
+- A cap on units materialized per call (`--max-units-per-call`).
+- A cap on how many metrics one candidate-ranking call may take.
+- A maximum history window.
+- Over a limit, the call is refused with a message (review #18).
+
+### D13 — Jobs and audit persist, with one writer per job
+
+**Tables.**
+- `_ab_jobs` and `_ab_audit_log` sit in a separate `PLATFORM_TABLES` registry.
+- They are created by `abk serve --enable-writes` only.
+- The dialect-safety and table-contract gates extend to that registry, because
+  they iterate `INTERNAL_TABLES` today (review #21).
+- They stay outside `EXPERIMENT_KEYED_TABLES`, so `abk clean` never touches them
+  (verified: `_maintenance.py:32-80`).
+
+**Job ids** are `token_hex(16)`.
+
+**One writer per job.** Every write of a job's record comes from the replica
+that spawned it: its pump thread, with one per-project version source.
+
+**Transitions are monotone.** A record never moves from `done`/`failed` back to
+`running`. Last-write-wins (LWW) on equal timestamps can otherwise resurrect a
+stale state: PostgreSQL overwrites on `<=`, and ClickHouse keeps an arbitrary row
+(review #9).
+
+**Serialization across replicas.** "One pipeline job at a time" holds across
+replicas only for `run` and `validate`, through the CLI's own `_ab_tasks` lock.
+For `clean` and `unlock`, the platform refuses while any `_ab_jobs` row for the
+project is `running` on any replica. The residual race is documented: a terminal
+`abk run` started outside the platform is invisible to it. Making `abk clean`
+take locks is a CLI change, recorded as a follow-up (review #15).
+
+### D14 — Release cadence
+
+- **`0.10.0`:** the first deployable read platform. That is APP-1, APP-2, APP-3,
+  APP-4 and APP-7a/7b.
+- **`0.10.1`:** writes and proposals, APP-5 and APP-6.
+- **`0.10.2`:** the web and the exit gate, APP-8 and APP-9.
+
+This follows the `0.6.x` precedent, so no milestone is renumbered.
+
+### D15 — The served checkout is refreshed, and `local` mode is single-replica
+
+**Refresh.**
+- `--checkout-refresh <interval>` runs a fast-forward-only `git fetch` + merge
+  per project root.
+- Then it re-resolves through the UI-1 `reload_selection` discipline. A failure
+  keeps the previous selection and warns.
+- It also runs on demand after a proposal merges, triggered by an
+  analyst-callable `refresh_project` action.
+- Without the refresh, APP-9's "propose → merge → run" would run the old YAML.
+
+**`local` mode.** `--config-writes local` is refused when the server is declared
+multi-replica (`--replicas > 1`). It is otherwise documented as single-box only
+(review #20).
+
+## 3. The MCP tool surface
+
+### Read set
+
+The name prefix is `list_|get_|query_|plan_`, and every tool carries
+`readOnlyHint`. This is the set the gateway gives stakeholders.
+
+| Tool | Returns | Seam | WP |
+|---|---|---|---|
+| `list_projects` | name, experiment/metric counts, `tables_ready`, backend | registry | 3 |
+| `list_experiments` | one row per experiment: status, headline, leader, effect + CI, p/α, elapsed, SRM, locked | `build_experiment_row_safe` | 3 |
+| `get_experiment` | the config summary: arms, control, contrasts, window, cadence, comparisons + roles | `ExperimentConfig` | 3 |
+| `get_readout` | `ExperimentReadout.to_dict()` | `load_experiment_readout` | 3 |
+| `query_series` | one pair's cumulative looks, clamped point count, ISO timestamps | `load_results` + the shared pair helper | 3 |
+| `get_calibration` | the D3 chip state + the latest A/A cells, **with the DEC-6 caveat**: the lookup does not know the pair, so a multi-arm row written before `0.9.0` is flagged (review #25) | `find_calibration`, `get_aa_runs` | 3 |
+| `list_metrics` / `get_metric` | type, columns, description, tags. SQL only under `--expose-sql`, which applies equally to `get_unit_query` (review #12) | project | 3 |
+| `get_method_settings` | the signed D8 dict | `MethodConfig`, `effective_alphas` | 7b |
+| `get_unit_query` | `render_cutoff`'s `{metric_sql, preperiod_sql, join_rule, unit_sort, sidecar}`, built on the render-only cohort path (no snapshot) | `exposure_source` / `recompute_backend` | 7b |
+| `plan_experiment` | the structured plan of an existing experiment | `planning.plan_experiment` | 3 (on APP-2) |
+| `plan_draft` | the plan of a draft + the draft YAML with an unfilled assignment | APP-2 | 3 |
+| `plan_metric_candidates` | per candidate: the history moments + the achievable MDE, sorted by sensitivity, with the caveats of APP-2 | APP-2 | 3 |
+| `get_report_link` | the hosted report URL | — | 8 |
+| `get_job` / `list_jobs` | state, log tail, the `::abk-result::` outcome | platform | 5 |
+| `get_experiment_source` / `list_proposals` | YAML + digest; open proposals for this project | config store | 6 |
+
+### Write set
+
+No write tool starts with a read verb. All of them sit behind `--enable-writes`,
+are role-checked, and are audited.
+
+| Tool | Role | WP |
+|---|---|---|
+| `run_experiment` | analyst | 5 |
+| `run_validate` | analyst | 5 |
+| `refresh_project` | analyst | 6 |
+| `preview_unlock` → `unlock` | operator | 5 |
+| `preview_clean` → `clean` | admin | 5 |
+| `propose_experiment_create` / `propose_experiment_change` | analyst | 6 |
+| `preview_delete_experiment` → `propose_experiment_delete` | admin | 6 |
+
+### Local set
+
+These run on stdio `abk mcp` only, confined to `--files-root`, with no
+warehouse.
+
+| Tool | Returns |
+|---|---|
+| `describe_file` | columns, row count, arms, nulls, and the sidecar if present |
+| `compare_file` | an `ExploratoryResult` |
+| `compare_file_segments` | the same over a column's distinct values (a bounded count), each result exploratory |
+
+## 4. Work packages
+
+One WP = one session = one PR.
+
+### APP-1 — `abkit/control/`: extract the layer
+
+There is no visible change.
+
+**Scope**
+- `control/{actor,errors,project,registry,queries,actions,serialize}.py`.
+- `load_project(root, selector, profile)`: an explicit root and `ControlError`s,
+  with the four relaxations of §0.3.
+- The D12 pool. The dashboard runs at K=1 with its `db_lock`.
+- `queries` over the read seams.
+- `actions` for the dashboard's jobs (through `tuning/jobs.py` + `_CLI_PREFIX`)
+  and the editor's save/create/delete, each taking an `Actor`.
+- The shared `(kept, dropped)` declared-pair helper, with each surface keeping
+  its own wording.
+- The dashboard rerouted through `control/`.
+
+**DoD**
+- Every M11/UI-1 dashboard test passes unchanged, `TestDbLock` included.
+- A **new** import gate: `control/` never imports `abkit.stats` or `abkit.cli`.
+  It has a hostile fixture that proves the gate bites.
+- The lock-name AST gate and the lock spy extend to `control/`.
+- Subprocess isolation: the pipeline, `abkit.stats` and `cli.main` never import
+  `control`.
+
+### APP-2 — planning as an API (+ `method_defaults`)
+
+**Scope**
+- `abkit/planning/plan.py`, `plan_experiment(handle, experiment, *, …) ->
+  ExperimentPlan`, a frozen dataclass with `to_dict()` that wraps the
+  `ComparisonPlan` list.
+- `abk plan` becomes a printer over it, with byte-identical text against a
+  captured golden.
+- `abk plan --json`.
+- `plan_draft(handle, draft)`. The draft schema covers:
+  - metrics, plus methods or `method_defaults`;
+  - arms and split, timezone, intended start, duration;
+  - `traffic_per_day` **or** history.
+
+  It builds an in-memory `ExperimentConfig` whose assignment is a marked
+  placeholder. Planning never renders the assignment, and the emitted YAML
+  carries it unfilled (D6).
+- `plan_metric_candidates`.
+- The `statistics.method_defaults` project block.
+
+**Estimators, stated exactly** (review #17)
+- **History traffic** is the distinct units in the metric's population over a
+  window **equal to the planned duration**, divided by that duration. It is an
+  upper bound on exposure only under that condition, and the plan prints it.
+- **No covariate correlation comes from history.** A CUPED candidate is ranked
+  as a plain t-test, and the plan says so.
+- **Ratio and bootstrap comparisons are refused by sizing.** They are listed as
+  "not rankable", not dropped.
+- **Guardrails are chosen for harm, not sensitivity.** The ranking says so.
+
+**DoD**
+- The text output is unchanged.
+- No `click.*` remains in `planning/`.
+- `plan_draft` over a draft equal to an existing experiment, **given the same
+  `--baseline` and `--arrival-rate` overrides**, returns that experiment's plan
+  field for field (review #16).
+- An over-limit history or candidate request is refused.
+
+### APP-3 — `abk mcp` (stdio) + the declaration table
+
+**Scope**
+- The `[serve]` extra (`mcp>=1.27,<2`, `uvicorn`), with a lazy import and a
+  friendly missing-extra error raised before any DB opens.
+- The one declaration table.
+- The read set marked WP 3 in §3, over a local checkout, and the planning tools.
+- The `init-claude` MCP registration snippet.
+
+**DoD**
+- The naming/annotation test over the declared union, every switch on.
+- Subprocess isolation.
+- An in-process MCP client e2e over the scaffolded project.
+
+### APP-4 — `abk serve` (hosted, read-only) + the image
+
+**Scope**
+- `abkit/serve/{settings,app,mcp_app,api_v1,projects}.py`.
+- Streamable HTTP (`stateless_http`, `json_response`), with DNS-rebind
+  protection off behind the gateway.
+- Multiple projects.
+- The D3 gate with per-door tokens.
+- `/health`, as in D3.
+- `/api/v1`, GET-only.
+- The D12 timeouts and budgets.
+- `Dockerfile` + `Dockerfile.dockerignore`, never a root `.dockerignore`.
+- The image workflow.
+- A deployment guide, which states plainly that the trusted header is safe only
+  behind the gateway.
+
+**DoD**
+- `TestClient` e2e:
+  - bearer refusal in any case;
+  - door separation: the MCP token is refused on `/api/v1` and vice versa;
+  - a websocket scope is refused;
+  - a timeout yields 504 with the slot released after the statement timeout.
+- A **live smoke** of the built image on PostgreSQL in Docker, plus one call
+  through the company gateway to verify its `Accept` header.
+
+### APP-7a — the local library path (parallel with APP-2…APP-4)
+
+**Scope**
+- `abkit/local/`:
+  - `read_unit_file`: CSV via stdlib, Parquet via an optional `[parquet]` extra.
+    CSV writes floats with `repr` and unit keys as `str()`.
+  - `compare_file(path, settings, *, sidecar)`.
+  - `compare_segments`.
+  - `settings_for(project_root, experiment, metric)`.
+- `abk export --select <exp> --metric <m> --at <cutoff> --out <file>`. It is
+  read-only and takes no lock, through `build_cohort_backend`. It writes:
+  - the file in canonical `str(unit)` order, with the covariate already joined
+    (absent → 0.0) and the stratum column;
+  - a **sidecar**: experiment, metric, pair orientation, `end_ts`, `n_samples`,
+    `min_units_per_arm`, the covariate-joined flag, the stratum column and the
+    method settings.
+
+  `compare_file` derives the bootstrap seed from the sidecar exactly as
+  `analyze` does.
+
+**DoD: parity, stated per family** (the review blocker, #7)
+- Over a frozen `SyntheticWarehouse` fixture, `compare_file` on `abk export`'s
+  file reproduces the persisted row at rel-1e-9 for:
+  - t-test, z-test (fraction), ratio-delta;
+  - CUPED;
+  - a stratified metric;
+  - each bootstrap family (with the derived seed).
+- Rows with `ci_kind='always_valid'` are **refused**. τ² is anchored at the
+  series' first usable look, which a single-cutoff file cannot reproduce.
+- A below-`min_units_per_arm` cutoff returns the same "withheld" outcome as the
+  pipeline.
+- Rows computed through the incremental read path compare at rel-1e-9, never
+  byte.
+- On live data, parity is **not** claimed: late data and a live cohort move.
+  `reproduces_row` is `None` there.
+- `abkit.stats` purity holds.
+
+### APP-7b — the server-side half (after APP-3)
+
+**Scope**
+- `RecomputeBackend.render_cutoff`: both renders plus the join and sort rules.
+- The render-only cohort path in `exposure_source`: no `validate_and_snapshot`;
+  `has_stratum` comes from a `LIMIT 1` probe.
+- `get_unit_query` and `get_method_settings` (signed).
+- The local MCP tools.
+- The *abk-explore-locally* `init-claude` skill. It never presents an
+  `ExploratoryResult` as a verdict.
+
+**DoD**
+- Running `get_unit_query`'s SQL through the test warehouse and feeding the
+  result to `compare_file` gives the same numbers as the APP-7a parity fixture.
+- The render-only path issues no snapshot query (counted).
+
+### APP-5 — writes: jobs, audit, roles, two-step
+
+**Scope**
+- `--enable-writes`, `PLATFORM_TABLES`, the single-writer job records (D13).
+- `RoleBook`, `Confirmer` (params-bound, its own secret).
+- `ABK_RESULT_LINE` in `abk run` / `abk validate` (§0.2 point 4).
+- The jobs and their tools:
+  - `run_experiment`, `run_validate`;
+  - `get_job` / `list_jobs`;
+  - `preview_unlock` → `unlock`, `preview_clean` → `clean`.
+
+  `clean` and `unlock` are refused while a run is active on any replica (D13).
+- `subprocess_env()` strips `ABK_SERVE_*`.
+
+**DoD**
+- Each write refuses a caller without an identity and a caller without the role.
+- Each write is audited as ok, denied or error.
+- `get_job` answers across replicas.
+- A collided `run` reports `locked`, not success.
+- The lock spy holds over every write.
+
+### APP-6 — config proposals + checkout refresh
+
+**Scope**
+- `ConfigStore` (`local` / `pr`) and `GitHubStore`, per D6.
+- `propose_experiment_*`, validated at both levels through `config_files` and
+  digest-checked.
+- The `plan_draft` → `propose_experiment_create` path, with the assignment
+  required.
+- D15's refresh and `refresh_project`.
+
+**DoD**
+- A fake-GitHub e2e.
+- **One run against a real repository with the bot token.** detectkit never did
+  this.
+
+### APP-8 — the web on the platform
+
+**Scope**
+- A **fourth committed bundle**, `assets/platform.js`, built from
+  `web/src/dashboard/` with a platform client mode: `/api/v1`, multi-project,
+  identity from the proxy.
+- The localhost `dashboard.js` stays byte-identical (review #23).
+- `/api/v1` write routes:
+  - save → proposal;
+  - job start/stop;
+  - the audit view.
+- CSRF per D3.
+- `/report/<project>/<experiment>`.
+- Under `abk-web-bundle`, added to **both** wheel namelists.
+
+**DoD**
+- Localhost dashboard unchanged.
+- A headless render of the hosted page.
+- CSRF refusal tests.
+
+### APP-9 — exit gate + release
+
+**Scope**
+- A real `uvicorn` server with a scripted gateway client, several projects.
+- The read tools agree with `abk run --report` on every verdict.
+- The product-manager path end to end:
+  `plan_metric_candidates` → `plan_draft` → `propose_experiment_create` → merge
+  → `refresh_project` → `run_experiment` → `get_readout`.
+- A whole-session spy: no in-process pipeline lock, no `abkit.stats` import from
+  `control/`/`serve/`.
+- At least two adversarial rounds.
+- The three doc bodies synced.
+- The release.
+
+## 5. Order and sizing
+
+```
+APP-1 ─► APP-2 ─► APP-3 ─► APP-4 ─────────┐
+   └──► APP-7a (parallel) ──► APP-7b ─────┴═► 0.10.0  (read + plan + local)
+APP-4 ─► APP-5 ─► APP-6 ═► 0.10.1                   (writes + proposals + refresh)
+APP-6 ─► APP-8 ─► APP-9 ═► 0.10.2                   (web + exit gate)
+```
+
+- **Size:** about 10 sessions.
+- **First usable surface:** APP-3, the stdio server on a checkout.
+- **First deployable piece:** APP-4, behind the gateway.
+
+## 6. Questions for the owner (each has a proposed answer)
+
+1. **Command name.** Proposed: `abk serve`.
+2. **Per-unit file format.** Proposed: CSV always, Parquet through an optional
+   `[parquet]` extra.
+3. **A local stdio MCP for exploratory work.** Proposed: yes. It is the one way to
+   hold an agent to the library's methods.
+4. **The repository and bot account for `pr` mode.** Needed by APP-6.
+5. **Release cadence.** Proposed: D14's three cuts.
+6. **Roles.** Proposed: D5's three lists. Membership is a deployment setting.
+7. **Nothing company-specific in this repository.** Gateway, header, host and bot
+   names live in a private deployment repo.
+8. **Settings signing (D8).** Proposed: yes, with its own secret. The alternative
+   is the weaker integrity-only check, which is simpler to deploy.
+
+## 7. Do not copy blindly (from the detectkit audit)
+
+Each item is folded into the decision named in brackets.
+
+1. The non-http ASGI scope passthrough [D3].
+2. The byte-exact `Bearer` match [D3].
+3. The confirm key derived from the bearer, and tokens that do not bind params
+   [D3].
+4. `list_proposals` ignoring the project, with no pagination [D6].
+5. 8-hex-character job ids [D13].
+6. The per-replica "one pipeline job" claim [D13].
+7. Timed-out calls with no DB-side timeout, and no `abandon_on_cancel` [D12].
+8. One connection per project [D12].
+9. Two hand-written tool sets, and unannotated stdio tools [D4].
+10. Two error-wrapping paths for reads and writes. One path is used [APP-3].
+11. `control/` importing the CLI [APP-1].
+12. The job spawn through `python -m …`. abkit keeps `_CLI_PREFIX` [D1].
+13. The `Accept` header a real gateway sends, which detectkit never verified
+    [APP-4].
+
+## 8. Doc bodies
+
+Each WP keeps three doc bodies in sync:
+- `docs/` gains a hosted-platform guide (APP-4), a local-exploration guide
+  (APP-7), and the MCP tool reference (APP-3).
+- `.claude/rules/architecture.md` gains a `control/` + `serve/` facts section
+  per WP.
+- `abkit/cli/assets/claude/` gains the MCP registration (APP-3) and the
+  *abk-explore-locally* skill (APP-7b).
+
+## 9. Review log (round 1, 2026-11-29)
+
+One independent reviewer worked over the draft plus both codebases.
+
+**Totals:** 26 findings — 1 blocker, 16 major, 9 minor. All are folded in, and
+none was rejected. Each finding was checked against the code before folding.
+The five that decided the most were re-verified by hand:
+- a locked `abk run` exits 0;
+- `abk clean` takes no lock;
+- the bootstrap seed derives from experiment, pair and cutoff;
+- `render` has no pre-period window;
+- detectkit's `api_v1` is unreleased.
+
+### Blocker
+
+- **#7.** APP-7's single rel-1e-9 parity claim would have failed for six
+  families, or needed inputs the plan never produced. It is now stated per
+  family, with a sidecar, and `always_valid` is refused.
+
+### Major
+
+- **#5.** Do not port detectkit's job spawn. Kept abkit's `_CLI_PREFIX`
+  registry.
+- **#6.** A locked run exits 0, so the platform needs a machine-readable
+  outcome. Added an env-gated result line.
+- **#8.** The `method_config_id` check could be satisfied trivially. Fixed with
+  signed settings, stated honestly.
+- **#9.** The pool broke the LWW and insert-registration invariants for
+  platform writes. Fixed with single-writer jobs and monotone transitions.
+- **#10.** Timeouts did not bound the DB call. Added a statement timeout,
+  `abandon_on_cancel` and eviction.
+- **#11.** "No dataset on the server" was overstated. Added a render-only path,
+  bounds, and a restated posture.
+- **#12.** `get_unit_query`'s seam was wrong. Added `render_cutoff`.
+- **#13.** No "statistic only via evaluate" gate exists to extend. Replaced with
+  a new import gate.
+- **#14.** The pool contradicted "dashboard tests unchanged". Fixed with K=1 and
+  the same lock.
+- **#15.** `clean`/`unlock` are not serialized by any lock. Added a cross-replica
+  refusal; a CLI fix is a follow-up.
+- **#16.** A draft cannot be a valid `ExperimentConfig` without an assignment.
+  Fixed with a placeholder plus required completion. The DoD now holds under
+  equal overrides.
+- **#17.** History traffic was misnamed. Defined the estimator and its condition,
+  plus the CUPED, ratio and bootstrap caveats.
+- **#18.** Clamping trajectories or history would move numbers. Replaced
+  clamping with refusal.
+- **#19.** Browser-path security was missing. Added per-door tokens, CSRF, a
+  minimal `/health`, a required confirm secret and params-bound tokens.
+- **#20.** No checkout refresh after a merge. Added D15.
+- **#23.** Unassigned scope. `method_defaults` moved to APP-2, web writes to
+  APP-8, and the fourth bundle is named.
+
+### Minor
+
+- **#1.** Pair-filter wording.
+- **#2.** The four load refusals.
+- **#3.** The D14 citation.
+- **#4.** `api_v1` provenance.
+- **#21.** `PLATFORM_TABLES` gates.
+- **#22.** The definition of "read".
+- **#24.** The APP-7 split.
+- **#25.** The calibration caveat.
+- **#26.** `--files-root`.
+
+A second round runs at the APP-9 exit gate, per the track discipline.
