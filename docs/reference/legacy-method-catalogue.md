@@ -1,6 +1,6 @@
 # Legacy method catalogue (reference)
 
-> Auto-extracted from the legacy engine (`analytics-data-pipelines/app/ab_testing`) by the project-initiation analysis workflow, then human-reviewed. This is a **reference** for the new engine: the algorithms we re-derive, compare against, and improve (see [../specs/statistics-baseline.md](../specs/statistics-baseline.md) and [../specs/statistics-changes.md](../specs/statistics-changes.md)). The legacy *storage/marts* layer is intentionally NOT carried over — only the math.
+> Auto-extracted from the legacy engine (`legacy/app/ab_testing`) by the project-initiation analysis workflow, then human-reviewed. This is a **reference** for the new engine: the algorithms we re-derive, compare against, and improve (see [../specs/statistics-baseline.md](../specs/statistics-baseline.md) and [../specs/statistics-changes.md](../specs/statistics-changes.md)). The legacy *storage/marts* layer is intentionally NOT carried over — only the math.
 
 
 ## Summary
@@ -23,7 +23,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### TTest (independent two-sample, delta-method via normal approx)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/ttest.py`
+- **File:** `legacy/app/ab_testing/processors/tests/ttest.py`
 - **Purpose:** Compare means of two independent Samples. Despite the name 't-test', it is actually a large-sample Z/normal-approximation test (uses sps.norm, never sps.t).
 - **Statistic:** Not an explicit t/z scalar. Builds the effect's sampling distribution as a Normal and derives p-value from it. Absolute: loc=mean_2-mean_1, scale=sqrt(var1/n1 + var2/n2). Relative: loc & scale from delta-method (see key_formula).
 - **CI & p-value:** CI: left,right = distribution.ppf([alpha/2, 1-alpha/2]) (Normal quantiles around loc). ci_length = right-left. p-value: pvalue = 2*min(distribution.cdf(0), distribution.sf(0)) -- two-sided test that the effect distribution is centered away from 0. reject = pvalue < alpha. Note: CI is symmetric (Normal) but p-value is from the same Normal evaluated at 0, so they are consistent.
@@ -36,7 +36,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### PairedTTest (paired/dependent, normal approx)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/paired_ttest.py`
+- **File:** `legacy/app/ab_testing/processors/tests/paired_ttest.py`
 - **Purpose:** Paired comparison of two equal-size, aligned Samples (Nth element of one corresponds to Nth of the other). Normal-approx, not Student-t.
 - **Statistic:** Same Normal-distribution machinery as TTest, but variance of the difference is computed elementwise on paired arrays.
 - **CI & p-value:** Identical CI/p-value scheme as TTest: ppf([alpha/2,1-alpha/2]); pvalue=2*min(cdf(0),sf(0)); reject=pvalue<alpha.
@@ -49,7 +49,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### ZTest (two-proportion z-test, pooled)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/ztest.py`
+- **File:** `legacy/app/ab_testing/processors/tests/ztest.py`
 - **Purpose:** Compare two binomial proportions (Fraction objects: count/nobs).
 - **Statistic:** z_stat = (prop_1 - prop_2) / sqrt(prop_combined*(1-prop_combined)*(1/nobs1 + 1/nobs2)), where prop_combined = (count1+count2)/(nobs1+nobs2) is the pooled proportion.
 - **CI & p-value:** p-value: pvalue = 2*min(sps.norm.cdf(z_stat), sps.norm.sf(z_stat)). CI is built SEPARATELY from the statistic using a POOLED std for the effect: std_effect = sqrt(prop_combined*(1-prop_combined)*(1/nobs1+1/nobs2)); left,right = norm.ppf([alpha/2,1-alpha/2])*std_effect + effect. reject = pvalue < alpha.
@@ -62,7 +62,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### CupedTTest (CUPED variance reduction, independent)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/cuped_ttest.py`
+- **File:** `legacy/app/ab_testing/processors/tests/cuped_ttest.py`
 - **Purpose:** CUPED (Controlled-experiment Using Pre-Experiment Data) variance reduction on two independent Samples using a covariate cov_array, then normal-approx test on adjusted values.
 - **Statistic:** Computes a single pooled theta from both samples, forms CUPED-adjusted values cup_i = array_i - theta*cov_array_i, then runs the same Normal-approx mean comparison on cup_1, cup_2.
 - **CI & p-value:** Same as TTest: ppf([alpha/2,1-alpha/2]); pvalue=2*min(cdf(0),sf(0)); reject=pvalue<alpha.
@@ -75,7 +75,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### PairedCupedTTest (CUPED, paired)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/paired_ttest_cuped.py`
+- **File:** `legacy/app/ab_testing/processors/tests/paired_ttest_cuped.py`
 - **Purpose:** CUPED variance reduction for paired/aligned equal-size Samples.
 - **Statistic:** theta computed on the DIFFERENCES of arrays and covariates; CUPED-adjust each side; Normal-approx paired comparison.
 - **CI & p-value:** Same scheme: ppf([alpha/2,1-alpha/2]); pvalue=2*min(cdf(0),sf(0)); reject=pvalue<alpha.
@@ -88,7 +88,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### BootstrapTest (classic resampling bootstrap, independent)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/bootstrap_test.py`
+- **File:** `legacy/app/ab_testing/processors/tests/bootstrap_test.py`
 - **Purpose:** Nonparametric bootstrap of an arbitrary stat_func (default np.mean) over two independent Samples, with optional stratification.
 - **Statistic:** boot_data distribution of effect across n_samples resamples. boot_i = stat_func applied row-wise to resampled matrices.
 - **CI & p-value:** CI: percentile method np.quantile(boot_data,[alpha/2,1-alpha/2]). p-value: percentile/sign-based pvalue = 2*min(np.mean(boot_data>0), np.mean(boot_data<0)) (fraction of bootstrap effects on each side of 0). reject=pvalue<alpha. NOTE: effect reported is the POINT estimate from the original arrays (stat_func(sample2)-stat_func(sample1) etc.), not the bootstrap mean, so effect can lie outside [left,right] only rarely; CI is percentile-of-bootstrap.
@@ -101,7 +101,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### PairedBootstrapTest (paired resampling bootstrap)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/paired_bootstrap_test.py`
+- **File:** `legacy/app/ab_testing/processors/tests/paired_bootstrap_test.py`
 - **Purpose:** Bootstrap for paired equal-size Samples. random_seed defaults to np.random.randint(0,2**30-1) if None.
 - **Statistic:** Same as BootstrapTest but both samples generated; effect = np.mean(boot_data) (NOT the original point estimate, unlike BootstrapTest).
 - **CI & p-value:** CI np.quantile(boot_data,[alpha/2,1-alpha/2]); pvalue=2*min(mean(boot_data>0),mean(boot_data<0)); reject=pvalue<alpha.
@@ -114,7 +114,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### PoissonBootstrapTest (Poisson-weighted bootstrap, independent)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/poisson_bootstrap_test.py`
+- **File:** `legacy/app/ab_testing/processors/tests/poisson_bootstrap_test.py`
 - **Purpose:** Fully vectorized bootstrap using Poisson(1) weights instead of index resampling (approximates multinomial resampling for large n). Memory- and speed-efficient.
 - **Statistic:** Weighted mean per replicate: np.dot(weights, sample.array) / weights.sum(axis=1), then stat_func applied to the resulting length-n_samples vector.
 - **CI & p-value:** CI np.quantile(boot_data,[alpha/2,1-alpha/2]); pvalue=2*min(mean(boot_data>0),mean(boot_data<0)); reject=pvalue<alpha.
@@ -127,7 +127,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### PairedPoissonBootstrapTest (paired Poisson bootstrap)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/paired_poisson_bootstrap_test.py`
+- **File:** `legacy/app/ab_testing/processors/tests/paired_poisson_bootstrap_test.py`
 - **Purpose:** Poisson bootstrap for paired equal-size Samples; SAME weight matrix applied to both groups (true pairing).
 - **Statistic:** stat_1 and stat_2 both use the identical weights matrix -> paired weighted means.
 - **CI & p-value:** CI np.quantile(boot_data,[alpha/2,1-alpha/2]); pvalue=2*min(mean(boot_data>0),mean(boot_data<0)); reject=pvalue<alpha.
@@ -140,7 +140,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### PostNormedBootstrapTest (ratio-metric post-normalization bootstrap, independent)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/post_normed_bootstrap_test.py`
+- **File:** `legacy/app/ab_testing/processors/tests/post_normed_bootstrap_test.py`
 - **Purpose:** Post-normalized (ratio-metric) bootstrap: normalizes the test-group statistic by the ratio of a covariate statistic, to reduce variance / handle ratio metrics (e.g. revenue-per-user normalized by a pre-period denominator).
 - **Statistic:** Bootstraps both the value stat (boot_i) and covariate stat (cov_boot_i) using cov_bootstrap=True (resamples value and cov together with same indices). Then post-norms.
 - **CI & p-value:** CI np.quantile(boot_data,[alpha/2,1-alpha/2]); pvalue=2*min(mean(boot_data>0),mean(boot_data<0)); reject=pvalue<alpha.
@@ -153,7 +153,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### PairedPostNormedBootstrapTest (paired post-normed bootstrap)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/paired_post_normed_bootstrap_test.py`
+- **File:** `legacy/app/ab_testing/processors/tests/paired_post_normed_bootstrap_test.py`
 - **Purpose:** Paired variant; despite the name it does NOT use covariate ratio normalization -- it z-score normalizes each bootstrap distribution (standardization) before differencing.
 - **Statistic:** boot_i_normed = (boot_i - mean(boot_i)) / std(boot_i) (standardize each group's bootstrap distribution), then difference/ratio.
 - **CI & p-value:** CI np.quantile(boot_data,[alpha/2,1-alpha/2]); pvalue=2*min(mean(boot_data>0),mean(boot_data<0)); reject=pvalue<alpha. effect=np.mean(boot_data).
@@ -166,7 +166,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### PoissonPostNormedBootstrapTest (Poisson + naming-mismatched normalization)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/tests/poisson_post_normed_bootstrap_test.py`
+- **File:** `legacy/app/ab_testing/processors/tests/poisson_post_normed_bootstrap_test.py`
 - **Purpose:** Named 'post-normed' but the implementation is identical to PoissonBootstrapTest -- no covariate post-normalization or standardization is actually performed.
 - **Statistic:** Weighted mean per replicate via Poisson(1) weights, same as PoissonBootstrapTest.
 - **CI & p-value:** CI np.quantile(boot_data,[alpha/2,1-alpha/2]); pvalue=2*min(mean(boot_data>0),mean(boot_data<0)); reject=pvalue<alpha.
@@ -179,7 +179,7 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 ### ZTest power/MDE helpers (fraction_utils)
 
-- **File:** `analytics-data-pipelines/app/ab_testing/utils/fraction_utils.py`
+- **File:** `legacy/app/ab_testing/utils/fraction_utils.py`
 - **Purpose:** MDE/sample-size/power for proportion tests using arcsine effect size.
 - **Statistic:** Cohen's h via proportion_effectsize; inverse arcsine transform to recover absolute MDE.
 - **CI & p-value:** N/A (power analysis, not a test).
@@ -194,27 +194,27 @@ BootstrapSamplesGenerator.process(n_samples, sample_size, stratify, cov_bootstra
 
 
 ### `get_ttest_mde / get_ttest_sample_size / get_ttest_power (sample_utils.py)`
-- **File:** `analytics-data-pipelines/app/ab_testing/utils/sample_utils.py`
+- **File:** `legacy/app/ab_testing/utils/sample_utils.py`
 - **Purpose:** MDE, required sample size, and achieved power for the (Z-approx) t-test on continuous metrics.
 - **Formula:** MDE: if size<=1 or std==0 return inf; effect_size = TTestIndPower().solve_power(power=power, nobs1=size, alpha=alpha, ratio=ratio, alternative='two-sided'); mean_adj = mean + effect_size*std; relative mde=(mean_adj-mean)/mean, absolute mde=mean_adj-mean; round to 4. sample_size: effect_size=abs(mean-mean_adj)/std with mean_adj=mean*(1+mde) (relative) or mean+mde (absolute); sample_size=TTestIndPower().solve_power(effect_size,power,alpha,ratio,'two-sided'); int(round()). power: effect_size=abs(mean-mean_adj)/std; power=solve_power(effect_size,nobs1=size,...).
 
 ### `get_cuped_ttest_mde / _sample_size / _power (sample_utils.py)`
-- **File:** `analytics-data-pipelines/app/ab_testing/utils/sample_utils.py`
+- **File:** `legacy/app/ab_testing/utils/sample_utils.py`
 - **Purpose:** Same as t-test power funcs but with variance shrunk by the covariate correlation.
 - **Formula:** adjusted_var = std**2 * (1 - correlation**2); adjusted_std = sqrt(adjusted_var). Then identical to t-test formulas but using adjusted_std in place of std. e.g. mean_adj = mean + effect_size*adjusted_std.
 
 ### `get_fraction_mde / _sample_size / _power (fraction_utils.py)`
-- **File:** `analytics-data-pipelines/app/ab_testing/utils/fraction_utils.py`
+- **File:** `legacy/app/ab_testing/utils/fraction_utils.py`
 - **Purpose:** Power analysis for proportions via Cohen's h arcsine effect size.
 - **Formula:** effect_size = proportion_effectsize(prop, prop+mde_absolute); size = NormalIndPower().solve_power(effect_size, power, alpha, 'two-sided', ratio). MDE: effect_size = solve_power(None, power, alpha, nobs1=size, ratio); mde_absolute = sin(arcsin(sqrt(prop)) + effect_size/2)**2 - prop; relative mde = mde_absolute/prop.
 
 ### `SamplePowerAnalyzer.calculate_sample_size / calculate_mde (sample_power_analyzer.py)`
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/power_analyzers/sample_power_analyzer.py`
+- **File:** `legacy/app/ab_testing/processors/power_analyzers/sample_power_analyzer.py`
 - **Purpose:** Object wrapper for continuous-metric power analysis returning a PowerAnalysisResult; mde_realism = effect_size (Cohen's d).
 - **Formula:** calculate_sample_size: mean_adj=mean*(1+mde) or mean+mde; effect_size=abs(mean-mean_adj)/std; sample_size=TTestIndPower().solve_power(effect_size,power,alpha,ratio=1,'two-sided'). calculate_mde: effect_size=solve_power(power,nobs1=sample_size,alpha,ratio=1); mean_adj=mean+effect_size*std; mde=(mean_adj-mean)/mean (relative) or mean_adj-mean. NOTE: imports from 'pipelines.ab_testing...' not 'app.ab_testing...' (path inconsistency vs the rest of the package).
 
 ### `FractionPowerAnalyzer.calculate_sample_size / calculate_mde / get_sample_size / get_mde (fraction_power_analyzer.py)`
-- **File:** `analytics-data-pipelines/app/ab_testing/processors/power_analyzers/fraction_power_analyzer.py`
+- **File:** `legacy/app/ab_testing/processors/power_analyzers/fraction_power_analyzer.py`
 - **Purpose:** Object wrapper for proportion power analysis; mde_realism = mde_absolute/fraction.std.
 - **Formula:** sample_size: mde_absolute=prop*mde or mde; effect_size=proportion_effectsize(prop,prop+mde_absolute); size=NormalIndPower().solve_power(effect_size,power,alpha,'two-sided'). mde: effect_size=solve_power(None,power,alpha,'two-sided',nobs1=size); mde_absolute=sin(arcsin(sqrt(prop))+effect_size/2)**2 - prop. Also imports from 'pipelines.ab_testing...' (path inconsistency).
 

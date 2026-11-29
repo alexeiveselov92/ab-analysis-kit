@@ -2,7 +2,7 @@
 
 > **Status:** frozen reference. This document captures the *exact* statistical
 > behaviour of the legacy A/B engine
-> (`playneta/analytics-data-pipelines` → `app/ab_testing`) so the new
+> (the legacy company pipeline, `app/ab_testing`) so the new
 > `ab-analysis-kit` can **reproduce it bit-for-bit as a baseline**, then improve
 > it deliberately and measurably (see [statistics-changes.md](statistics-changes.md)).
 >

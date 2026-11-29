@@ -1,11 +1,12 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: DRAFT (2026-11-29), reviewed.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29).** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
-> Nothing here blocks APP-1. The open owner questions are in §6, and each has a
-> proposed answer.
+> The owner answered all eight §6 questions the same day; the answers are
+> recorded there and in the decisions they settle. One thing is still to come,
+> and only APP-6 needs it: the bot account for `pr` mode.
 >
 > M17 was pulled ahead of M15/M16 on 2026-11-29 (maintainer). It keeps its name
 > and ships as `0.10.0`.
@@ -267,19 +268,19 @@ The **Source** column records where each decision comes from:
 | # | Decision | Source |
 |---|---|---|
 | D1 | **Port RFC 0001's shape, not its code wholesale.** | owner, port, review |
-| D2 | **The command is `abk serve`.** | session (§6 Q1) |
+| D2 | **The command is `abk serve`.** | owner (§6 Q1) |
 | D3 | **Auth v1 trusts the gateway, with one token per door.** | port, review |
 | D4 | **Read and operate run on one server, enforced twice.** | owner, port |
-| D5 | **Roles are three cumulative email lists.** | session (§6 Q6) |
+| D5 | **Roles are three cumulative email lists.** | owner (§6 Q6) |
 | D6 | **Config changes are proposals.** | owner, port, review |
-| D7 | **Exploratory breakdowns run on the caller's machine.** | owner |
-| D8 | **"The team's rules" are the resolved comparison, delivered signed.** | session, review |
+| D7 | **Exploratory breakdowns run on the caller's machine.** | owner (§6 Q2, Q3) |
+| D8 | **"The team's rules" are the resolved comparison, delivered signed.** | owner (§6 Q8), review |
 | D9 | **M17 has no cap or winsorization.** | session |
 | D10 | **The exploratory marker is structural.** | session |
 | D11 | **`abk explore` is not hosted in M17.** | session |
 | D12 | **Concurrency and bounds.** | session, review |
 | D13 | **Jobs and audit persist, with one writer per job.** | port, review |
-| D14 | **Release cadence.** | session (§6 Q5) |
+| D14 | **Release cadence.** | owner (§6 Q5) |
 | D15 | **The served checkout is refreshed, and `local` mode is single-replica.** | review |
 
 ### D1 — Port RFC 0001's shape, not its code wholesale
@@ -394,10 +395,22 @@ tools and `get_unit_query`. Anonymous callers get the lowest budget
 **The local entry.** `abkit.local.compare_file(...)` takes a per-unit file plus
 its sidecar (D8) and returns an `ExploratoryResult`.
 
+**One install, two ways to call it** (§6 Q3). The caller installs the library
+(`pip install "ab-analysis-kit[serve]"`, the version pinned). Then either:
+- the caller's agent writes Python against `abkit.local` directly; or
+- the caller registers the same install's stdio `abk mcp` with the agent, and
+  the agent calls the local tools of §3.
+
+Both compute on the caller's machine with the same code. The local MCP exists
+to hold an agent to the library's methods: an agent with only a file and a
+Python prompt tends to write its own test. The local MCP is not a separate
+artifact, and it is not the hosted server.
+
 **Where the file comes from:**
 - `abk export`, for an analyst with a warehouse profile;
-- the caller running the SQL that `get_unit_query` returns. The server returns
-  SQL, never rows.
+- the caller running the SQL that `get_unit_query` returns, through a warehouse
+  tool of their own (for example, a warehouse MCP's export to a file). The
+  server returns SQL, never rows.
 
 **What stays off the server:** nothing exploratory is written to `_ab_*`, and
 the server-side variants stay rejected.
@@ -415,12 +428,28 @@ settings:
 - plus the identity context the confirmatory row was computed under: experiment,
   metric, pair orientation, `min_units_per_arm`.
 
-**Signing.**
+**Signing** (§6 Q8: signed, owner 2026-11-29 — adding a signature later costs
+more than relaxing one).
 - The server **HMAC-signs** the dict with `ABK_SERVE_SETTINGS_SECRET`.
-- The library verifies the signature only when it holds that key, so a laptop
-  without the key can still run the comparison.
-- `ExploratoryResult` reports `settings_verified: bool` and the local
-  `ALGORITHM_VERSION` beside the server's.
+- **The key never leaves the server.** An HMAC key on a laptop is a key the
+  agent on that laptop can sign with, which would make the signature decorative.
+- The local path computes *from* the signed dict, never from loose params:
+  `compare_file` and the local MCP take the dict as given and carry it, with its
+  signature, verbatim into the `ExploratoryResult`.
+- Locally, `settings_verified` is `None`, meaning "not checked here". It becomes
+  `True`/`False` when the result is checked where the key lives: the read tool
+  `get_settings_check(settings, signature)` on the server. A report that
+  publishes the snapshot calls it.
+- `ExploratoryResult` also reports the local `ALGORITHM_VERSION` beside the
+  server's.
+- Named alternative, not taken: an asymmetric signature (the laptop verifies
+  with a public key). It needs a cryptography dependency, since the stdlib has
+  no Ed25519. The HMAC form is the one to relax or replace later.
+
+**What a valid signature proves.** The settings are the team's, unaltered. It
+does not prove the numbers were computed with them. An agent that writes its own
+code can attach a genuine dict to any number. Nothing on the caller's machine
+can prevent that, and the D10 marker is why it is tolerable.
 
 **What the check does not do.** A bare `method_config_id` comparison cannot stop
 a substitution: the id is a pure function of `(name, params)`, and alpha and
@@ -442,7 +471,8 @@ existing hash, and it is built in APP-2 (review #23).
 `ExploratoryResult` carries:
 - `exploratory: true`, `decision_valid: false`;
 - a fixed note: uncorrected for multiplicity, and not a decision;
-- the `method_config_id` and `settings_verified`;
+- the `method_config_id`, the signed settings dict with its signature, and
+  `settings_verified: bool | None` (`None` until the server checks it, D8);
 - `reproduces_row: bool | None` (APP-7a).
 
 These are fields, not prose (STAT-1's `family_divergence` lesson).
@@ -557,6 +587,7 @@ The name prefix is `list_|get_|query_|plan_`, and every tool carries
 | `get_calibration` | the D3 chip state + the latest A/A cells, **with the DEC-6 caveat**: the lookup does not know the pair, so a multi-arm row written before `0.9.0` is flagged (review #25) | `find_calibration`, `get_aa_runs` | 3 |
 | `list_metrics` / `get_metric` | type, columns, description, tags. SQL only under `--expose-sql`, which applies equally to `get_unit_query` (review #12) | project | 3 |
 | `get_method_settings` | the signed D8 dict | `MethodConfig`, `effective_alphas` | 7b |
+| `get_settings_check` | whether a settings dict + signature is the server's, unaltered (D8) | `hmac.compare_digest` | 7b |
 | `get_unit_query` | `render_cutoff`'s `{metric_sql, preperiod_sql, join_rule, unit_sort, sidecar}`, built on the render-only cohort path (no snapshot) | `exposure_source` / `recompute_backend` | 7b |
 | `plan_experiment` | the structured plan of an existing experiment | `planning.plan_experiment` | 3 (on APP-2) |
 | `plan_draft` | the plan of a draft + the draft YAML with an unfilled assignment | APP-2 | 3 |
@@ -739,7 +770,7 @@ There is no visible change.
 - `RecomputeBackend.render_cutoff`: both renders plus the join and sort rules.
 - The render-only cohort path in `exposure_source`: no `validate_and_snapshot`;
   `has_stratum` comes from a `LIMIT 1` probe.
-- `get_unit_query` and `get_method_settings` (signed).
+- `get_unit_query`, `get_method_settings` (signed) and `get_settings_check`.
 - The local MCP tools.
 - The *abk-explore-locally* `init-claude` skill. It never presents an
   `ExploratoryResult` as a verdict.
@@ -832,20 +863,31 @@ APP-6 ─► APP-8 ─► APP-9 ═► 0.10.2                   (web + exit gate
 - **First usable surface:** APP-3, the stdio server on a checkout.
 - **First deployable piece:** APP-4, behind the gateway.
 
-## 6. Questions for the owner (each has a proposed answer)
+## 6. Questions for the owner — answered 2026-11-29
 
-1. **Command name.** Proposed: `abk serve`.
-2. **Per-unit file format.** Proposed: CSV always, Parquet through an optional
-   `[parquet]` extra.
-3. **A local stdio MCP for exploratory work.** Proposed: yes. It is the one way to
-   hold an agent to the library's methods.
-4. **The repository and bot account for `pr` mode.** Needed by APP-6.
-5. **Release cadence.** Proposed: D14's three cuts.
-6. **Roles.** Proposed: D5's three lists. Membership is a deployment setting.
-7. **Nothing company-specific in this repository.** Gateway, header, host and bot
-   names live in a private deployment repo.
-8. **Settings signing (D8).** Proposed: yes, with its own secret. The alternative
-   is the weaker integrity-only check, which is simpler to deploy.
+All eight were answered by the owner on 2026-11-29.
+
+1. **Command name.** ✅ `abk serve` (D2).
+2. **Per-unit file format.** ✅ CSV always, Parquet through an optional
+   `[parquet]` extra (APP-7a).
+3. **A local stdio MCP for exploratory work.** ✅ Yes, as a mode of the same
+   installed library, not a separate artifact (D7). The question that prompted
+   the clarification: "does the product manager download the library, or does
+   the MCP carry the tools?" Both, and they are one install. `abk mcp` is the
+   library's own local MCP; the hosted server never computes a breakdown.
+4. **The repository and bot account for `pr` mode.** ✅ Repository identified.
+   It is named in the private deployment repo, not here (Q7). The bot account
+   is still open and blocks APP-6 only.
+5. **Release cadence.** ✅ D14's three cuts.
+6. **Roles.** ✅ D5's three lists. Membership is a deployment setting.
+7. **Nothing company-specific in this repository.** ✅ A private repo beside the
+   public checkout, in the detectkit pattern. It holds the gateway, header, host,
+   repository and bot names, plus a denylist the public repo is leak-checked
+   against before a commit.
+8. **Settings signing (D8).** ✅ Signed. The owner's reason is that relaxing a
+   signature later is cheap and adding one later is not. Answering it surfaced
+   D8's key-placement rule: the key stays on the server, and verification is
+   the `get_settings_check` read tool.
 
 ## 7. Do not copy blindly (from the detectkit audit)
 
