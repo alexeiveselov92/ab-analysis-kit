@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import itertools
 import zoneinfo
+from collections.abc import Iterable
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -921,6 +922,32 @@ class ExperimentConfig(BaseModel):
             (control, a) if b == control else (a, b)
             for a, b in itertools.combinations(self.assignment.variants, 2)
         )
+
+    def split_declared_rows(self, rows: Iterable[dict]) -> tuple[list[dict], list[dict]]:
+        """Persisted rows split into ``(kept, dropped)`` by the declared family.
+
+        THE row filter of :meth:`contrast_pairs` (m17 APP-1). Four readers
+        (the report builder, the dashboard row, notifications, the explore
+        session) each spelled it as a list comprehension. The rule is shared,
+        but the reaction to ``dropped`` is not. Each surface owes its own loud
+        line: the report counts per metric, the dashboard warns once, explore
+        names :data:`UNDECLARED_PAIR_CAUSES`, notify is silent. So this
+        returns both halves and words nothing.
+
+        It is load-bearing on all four. ``readout._filter_rows`` drops rows by
+        metric and ``method_config_id`` only, while the read-time BH/Holm
+        family is built from EVERY informative row at a cutoff. A row left
+        behind by a renamed arm, a re-oriented pair or a narrowed family would
+        therefore tighten every member's threshold. ``str()`` because a
+        warehouse driver can hand back a non-``str`` variant cell.
+        """
+        declared = set(self.contrast_pairs())
+        kept: list[dict] = []
+        dropped: list[dict] = []
+        for row in rows:
+            pair = (str(row["name_1"]), str(row["name_2"]))
+            (kept if pair in declared else dropped).append(row)
+        return kept, dropped
 
     def cadence_fits_horizon(self) -> bool:
         """Can the densest cadence step produce a cutoff inside the window?

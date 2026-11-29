@@ -1,0 +1,494 @@
+"""The mutations (m17 APP-1): every one takes an :class:`~abkit.control.actor.Actor`.
+
+Two kinds, and neither computes a statistic or takes the pipeline lock (the
+m11 launcher discipline, m17 §0.2 point 2):
+
+* **Jobs** — run / unlock / clean / explore / stop. Each spawns (or stops) a
+  real ``abk`` subprocess through abkit's own registry, ``tuning/jobs.py``, with
+  the argv of :mod:`abkit.control.commands`. The one process that locks
+  anything is the child, in its own OS process, exactly as if typed.
+* **Config edits** — save / create / delete an experiment YAML through
+  ``tuning/config_files.py`` (validate both levels → archive verbatim → atomic
+  write), then re-resolve the selection. The file is the operator's own
+  declaration, not a result, so no number derives from it.
+
+Each completed action emits one :class:`ActionEvent` through
+``ProjectHandle.on_action``. Nothing listens yet. It is the seam APP-5's audit
+log plugs into, and APP-5's role check runs before the action at the same
+place.
+
+The reply shapes and every refusal message are the dashboard's own, byte for
+byte. The dashboard's tests pin them, and they are now this layer's contract.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from abkit.control import commands
+from abkit.control.actor import Actor
+from abkit.control.errors import ConflictError, InvalidRequestError, NotFoundError
+from abkit.control.serialize import relative
+
+if TYPE_CHECKING:
+    from abkit.control.project import ProjectHandle
+    from abkit.tuning.config_files import ConfigWrite
+    from abkit.tuning.jobs import Job
+
+
+@dataclass(frozen=True)
+class ActionEvent:
+    """One completed action, for an audit sink (APP-5)."""
+
+    actor: Actor
+    action: str
+    project: str
+    target: str | None
+    detail: dict[str, Any] = field(default_factory=dict)
+
+
+def _emit(
+    handle: ProjectHandle,
+    actor: Actor,
+    action: str,
+    target: str | None,
+    **detail: Any,
+) -> None:
+    if handle.on_action is not None:
+        handle.on_action(
+            ActionEvent(
+                actor=actor, action=action, project=handle.name, target=target, detail=detail
+            )
+        )
+
+
+# ── jobs ────────────────────────────────────────────────────────────────────
+
+
+def spawn_run(
+    handle: ProjectHandle,
+    actor: Actor,
+    name: str,
+    metric: str | None,
+    *,
+    prefix: Sequence[str],
+) -> dict[str, Any]:
+    """``abk run`` on one experiment, or on ONE of its metrics.
+
+    *metric* is checked with ``ExperimentConfig.declares_metric``, the predicate
+    ``abk run --metric``'s own selection narrowing uses (m11 DASH-4a), so this
+    refusal and the CLI's idea of a valid target cannot drift.
+    """
+    experiment_path, experiment = handle.require_experiment(name)
+    if metric is not None and not experiment.declares_metric(metric):
+        declared = ", ".join(comparison.metric for comparison in experiment.comparisons)
+        raise InvalidRequestError(
+            f"'{metric}' is not a configured comparison of "
+            f"'{experiment.name}' (have: {declared})"
+        )
+    argv = commands.run_argv(
+        select=commands.verified_selector(handle.project_root, (experiment_path, experiment)),
+        metric=metric,
+        profile=handle.profile_name,
+        prefix=prefix,
+    )
+    job = _spawn_pipeline(handle, "run", argv, experiment.name, prefix)
+    _emit(handle, actor, "run", experiment.name, metric=metric, job_id=job.id)
+    return {"job_id": job.id}
+
+
+def spawn_unlock(
+    handle: ProjectHandle, actor: Actor, name: str, *, prefix: Sequence[str]
+) -> dict[str, Any]:
+    """``abk unlock`` on one experiment."""
+    return _spawn_simple(handle, actor, name, "unlock", commands.unlock_argv, prefix)
+
+
+def spawn_clean(
+    handle: ProjectHandle, actor: Actor, name: str, *, prefix: Sequence[str]
+) -> dict[str, Any]:
+    """``abk clean --execute`` on one experiment (the door owns the confirmation)."""
+    return _spawn_simple(handle, actor, name, "clean", commands.clean_argv, prefix)
+
+
+def _spawn_simple(
+    handle: ProjectHandle,
+    actor: Actor,
+    name: str,
+    kind: str,
+    build_argv: Callable[..., list[str]],
+    prefix: Sequence[str],
+) -> dict[str, Any]:
+    experiment_path, experiment = handle.require_experiment(name)
+    argv = build_argv(
+        select=commands.verified_selector(handle.project_root, (experiment_path, experiment)),
+        profile=handle.profile_name,
+        prefix=prefix,
+    )
+    job = _spawn_pipeline(handle, kind, argv, experiment.name, prefix)
+    _emit(handle, actor, kind, experiment.name, job_id=job.id)
+    return {"job_id": job.id}
+
+
+def _spawn_pipeline(
+    handle: ProjectHandle,
+    kind: str,
+    argv: list[str],
+    experiment: str,
+    prefix: Sequence[str],
+) -> Job:
+    """Spawn a one-at-a-time job, or refuse with a :class:`ConflictError`.
+
+    ``spawn_pipeline`` decides that atomically, so an advisory busy chip a
+    client polls can be stale without letting two runs start. ``JobManagerClosed``
+    passes through: ``None`` means busy, which a teardown is not.
+
+    "One at a time" holds per JobManager — per handle, per process. Across
+    replicas it holds for ``run``/``validate`` only through the CLI's own
+    ``_ab_tasks`` lock (m17 D13; the cross-replica refusal for clean/unlock is
+    APP-5's).
+    """
+    job = handle.jobs.spawn_pipeline(
+        kind,
+        commands.label_for(argv, prefix),
+        argv,
+        cwd=handle.project_root,
+        env=commands.subprocess_env(),
+        experiment=experiment,
+    )
+    if job is None:
+        raise ConflictError("a pipeline job is already running")
+    return job
+
+
+def spawn_explore(
+    handle: ProjectHandle,
+    actor: Actor,
+    name: str,
+    *,
+    prefix: Sequence[str],
+    url_timeout: float,
+    dedup_wait: float,
+) -> dict[str, Any]:
+    """Spawn an ``abk explore`` cockpit and return its URL.
+
+    Not a pipeline job: two cockpits on DIFFERENT experiments are fine (explore
+    takes no pipeline lock), so this is deduped per experiment instead of gated
+    one-at-a-time — atomically, through ``JobManager.spawn_deduped``, because a
+    double-click would otherwise start two sessions on one experiment and each
+    Apply would write the YAML from its own snapshot.
+
+    A second call for a live cockpit answers with the SAME job and URL. If the
+    URL has not been printed yet it waits for it too, on a SHORTER budget
+    (*dedup_wait*), because every waiter holds a request thread and repeat calls
+    all land on the one deduped job.
+
+    When no URL arrives, only a job THIS call spawned is stopped: the other
+    caller's session may simply be slower than our deadline. The refusal says
+    which of three things happened — the child exited without serving, our
+    deadline lapsed, or someone else's cockpit is still starting — and carries
+    the child's last lines, which is where "no computed results yet — run
+    `abk run` first" shows up.
+    """
+    experiment_path, experiment = handle.require_experiment(name)
+    argv = commands.explore_argv(
+        select=commands.verified_selector(handle.project_root, (experiment_path, experiment)),
+        profile=handle.profile_name,
+        prefix=prefix,
+    )
+    job, created = handle.jobs.spawn_deduped(
+        "explore",
+        commands.label_for(argv, prefix),
+        argv,
+        cwd=handle.project_root,
+        env=commands.subprocess_env(),
+        experiment=experiment.name,
+    )
+    url = handle.jobs.url_for(job)
+    if url is None:
+        budget = url_timeout if created else min(url_timeout, dedup_wait)
+        line = handle.jobs.wait_for_line(
+            job, lambda text: commands.explore_url(text) is not None, budget
+        )
+        url = None if line is None else commands.explore_url(line)
+    if url is None:
+        # Snapshot BEFORE the stop, or the stop's own status change races the
+        # message: the wait ends for two different reasons and only the job
+        # knows which. Inferring it from `created` would tell a second caller
+        # that a dead cockpit "is still starting".
+        snapshot = handle.jobs.snapshot(job, 0)
+        if created:
+            handle.jobs.stop(job.id)
+        if snapshot["status"] != "running":
+            what = f"exited without serving ({snapshot['status']})"
+        elif created:
+            what = "did not start in time"
+        else:
+            what = "is still starting (another tab launched it)"
+        tail = "\n".join(snapshot["lines"][-20:])
+        raise InvalidRequestError(
+            f"the explore cockpit for {experiment.name} {what} — output:\n{tail}"
+        )
+    handle.jobs.set_url(job, url)
+    if created:
+        _emit(handle, actor, "explore", experiment.name, job_id=job.id)
+    return {"job_id": job.id, "url": url}
+
+
+def stop_job(handle: ProjectHandle, actor: Actor, job_id: str) -> dict[str, Any]:
+    """SIGTERM a job now, SIGKILL after the grace.
+
+    Unknown id is a :class:`NotFoundError`; a job that is no longer running is
+    a 400. Conflating the two reads as "your id is wrong" for a job that simply
+    finished a moment earlier.
+    """
+    job = handle.jobs.get(job_id)
+    if job is None:
+        raise NotFoundError(f"unknown job: {job_id}")
+    if not handle.jobs.stop(job_id):
+        raise InvalidRequestError(f"job {job_id} is not running")
+    _emit(handle, actor, "stop", job.experiment, job_id=job_id)
+    return {"ok": True}
+
+
+# ── config edits ────────────────────────────────────────────────────────────
+
+
+def save_experiment(
+    handle: ProjectHandle,
+    actor: Actor,
+    name: str,
+    text: str,
+    *,
+    digest: str | None,
+    force: bool,
+    max_bytes: int,
+) -> dict[str, Any]:
+    """Overwrite one experiment's YAML with *text*, verbatim.
+
+    ``config_files`` validates it (level 1 + the §8 matrix), archives the
+    previous bytes and writes atomically. Two refusals precede the write and
+    neither is the file system's: a job running on this experiment
+    (:func:`_refuse_if_busy`), and a *digest* that no longer matches disk.
+    *max_bytes* is the door's transport cap (:func:`_refuse_truncated`).
+    """
+    from abkit.tuning import config_files
+
+    experiment_path, experiment = handle.require_experiment(name)
+    _refuse_if_busy(handle, experiment.name)
+    _refuse_truncated(experiment_path, max_bytes)
+    written = _edit(
+        handle,
+        f"write {experiment.name}'s config",
+        lambda: config_files.update_experiment_file(
+            project_root=handle.project_root,
+            project=handle.project,
+            path=experiment_path,
+            text=text,
+            expected_digest=digest,
+            force=force,
+        ),
+    )
+    reply = _write_reply(handle, written)
+    if written.renamed_from is not None:
+        reply["warnings"] = [
+            *reply["warnings"],
+            f"the experiment was renamed {written.renamed_from} → "
+            f"{written.config.name}: its persisted rows are still keyed by the OLD "
+            "name, so the new one starts with no history (`abk clean "
+            "--orphaned-experiments` prunes the old rows)",
+        ]
+    _emit(handle, actor, "save", experiment.name, renamed_to=written.config.name)
+    return reply
+
+
+def create_experiment(
+    handle: ProjectHandle, actor: Actor, text: str, *, folder: str, force: bool
+) -> dict[str, Any]:
+    """Write a new experiment YAML (file name from its own ``name:``).
+
+    Nothing is looked up in the served index — that is the point of a create —
+    so the uniqueness check that stands in for it covers the WHOLE project, not
+    the served selection.
+    """
+    from abkit.tuning import config_files
+
+    written = _edit(
+        handle,
+        "create a config",
+        lambda: config_files.create_experiment_file(
+            project_root=handle.project_root,
+            project=handle.project,
+            text=text,
+            folder=folder,
+            force=force,
+        ),
+    )
+    reply = _write_reply(handle, written)
+    if handle.experiment_entry(written.config.name) is None:
+        # Created, but outside this handle's selection: it will not appear in
+        # the list, and a silent absence reads as a failed create.
+        reply["warnings"] = [
+            *reply["warnings"],
+            f"{written.config.name} was created but is outside this {handle.scope_label}, "
+            "so it is not in the list — restart `abk dashboard` without "
+            "the --select/--exclude that filters it out",
+        ]
+        reply["in_selection"] = False
+    _emit(handle, actor, "create", written.config.name)
+    return reply
+
+
+def delete_experiment(
+    handle: ProjectHandle, actor: Actor, name: str, *, digest: str | None
+) -> dict[str, Any]:
+    """Archive one experiment's YAML, then remove it.
+
+    Only the file goes. The experiment's rows stay in ``_ab_results`` /
+    ``_ab_unit_state`` until ``abk clean --orphaned-experiments`` prunes them,
+    and the reply says so: a delete that quietly stranded a warehouse series
+    would be the silent half of a destructive action.
+    """
+    from abkit.control.queries import selection_entries
+    from abkit.tuning import config_files
+
+    experiment_path, experiment = handle.require_experiment(name)
+    _refuse_if_busy(handle, experiment.name)
+    archived = _edit(
+        handle,
+        f"delete {experiment.name}'s config",
+        lambda: config_files.delete_experiment_file(
+            project_root=handle.project_root,
+            project=handle.project,
+            path=experiment_path,
+            expected_digest=digest,
+        ),
+    )
+    warnings = handle.reload()
+    _emit(handle, actor, "delete", experiment.name)
+    return {
+        "name": experiment.name,
+        "path": relative(experiment_path, handle.project_root),
+        "archived": relative(archived, handle.project_root),
+        "warnings": [
+            *warnings,
+            f"the YAML is gone, but {experiment.name}'s persisted rows are not — "
+            "run `abk clean --orphaned-experiments` to prune them",
+        ],
+        "experiments": selection_entries(handle),
+    }
+
+
+def reload_selection(handle: ProjectHandle, actor: Actor) -> dict[str, Any]:
+    """Re-read the project's configs from disk, and say what changed nothing.
+
+    The manual form of what every editor action does implicitly: an experiment
+    added, edited or removed OUTSIDE this door (an editor, a ``git pull``, an
+    ``abk explore`` Apply) reaches the selection without a restart. Not
+    emitted as an action: it writes nothing.
+    """
+    from abkit.control.queries import selection
+
+    warnings = handle.reload()
+    reply = selection(handle)
+    reply["warnings"] = warnings
+    return reply
+
+
+def _edit(handle: ProjectHandle, what: str, action: Callable[[], Any]) -> Any:
+    """Run one editor mutation: serialized, and with honest failures.
+
+    **The lock.** ``update_experiment_file`` checks the digest, then spends the
+    whole two-level validation (25–180 ms measured) before its ``os.replace`` —
+    a check-then-act wide enough that two tabs saving the same file both
+    answered 200 with one edit surviving. Serializing the seam closes it; it is
+    a process-local mutex, not the pipeline lock.
+
+    **The message.** A door's generic ``OSError`` branch may say "could not
+    start a subprocess", which is true of a job and a lie here — a full disk or
+    a read-only ``experiments/`` would be reported as a spawn failure.
+    """
+    with handle.editor_lock:
+        try:
+            return action()
+        except OSError as exc:
+            raise RuntimeError(
+                f"could not {what} under {handle.project_root}: {type(exc).__name__}: {exc}"
+            ) from exc
+
+
+def _refuse_truncated(path: Path, max_bytes: int) -> None:
+    """Refuse to write over a file the read could only show in part.
+
+    :func:`~abkit.control.queries.experiment_source` reports ``editable: false``
+    past the door's cap, and a client may hide Save — but the layer has to
+    enforce it too, or a request that skips the client (or omits ``digest``,
+    which is optional) replaces an 800 kB file with the 512 kB prefix it was
+    shown.
+    """
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return  # the write itself will report it, with the right message
+    if size > max_bytes:
+        raise InvalidRequestError(
+            f"{path.name} is {size} bytes, larger than the {max_bytes}-byte "
+            "editing cap — this page could only show a prefix of it, and saving "
+            "that back would drop the rest; edit it in your editor"
+        )
+
+
+def _refuse_if_busy(handle: ProjectHandle, experiment: str) -> None:
+    """Refuse to edit an experiment this handle is currently running.
+
+    Not a lock — a lock is exactly what this layer may not take. It is the
+    narrow, honest check a launcher CAN make: it knows the jobs it spawned
+    itself. A running ``abk run`` has already read the config it is executing
+    (a save would land in a file whose results were computed from the previous
+    text), and a live ``abk explore`` will write its OWN merged document on
+    Apply, discarding whatever was saved here.
+
+    A job started from a terminal is invisible to this check — said plainly
+    rather than papered over; the digest catches the explore half of that after
+    the fact, and refuses the save instead of losing it.
+    """
+    from abkit.tuning.jobs import JOB_KINDS
+
+    for kind in sorted(JOB_KINDS):
+        job = handle.jobs.running_job_for(kind, experiment)
+        if job is not None:
+            raise ConflictError(
+                f"{experiment} has a running '{kind}' job ({job.label}) — stop it "
+                "before editing the config it is using, or the two will disagree "
+                "about what ran"
+            )
+
+
+def _write_reply(handle: ProjectHandle, written: ConfigWrite) -> dict[str, Any]:
+    """The common save/create reply: what landed, plus the refreshed selection.
+
+    The reload runs HERE, between the write and the reply, so a client never
+    has to poll to find out whether the experiment it just edited still exists.
+    """
+    from abkit.control.queries import selection_entries
+
+    reload_warnings = handle.reload()
+    return {
+        "name": written.config.name,
+        "path": relative(written.path, handle.project_root),
+        "archived": (
+            None if written.archived is None else relative(written.archived, handle.project_root)
+        ),
+        # The bytes THIS write produced — never a re-read (`ConfigWrite.digest`
+        # says why): a re-read would hand this editor a token certifying some
+        # other writer's text, and its next save would then pass the digest
+        # check while clobbering that writer.
+        "digest": written.digest,
+        "renamed_from": written.renamed_from,
+        "in_selection": handle.experiment_entry(written.config.name) is not None,
+        "warnings": [*written.warnings, *reload_warnings],
+        "experiments": selection_entries(handle),
+    }

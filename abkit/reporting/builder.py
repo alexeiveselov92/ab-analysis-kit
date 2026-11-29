@@ -422,7 +422,6 @@ def build_report_payload(
     variants = list(experiment.assignment.variants)
 
     pair_order = experiment.contrast_pairs()
-    declared_pairs = set(pair_order)
     ready = tables.results_table_exists()
     declared_by_comparison: dict[str, list[dict]] = {}
     rows_by_comparison: dict[str, list[dict]] = {}
@@ -439,11 +438,9 @@ def build_report_payload(
         # `contrasts: vs_control` narrowing the family — m13 STAT-1b) are not
         # chartable; drop them from EVERY payload surface — series, look,
         # period, latest-row method block — loudly, never silently
-        declared = [
-            row for row in loaded if (str(row["name_1"]), str(row["name_2"])) in declared_pairs
-        ]
-        if len(declared) != len(loaded):
-            stale_by_metric[comparison.metric] = len(loaded) - len(declared)
+        declared, dropped = experiment.split_declared_rows(loaded)
+        if dropped:
+            stale_by_metric[comparison.metric] = len(dropped)
         declared_by_comparison[comparison.metric] = declared
         # the chart + verdict are as-of the window; the SRM block is not
         rows_by_comparison[comparison.metric] = _window_filter(declared, start, end)

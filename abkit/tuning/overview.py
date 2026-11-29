@@ -470,12 +470,12 @@ def _declared_pairs_only(experiment: ExperimentConfig, rows: Sequence[dict]) -> 
     Rows left behind by a mid-flight arm rename — or by narrowing the family to
     ``contrasts: vs_control`` (m13 STAT-1b) — would otherwise inflate the
     family and tighten every member's threshold, so the dashboard would
-    contradict ``abk run --report`` on identical rows. All three copies read
-    the set from ``ExperimentConfig.contrast_pairs()``, so they cannot
-    disagree about what is declared.
+    contradict ``abk run --report`` on identical rows. Every reader splits
+    through ``ExperimentConfig.split_declared_rows`` (m17 APP-1), so they cannot
+    disagree about what is declared; only the warning is this surface's own.
     """
-    declared = set(experiment.contrast_pairs())
-    return [row for row in rows if (str(row["name_1"]), str(row["name_2"])) in declared]
+    kept, _dropped = experiment.split_declared_rows(rows)
+    return kept
 
 
 def _declared_pair_warning(experiment: ExperimentConfig, dropped: int) -> tuple[str, ...]:

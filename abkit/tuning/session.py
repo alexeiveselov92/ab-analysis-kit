@@ -508,13 +508,10 @@ def load_session(
         # engine's sequential-reload warning for a contrast the experiment does
         # not claim. The payload half already filters (it is built by
         # `reporting/builder.py`); this is the recompute half.
-        declared_pairs = set(experiment.contrast_pairs())
-        rows = [
-            row for row in loaded_rows if (str(row["name_1"]), str(row["name_2"])) in declared_pairs
-        ]
-        if len(rows) != len(loaded_rows):
+        rows, dropped = experiment.split_declared_rows(loaded_rows)
+        if dropped:
             session.warnings.append(
-                f"{metric.name}: ignored {len(loaded_rows) - len(rows)} persisted rows for "
+                f"{metric.name}: ignored {len(dropped)} persisted rows for "
                 f"variant pairs outside the declared contrast set ({UNDECLARED_PAIR_CAUSES})"
             )
         cutoffs = sorted({row["end_ts"] for row in rows if row.get("end_ts") is not None})
