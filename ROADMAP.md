@@ -1082,6 +1082,45 @@ and operators point their own Grafana/Metabase/Superset/Lightdash at it. Parked
 items are re-evaluated here (other DBs — REPORT #15). Estimate ~4+ sessions,
 conditional until the design session.
 
+**Owner direction (2026-11-29) — input to the design session, not yet a design.**
+The form question above is answered in outline; the session verifies it against
+the code and cuts the WPs.
+
+- **abkit owns its own backend and MCP**, the way detectkit's grew: the backend
+  grows out of the existing UI server, and a full MCP server sits on it, meant
+  to be deployed behind an organisation's MCP gateway. A team's other services
+  (schedulers, report stores, agent platforms) are *clients* of it — abkit's
+  logic is not re-implemented in them.
+- **Two access levels on the same server.** *Operate* (analysts): create and
+  change experiment configs, start and repeat a computation. *Read* (everyone
+  else): read confirmatory results and plan an experiment — no config writes,
+  no choice of method.
+- **Planning as MCP tools**, for people who are not analysts: sizing, MDE,
+  power, horizon, and the choice of a primary metric and the additional
+  (guardrail) ones, including from a metric's history. Planning needs no
+  dataset of the caller's, so it runs on the server. Its output must be
+  structured enough to be gathered into a report and to become the experiment
+  config later.
+- **Exploratory breakdowns are NOT computed by the server.** A person's own
+  slices (a segment, a sub-population, a bootstrap over their dataset) are
+  research: many of them, agreed in advance not to be about significance. They
+  are computed **on the caller's machine by the library**, on a per-unit dataset
+  exported once to a file by whatever gives the caller data access — the file is
+  the cache, repeats with other parameters do not query the warehouse again, and
+  nothing of research is written to `_ab_results` or any abkit table. Rejected:
+  a server-side "compute this segment" tool, and a server computing by a link to
+  the caller's file — both put research load and research clutter on the
+  production tool.
+- **So the library needs a first-class local path**: a documented entry that
+  takes a per-unit table (unit, arm, value, optional covariate) from a file and
+  runs a method on it, and **the team's rules readable as settings** (method,
+  covariate window, cap) so that a local computation is the same method the
+  confirmatory run uses rather than the agent's own. Every such result carries
+  an "exploratory, not valid for a decision" marker. Whether that path is also
+  offered as a *local* MCP server (stdio, like `dtk mcp`), which would hold an
+  agent to the library's methods, is for the design session.
+- Unchanged: embedding a BI tool stays OUT; `_ab_results` stays the contract.
+
 > **M15–M17 have no detailed WP breakdowns yet — each opens with its own
 > design session** (verification pass → WP breakdown → design doc in
 > `docs/specs/`) before any implementation, exactly like the M7–M14 docs were
