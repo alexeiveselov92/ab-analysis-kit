@@ -1,10 +1,10 @@
 # M14 Implementation Plan — the multi-arm decision layer → `0.9.0`
 
-> **STATUS: CODE-COMPLETE (2026-08-07); the `0.9.0` RELEASE IS STILL PENDING.**
+> **STATUS: SHIPPED — released as `0.9.0` (2026-11-29).**
 > Every WP is shipped — DEC-1 the declared baseline, DEC-2 the decision layer,
 > DEC-3 the report, DEC-4 the other four surfaces, DEC-5 the supporting
-> instruments, and DEC-6 the exit gate + docs. `abkit.__version__` is still
-> `0.8.0` and nothing is tagged. This file is now an **implementation record**
+> instruments, and DEC-6 the exit gate + docs (code-complete 2026-08-07; the
+> cut also pinned `statsmodels<0.15`, see the CHANGELOG). This file is an **implementation record**
 > (the m9–m13 shape): the per-WP "as built" blocks are what the build learned,
 > and they are authoritative where they contradict the design below.
 >

@@ -195,8 +195,11 @@ The post-`0.1.x` plan, **approved 2026-07-18**: the code-verified pain audit
 held verbatim, four corrections recorded in the audit's banner and in the
 affected milestone docs) **plus the entire post-baseline hardening backlog
 below** (maintainer decision), laid out as milestones M7–M17. **One minor
-release per milestone** (M7→`0.2.0` … M17→`0.12.0`), each published to PyPI
-(tag → `publish.yml`). Neither 1.0 nor 2.0 is part of this track — 1.0 = the
+release per milestone** (M7→`0.2.0` … M14→`0.9.0`), each published to PyPI
+(tag → `publish.yml`). **Reordered 2026-11-29 (maintainer):** M17 (app
+integration — the hosted backend + MCP) is pulled ahead and ships as `0.10.0`;
+M15 follows as `0.11.0` and M16 as `0.12.0`. The milestone NAMES are kept,
+because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
 polished library, 2.0 = the finished product; both come later. The plan itself
 passed a 3-critic adversarial review (11 findings, incl. 1 blocker — folded in
 below and in the milestone docs). Core (M7–M12): ~42 sessions; extension
@@ -960,7 +963,7 @@ before STAT-3 — D17.) ~5–6 sessions, of which the correction layer (STAT-1c,
 STAT-1b, STAT-2, STAT-1), the guard (STAT-3a) and the proportion interval
 (STAT-3) are done.
 
-### M14 — multi-arm decision layer (bucket B, decisions) → `0.9.0` ✅ code-complete (release pending)
+### M14 — multi-arm decision layer (bucket B, decisions) → `0.9.0` ✅ SHIPPED (DEC-1…DEC-6; released, on PyPI)
 An explicit `control:` field (✅ **shipped — DEC-1**);
 experiment-level winner rollup on `ExperimentReadout` (✅ DEC-2);
 treatment-vs-treatment verdicts (✅ DEC-2); a cross-arm overview in report
@@ -1047,33 +1050,9 @@ replacing four surface-local copies of the cause list, a `control` key in the
 report payload so the report/explore headers stop claiming "first = control",
 and two review-found repairs beyond the plan — the catalog-migration gate had
 gone blind to its own class of defect, and the inherited `--full-refresh --to
-<horizon>` advice was off by one look. 
-### M15 — new methods (bucket C, statistics) → `0.10.0` 📐 contour
-Student-t (Welch–Satterthwaite), BCa bootstrap, Mann-Whitney, cross-fitted
-CUPED/CUPAC, cluster-robust SE — each through the plugin checklist
-(`BaseMethod` + `ParamSpec` + dual entry + identity test + A/A through the
-matrix; `supports_vectorized` where applicable) and the full change control.
-~6 WP, ~6–8 sessions; design session first.
+<horizon>` advice was off by one look.
 
-**Named M14 hand-offs to weigh here** (all recorded in
-[m14-implementation-plan.md](docs/specs/m14-implementation-plan.md), none
-blocking): MCB / best-subset selection (D1 — it would give
-`MetricRollup.separation` a fifth state); `abk plan`'s per-contrast achievable
-MDE, which needs the planner to read a per-pair `_ab_results` row (DEC-5 §24);
-the pair-aware calibration chip — an additive `_ab_aa_runs` contrast column
-compared inside `find_calibration`, with NULL meaning "written before `0.9.0`"
-(DEC-6 §21); and the ADJUSTED SRM residual, which is the ~N(0,1) quantity and
-under a strongly uneven split can name a different arm than the Pearson one
-DEC-5 prints.
-
-### M16 — owned randomization (opt-in) → `0.11.0` 📐 contour
-abkit today only *reads* assignments. An optional deterministic hash-split
-module (`unit_id`+salt → arm) for teams without their own assignment system:
-cohort generation written through the existing exposures path, the SRM gate as
-a sanity check of our own split. **Never a default**; no-copy semantics per
-M8. Design session mandatory (boundary questions). ~3–4 sessions.
-
-### M17 — app integration (agentic) → `0.12.0` 📐 contour
+### M17 — app integration (agentic) → `0.10.0` 📐 contour — **NEXT** (pulled ahead of M15/M16, 2026-11-29)
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the
 `abk` CLI?) and cuts the WPs. **Embedding a BI tool is explicitly OUT** (owner
@@ -1120,6 +1099,44 @@ the code and cuts the WPs.
   offered as a *local* MCP server (stdio, like `dtk mcp`), which would hold an
   agent to the library's methods, is for the design session.
 - Unchanged: embedding a BI tool stays OUT; `_ab_results` stays the contract.
+- **Prior art to port, not re-derive:** detectkit's RFC 0001 (the hosted
+  control plane, phases 1–3 shipped in detectkit `0.68.0`) is the same shape —
+  one `control/` seam behind the localhost UI and the MCP, `serve` as a
+  stateless Streamable-HTTP MCP behind a gateway (bearer + a configurable
+  identity header), writes behind a start-up switch with roles, an audit log and
+  two-step destructive actions, config changes as pull requests, a `[serve]`
+  extra and a container image. The design session takes it as the starting
+  point and records where abkit must differ.
+
+### M15 — new methods (bucket C, statistics) → `0.11.0` 📐 contour
+Student-t (Welch–Satterthwaite), BCa bootstrap, Mann-Whitney, cross-fitted
+CUPED/CUPAC, cluster-robust SE — each through the plugin checklist
+(`BaseMethod` + `ParamSpec` + dual entry + identity test + A/A through the
+matrix; `supports_vectorized` where applicable) and the full change control.
+~6 WP, ~6–8 sessions; design session first.
+
+**Named M14 hand-offs to weigh here** (all recorded in
+[m14-implementation-plan.md](docs/specs/m14-implementation-plan.md), none
+blocking): MCB / best-subset selection (D1 — it would give
+`MetricRollup.separation` a fifth state); `abk plan`'s per-contrast achievable
+MDE, which needs the planner to read a per-pair `_ab_results` row (DEC-5 §24);
+the pair-aware calibration chip — an additive `_ab_aa_runs` contrast column
+compared inside `find_calibration`, with NULL meaning "written before `0.9.0`"
+(DEC-6 §21); and the ADJUSTED SRM residual, which is the ~N(0,1) quantity and
+under a strongly uneven split can name a different arm than the Pearson one
+DEC-5 prints. **Added at the `0.9.0` cut:** `statsmodels` is pinned `<0.15`,
+because `0.15.0` returns `nan` from a non-converged `solve_power` where `0.14`
+returned the solver's last point (a t-test sample size of `10` for a huge
+effect). Neither is a solution; an honest answer for a non-converged sizing
+solve (the feasible floor, or an explicit "below the minimum" result) is a
+number change under change control — and lifting the pin depends on it.
+
+### M16 — owned randomization (opt-in) → `0.12.0` 📐 contour
+abkit today only *reads* assignments. An optional deterministic hash-split
+module (`unit_id`+salt → arm) for teams without their own assignment system:
+cohort generation written through the existing exposures path, the SRM gate as
+a sanity check of our own split. **Never a default**; no-copy semantics per
+M8. Design session mandatory (boundary questions). ~3–4 sessions.
 
 > **M15–M17 have no detailed WP breakdowns yet — each opens with its own
 > design session** (verification pass → WP breakdown → design doc in

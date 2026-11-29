@@ -22,7 +22,7 @@ The as-built condensation for contributors/assistants (detectkit-style):
 Design contracts for what is being *built next* stay in [docs/specs/](docs/specs/)
 (canonical for M2+ work — table below). Keep rules ↔ docs in sync per milestone.
 
-## Status: M1–M13 shipped; latest on PyPI: `0.8.0` (M13 = versioned statistics, all opt-in); BOTH `0.6.x` interstitials closed (PLAN-1/PLAN-2 in `0.6.1`/`0.6.2`, UI-1 + UI-2 + PERF-1 in `0.6.4`); polish track continues with M14–M17 (**M14 CODE-COMPLETE — DEC-1…DEC-6 all merged; `0.9.0` release pending**)
+## Status: M1–M14 shipped; latest on PyPI: `0.9.0` (M14 = the multi-arm decision layer); BOTH `0.6.x` interstitials closed (PLAN-1/PLAN-2 in `0.6.1`/`0.6.2`, UI-1 + UI-2 + PERF-1 in `0.6.4`); **next: M17 (app integration — the hosted backend + MCP) → `0.10.0`, pulled ahead of M15/M16 (2026-11-29)**
 
 **Done — M1, the pure statistical core** (`abkit.stats`, importable standalone;
 see [ROADMAP.md](ROADMAP.md) for the deferred-cleanup list): data model with the
@@ -288,7 +288,7 @@ against HEAD). Record:
 [m13-implementation-plan.md](docs/specs/m13-implementation-plan.md).
 **Released as `0.8.0`** — tagged and published to PyPI.
 
-**Next — M14–M17 → `0.9.0`…`0.12.0` (track approved 2026-07-18)**. The `0.6.x` **PLAN-1/PLAN-2** interstitial is
+**Next — M17 → `0.10.0`, then M15 → `0.11.0` and M16 → `0.12.0`** (track approved 2026-07-18; reordered 2026-11-29 — M17, the hosted backend + MCP after detectkit's RFC 0001, goes first, input in [ROADMAP.md](ROADMAP.md) §M17). The `0.6.x` **PLAN-1/PLAN-2** interstitial is
 closed (released as `0.6.1`/`0.6.2`); the second `0.6.x` interstitial —
 **UI-1/UI-2/PERF-1**, added 2026-08-02 — is closed too: **UI-1** (CRUD
 YAML editing in `abk dashboard`, `abkit/tuning/config_files.py` — validate both
@@ -309,8 +309,8 @@ too, which is new surface rather than an addendum. The code-verified pain audit
 ([docs/research/2026-07-data-flow-audit/REPORT.md](docs/research/2026-07-data-flow-audit/REPORT.md))
 plus the entire hardening backlog, one minor release per milestone: M12
 notifications shipped as `0.7.0` and M13 (versioned stats) as `0.8.0`;
-**M14 (the multi-arm decision layer → `0.9.0`) is CODE-COMPLETE — all six WPs
-merged, the release not yet cut — against its
+**M14 (the multi-arm decision layer) shipped as `0.9.0` — all six WPs
+merged and released (the cut also pinned `statsmodels<0.15`) — against its
 contract [m14-implementation-plan.md](docs/specs/m14-implementation-plan.md):
 six WPs (DEC-1…DEC-6), ten decisions, and the posture that it moves NO
 persisted number, no alpha and no verdict `0.8.0` already issues, with a
@@ -346,9 +346,9 @@ reproduces two persisted tables and seven read surfaces from a real `v0.8.0`
 checkout field for field
 against an *enumerated* 17-key addition set, holds every four-arm row, alpha and
 control-anchored verdict identical, and asserts the two deliberate moves WITH
-their direction so neither can be mistaken for a regression**; M15–M17 (new
-methods, owned randomization, app integration) stay contours,
-design-session-first. The
+their direction so neither can be mistaken for a regression**; M17 (app
+integration, next), M15 (new methods) and M16 (owned randomization) stay
+contours, design-session-first. The
 track section in [ROADMAP.md](ROADMAP.md) is the map;
 [m7](docs/specs/m7-implementation-plan.md),
 [m8](docs/specs/m8-implementation-plan.md),
