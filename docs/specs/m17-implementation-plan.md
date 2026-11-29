@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29).** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1 merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -100,8 +100,10 @@ environment switch is set, or they are a new flag:
 - **`abk plan --json`** (APP-2).
 
 **5. Optional and isolated.**
-- `abkit/control/` and `abkit/serve/` sit behind a `[serve]` extra, together with
-  the MCP SDK.
+- `abkit/serve/` and the MCP SDK sit behind a `[serve]` extra.
+- `abkit/control/` does NOT (amended by APP-1): `abk dashboard` is a core
+  command and routes through it, so the layer needs only core dependencies.
+  The extra gates the doors that need the SDK, never the layer.
 - The pipeline, `cli.main` and `abkit.stats` never import them. This is enforced
   by the detectkit subprocess isolation test: a fresh interpreter, and
   `sys.modules` inspected after the import.
@@ -649,6 +651,40 @@ There is no visible change.
 - The lock-name AST gate and the lock spy extend to `control/`.
 - Subprocess isolation: the pipeline, `abkit.stats` and `cli.main` never import
   `control`.
+
+**As built (APP-1).** Deltas from the scope above, each deliberate:
+- **The pool's statement timeout and eviction are APP-4's**, because both need
+  `--tool-timeout`. The platform-table registration at checkout is APP-5's,
+  with the tables. The pool itself is built: K pairs, a waiter takes whichever
+  slot frees first, `checkout(wait=False)` answers busy at once, and `close()`
+  never closes a connection a call still holds.
+- **`queries` covers the dashboard's reads only.** The other read seams
+  (`load_experiment_readout`, `find_calibration`, `get_aa_runs`) arrive with
+  the tools that need them, which §3 assigns to APP-3.
+- **Door wording is a handle field** (`DoorWording`). The refusal messages
+  are shared, but "press Reload configs" is a dashboard button. The dashboard
+  keeps its phrases byte for byte, and every other door gets neutral ones.
+- **Every expected failure is a `ControlError`**, including the ones the seams
+  underneath raise: `config_files`' `ValueError`, an unknown window preset, a
+  closed job registry (503). The 400-class errors also subclass `ValueError`,
+  so the dashboard's replies kept their bytes.
+- **An `ActionEvent` is emitted for every attempt**, with `outcome` set to
+  `ok`, `refused` or `error`, so APP-5's audit has one path. A sink that
+  raises is swallowed, because the action has already happened.
+- **`load_project` takes an absolute root only.** A broken experiment YAML
+  opens the project empty, with a warning, rather than refusing it. The
+  first checkout's manager runs the managers' existing
+  `CREATE … IF NOT EXISTS`; a read-only manager mode is APP-4's.
+- **`commands.subprocess_env` scrubs `ABK_SERVE_*`** now, before APP-4 adds a
+  secret to it (the detectkit port).
+- **The declared-pair helper is `ExperimentConfig.split_declared_rows`**, in
+  `config`, not in `control/`. Its readers are the report, notify and explore,
+  and none of them may import the control layer. `readout._filter_rows` keeps
+  the same membership test inline, because it is one pass with three
+  exclusive causes.
+- **The lock gate covers `clear_lock`**, the force-release `abk unlock` uses.
+  The m11 gate predates it, and the APP-1 suite checks the dashboard module
+  against the full list.
 
 ### APP-2 — planning as an API (+ `method_defaults`)
 

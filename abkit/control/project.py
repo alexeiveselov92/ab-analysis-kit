@@ -5,7 +5,8 @@ one project:
 - its root and config;
 - the served experiment selection and the metric configs;
 - a :class:`DbPool` of ``(manager, InternalTablesManager)`` pairs;
-- the job registry.
+- the job registry;
+- the door's wording (:class:`DoorWording`).
 
 Every query and action takes a handle explicitly instead of reading a server's
 globals. That is what makes the layer project-aware: the hosted ``abk serve``
@@ -15,8 +16,12 @@ holds several handles (:class:`~abkit.control.registry.ProjectRegistry`), while
 Two constructors, for two doors:
 
 * :func:`load_project` opens a project from an explicit root, for ``abk mcp`` /
-  ``abk serve``. It never touches the database (the pool connects on first
-  checkout) and never runs DDL.
+  ``abk serve``. It opens no connection and runs no DDL: the pool connects on
+  a slot's first checkout. That FIRST checkout builds a manager, and the
+  ClickHouse and PostgreSQL managers create their database/schema if missing
+  (``CREATE … IF NOT EXISTS``) — pre-existing manager behaviour. On a
+  read-only role it surfaces as a :class:`NotReadyError`, and a read-only
+  manager mode is APP-4's to add.
 * :meth:`ProjectHandle.for_dashboard` wraps what ``abk dashboard`` already
   opened. The pool is ONE pair guarded by the server's own ``db_lock``, so the
   dashboard's lock tests keep their meaning (D12, review #14).
@@ -29,7 +34,6 @@ it is the FIRST abkit import (an ``abk serve`` process).
 
 from __future__ import annotations
 
-import itertools
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -50,6 +54,57 @@ if TYPE_CHECKING:
     from abkit.tuning.jobs import JobManager
 
 ExperimentEntry = tuple[Path, "ExperimentConfig"]
+
+
+@dataclass(frozen=True)
+class DoorWording:
+    """The phrases a refusal uses to name the door it is answered through.
+
+    The layer's messages are shared by every door, but "press Reload configs"
+    is a dashboard button an MCP caller does not have. Each door supplies its
+    own phrasing here. The dashboard's is :data:`DASHBOARD_WORDING`, byte for
+    byte what its replies always said (its tests pin the text).
+    """
+
+    #: How ``require_experiment`` names what is served.
+    scope: str
+    #: How a duplicated-name refusal names the selection.
+    duplicate_scope: str
+    #: After "— ": the served selection is older than the files on disk.
+    stale_selection: str
+    #: After "— ": a reload failed and the previous selection is still served.
+    kept_selection: str
+    #: Before ", so this no-copy experiment's SRM chip shows ZERO …".
+    no_manager: str
+    #: After "— ": what to do about an experiment created outside the selection.
+    widen_selection: str
+
+
+DASHBOARD_WORDING = DoorWording(
+    scope="dashboard's selection",
+    duplicate_scope="dashboard selection",
+    stale_selection=(
+        "this page's selection is older than the files; press Reload configs "
+        "(or POST /api/reload) to re-read them"
+    ),
+    kept_selection="this page still shows the previous selection; fix the config and press "
+    "Reload configs",
+    no_manager="the dashboard was started without a database manager",
+    widen_selection=("restart `abk dashboard` without the --select/--exclude that filters it out"),
+)
+
+GENERIC_WORDING = DoorWording(
+    scope="project's selection",
+    duplicate_scope="project selection",
+    stale_selection=(
+        "the served selection is older than the files; reload the project's configs "
+        "to re-read them"
+    ),
+    kept_selection="the previous selection is still served; fix the config and reload the "
+    "project's configs",
+    no_manager="this project was opened without a database manager",
+    widen_selection="widen the server's --select/--exclude for this project to serve it",
+)
 
 
 @dataclass
@@ -80,6 +135,13 @@ class _Slot:
         self.factory = factory
 
 
+#: How long a waiting checkout sleeps between scans of the slots. A release
+#: through the pool wakes waiters at once; the poll only bounds the wait when
+#: a slot's lock is released by someone else (the dashboard's ``db_lock`` is
+#: also taken directly by its tests).
+_WAIT_POLL_SECONDS = 0.05
+
+
 class DbPool:
     """K ``(manager, InternalTablesManager)`` pairs, one thread per pair (D12).
 
@@ -89,11 +151,12 @@ class DbPool:
     never shared between two concurrent calls, and a pool is K distinct pairs
     rather than K threads on one.
 
-    ``checkout(wait=True)`` blocks: the dashboard's row fills queue behind a
-    slow report render, as they always have. ``wait=False`` answers "busy" at
-    once with a :class:`~abkit.control.errors.ConflictError`. That is the hosted
-    server's shape, where a request must never hold a gateway route waiting on
-    a connection.
+    ``checkout(wait=True)`` blocks until ANY slot frees: the dashboard's row
+    fills queue behind a slow report render, as they always have.
+    ``wait=False`` answers "busy" at once with a
+    :class:`~abkit.control.errors.ConflictError`. That is the hosted server's
+    shape, where a request must never hold a gateway route waiting on a
+    connection.
 
     Deferred to APP-4: the per-connection statement timeout and the eviction of
     a pair whose thread outlived its call. Both need ``abk serve``'s
@@ -104,8 +167,9 @@ class DbPool:
         if not slots:
             raise ValueError("a pool needs at least one slot")
         self._slots = list(slots)
-        self._turn = itertools.count()
         self._open_lock = threading.Lock()
+        self._freed = threading.Condition()
+        self._closed = False
 
     @classmethod
     def single(
@@ -135,22 +199,34 @@ class DbPool:
         try:
             yield self._open(slot)
         finally:
+            if self._closed:
+                # Closed while this call held it: close it now, on the way out,
+                # rather than under a thread that is still using it.
+                self._close_slot(slot)
             slot.lock.release()
+            with self._freed:
+                self._freed.notify()
 
     def _acquire(self, *, wait: bool) -> _Slot:
-        for slot in self._slots:
-            if slot.lock.acquire(blocking=False):
-                return slot
-        if not wait:
-            raise ConflictError(
-                f"every database connection of this project is busy ({self.size} in use) "
-                "— retry shortly"
-            )
-        # All busy and the caller waits: queue on one slot, chosen round-robin
-        # so K waiters spread over K slots instead of all piling onto slot 0.
-        slot = self._slots[next(self._turn) % len(self._slots)]
-        slot.lock.acquire()
-        return slot
+        while True:
+            if self._closed:
+                raise NotReadyError("this project's connections are closed (shutting down)")
+            for slot in self._slots:
+                if slot.lock.acquire(blocking=False):
+                    if self._closed:
+                        slot.lock.release()
+                        break
+                    return slot
+            else:
+                if not wait:
+                    raise ConflictError(
+                        f"every database connection of this project is busy "
+                        f"({self.size} in use) — retry shortly"
+                    )
+                # Wait for ANY slot, not one chosen in advance: blocking on a
+                # fixed slot would starve a waiter while another slot sits free.
+                with self._freed:
+                    self._freed.wait(timeout=_WAIT_POLL_SECONDS)
 
     def _open(self, slot: _Slot) -> DbSlot:
         # The slot's own lock is held, so no other thread can be opening THIS
@@ -162,16 +238,31 @@ class DbPool:
                 slot.opened = slot.factory()
         return slot.opened
 
+    def _close_slot(self, slot: _Slot) -> None:
+        opened, slot.opened = slot.opened, None
+        if opened is None or opened.manager is None:
+            return
+        try:
+            opened.manager.close()
+        except Exception:  # noqa: BLE001 — shutdown must not raise
+            pass
+
     def close(self) -> None:
-        """Close every opened connection (best effort, for shutdown)."""
+        """Close every connection and refuse further checkouts (shutdown).
+
+        An idle slot is closed here. A slot a call still holds is closed by
+        that call on its way out, so no connection is closed under a thread
+        that is using it. The pool is not reusable afterwards.
+        """
+        self._closed = True
         for slot in self._slots:
-            opened = slot.opened
-            if opened is None or opened.manager is None:
-                continue
-            try:
-                opened.manager.close()
-            except Exception:  # noqa: BLE001 — shutdown must not raise
-                pass
+            if slot.lock.acquire(blocking=False):
+                try:
+                    self._close_slot(slot)
+                finally:
+                    slot.lock.release()
+        with self._freed:
+            self._freed.notify_all()
 
 
 @dataclass
@@ -187,7 +278,8 @@ class ProjectHandle:
     Every database question then raises
     :class:`~abkit.control.errors.NotReadyError` (:meth:`require_pool`).
     ``on_action`` receives one :class:`~abkit.control.actions.ActionEvent` per
-    completed action. It is the seam APP-5's audit log plugs into.
+    action ATTEMPT (success, refusal or error). It is the seam APP-5's audit
+    log plugs into.
     ``on_selection_installed`` runs INSIDE the selection lock after a reload
     installs a new selection; the dashboard re-bakes its page there, so the
     page and the index can never disagree.
@@ -201,8 +293,7 @@ class ProjectHandle:
     selectors: tuple[str, ...] = ()
     excludes: tuple[str, ...] = ()
     profiles: ProfilesConfig | None = None
-    #: How refusals name what this handle serves ("this dashboard's selection").
-    scope_label: str = "selection"
+    wording: DoorWording = GENERIC_WORDING
     on_action: Callable[[ActionEvent], None] | None = None
     on_selection_installed: Callable[[], None] | None = None
     selection_lock: threading.RLock = field(default_factory=threading.RLock)
@@ -241,7 +332,7 @@ class ProjectHandle:
             jobs=jobs,
             selectors=tuple(selectors),
             excludes=tuple(excludes),
-            scope_label="dashboard's selection",
+            wording=DASHBOARD_WORDING,
         )
         if metrics is not None:
             handle._metrics = metrics
@@ -276,8 +367,8 @@ class ProjectHandle:
             if experiment.name in by_name:
                 first = by_name[experiment.name][0]
                 raise InvalidRequestError(
-                    f"duplicate experiment name {experiment.name!r} in the dashboard "
-                    f"selection ({first} and {path})"
+                    f"duplicate experiment name {experiment.name!r} in the "
+                    f"{self.wording.duplicate_scope} ({first} and {path})"
                 )
             by_name[experiment.name] = (path, experiment)
         with self.selection_lock:
@@ -304,7 +395,7 @@ class ProjectHandle:
         entry = self.experiment_entry(name)
         if entry is None:
             raise InvalidRequestError(
-                f"unknown experiment: {name} is not in this {self.scope_label}"
+                f"unknown experiment: {name} is not in this {self.wording.scope}"
             )
         return entry
 
@@ -326,6 +417,7 @@ class ProjectHandle:
         from abkit.config import select_experiments
         from abkit.tuning.config_files import load_metric_configs
 
+        kept = self.wording.kept_selection
         # The whole read-modify-write is one critical section, not three. Two
         # reloads in flight would otherwise interleave resolve-A → resolve-B →
         # install-B → install-A, and the STALE resolver wins — the page would
@@ -339,16 +431,12 @@ class ProjectHandle:
             except Exception as exc:  # noqa: BLE001 — a broken project must not kill a save
                 return [
                     f"the project could not be re-read after the change "
-                    f"({type(exc).__name__}: {exc}) — this page still shows the previous "
-                    "selection; fix the config and press Reload configs"
+                    f"({type(exc).__name__}: {exc}) — {kept}"
                 ]
             try:
                 self.set_experiments(resolved)
             except ValueError as exc:
-                return [
-                    f"{exc} — this page still shows the previous selection; "
-                    "fix the config and press Reload configs"
-                ]
+                return [f"{exc} — {kept}"]
             self._metrics = load_metric_configs(self.project_root, self.project)
             self.selection_warnings = list(warnings)
             if self.on_selection_installed is not None:
@@ -379,6 +467,7 @@ def load_project(
     excludes: Sequence[str] = (),
     profile: str | None = None,
     pool_size: int = 1,
+    wording: DoorWording = GENERIC_WORDING,
 ) -> ProjectHandle:
     """Open the project at *root* as a :class:`ProjectHandle` (m17 APP-1).
 
@@ -386,30 +475,43 @@ def load_project(
     rules are deliberately relaxed, because a server or an MCP process is not a
     command typed inside a project (m17 §0.3, review #2):
 
-    1. **An explicit root, never the cwd.** A process an MCP client launched, or
-       a container entrypoint, has no meaningful cwd. Searching up from it
-       could open the wrong project.
-    2. **A ``ControlError``, never ``click``.** Every failure here is an
-       :class:`~abkit.control.errors.InvalidRequestError` with the same kind of
-       message, which each door maps to its own surface.
+    1. **An explicit, ABSOLUTE root, never the cwd.** A process an MCP client
+       launched, or a container entrypoint, has no meaningful cwd, so neither a
+       search up from it nor a relative root resolved against it is accepted.
+       A door that takes a relative path from its operator resolves it itself.
+    2. **A ``ControlError``, never ``click``.** Every refusal here is an
+       :class:`~abkit.control.errors.InvalidRequestError`, which each door maps
+       to its own surface.
     3. **An empty project is a project.** ``validate_project_configs`` refuses a
        missing or empty ``experiments/``/``metrics/`` directory. A server must
        still list a project nobody has populated yet, with zero experiments.
+       Likewise a project with a broken experiment YAML still opens: its
+       selection is empty and ``selection_warnings`` names the fault, so one
+       bad file cannot take a project off a multi-project server at startup.
+       ``reload()`` installs the real selection once the file is fixed.
     4. **``profiles.yml`` is optional.** Without it the handle has no pool, and
        only database questions fail (:meth:`ProjectHandle.require_pool`).
        Listing configs and planning a draft need none.
 
-    No connection is opened here: each pool slot connects on its first
-    checkout, so an unreachable warehouse costs the call that needed it, not
-    the server's startup. The selection is resolved through
-    ``select_experiments``, the CLI's own resolver, so ``--select`` means the
-    same thing to every door.
+    The project file and ``profiles.yml`` are NOT relaxed: a project whose
+    identity or connection cannot be read is refused.
+
+    No connection is opened here (see the module docstring for what the first
+    checkout does). The selection is resolved through ``select_experiments``,
+    the CLI's own resolver, so ``--select`` means the same thing to every door;
+    an unmatched selector is a warning there, and it is one here.
     """
     from abkit.config import ProfilesConfig, ProjectConfig, select_experiments
     from abkit.tuning.config_files import load_metric_configs
     from abkit.tuning.jobs import JobManager
 
-    project_root = Path(root).resolve()
+    raw_root = Path(root)
+    if not raw_root.is_absolute():
+        raise InvalidRequestError(
+            f"the project root must be an absolute path, got {str(root)!r} — "
+            "resolve it before opening the project"
+        )
+    project_root = raw_root.resolve()
     project_file = project_root / "abkit_project.yml"
     if not project_file.is_file():
         raise InvalidRequestError(f"not an abkit project: no abkit_project.yml in {project_root}")
@@ -433,10 +535,14 @@ def load_project(
             f"--profile {profile!r} was given, but {project_root} has no profiles.yml"
         )
 
+    resolved: list[ExperimentEntry] = []
     try:
         resolved, warnings = select_experiments(project_root, tuple(selectors), tuple(excludes))
-    except Exception as exc:
-        raise InvalidRequestError(f"selecting experiments in {project_root}: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 — one broken file must not take the project away
+        warnings = [
+            f"the experiments could not be read ({type(exc).__name__}: {exc}) — nothing is "
+            "served until the config is fixed and the project reloaded"
+        ]
 
     handle = ProjectHandle(
         project_root=project_root,
@@ -447,6 +553,7 @@ def load_project(
         selectors=tuple(selectors),
         excludes=tuple(excludes),
         profiles=profiles,
+        wording=wording,
     )
     handle.set_experiments(resolved)
     handle._metrics = load_metric_configs(project_root, project)
@@ -464,7 +571,7 @@ def _slot_factory(
             manager = profiles.create_manager(profile)
         except Exception as exc:
             raise NotReadyError(
-                f"project {project_name!r}: could not connect to the database "
+                f"project {project_name!r}: could not open the database "
                 f"({type(exc).__name__}: {exc})"
             ) from exc
         return DbSlot(tables=InternalTablesManager(manager), manager=manager)

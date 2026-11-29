@@ -262,7 +262,9 @@ def _label_for(argv: Sequence[str]) -> str:
 
 def _verified_selector(srv: _DashboardServer, entry: tuple[Path, ExperimentConfig]) -> str:
     """The ``--select`` value for *entry*, proven to still name that experiment."""
-    return commands.verified_selector(srv.project_root, entry)
+    return commands.verified_selector(
+        srv.project_root, entry, stale_hint=srv.handle.wording.stale_selection
+    )
 
 
 # ── posted-body validation (every failure is a ValueError → 400) ─────────────

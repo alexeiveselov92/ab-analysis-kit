@@ -11,6 +11,7 @@ listening.
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from abkit.control import (
     ConflictError,
     InvalidRequestError,
     NotFoundError,
+    UnavailableError,
     actions,
     commands,
     load_project,
@@ -140,10 +142,26 @@ class TestQueries:
         assert row["verdict"] is None and row["error"] is None
 
     def test_a_bad_window_is_refused_before_any_connection(self, handle):
-        with handle.require_pool().checkout(wait=False):
-            # The only slot is held: a read that checked out first would block.
-            with pytest.raises(UnknownWindowPreset):
+        """With the only slot held, a query that checked out FIRST would block —
+        so the call runs in a bounded thread and a regression fails instead of
+        hanging the suite."""
+        outcome: list[BaseException] = []
+
+        def attempt():
+            try:
                 queries.experiment_row(handle, "alpha", "7days")
+            except BaseException as exc:  # noqa: BLE001 — recorded for the assert
+                outcome.append(exc)
+
+        with handle.require_pool().checkout(wait=False):
+            thread = threading.Thread(target=attempt, daemon=True)
+            thread.start()
+            thread.join(5)
+            assert not thread.is_alive(), "the window was validated after the checkout"
+        [error] = outcome
+        assert isinstance(error, InvalidRequestError)
+        assert isinstance(error.__cause__, UnknownWindowPreset)
+        assert "7days" in str(error)
 
     def test_an_unknown_experiment_in_a_path_is_a_404(self, handle):
         for call in (
@@ -203,7 +221,9 @@ class TestJobActions:
         with pytest.raises(InvalidRequestError, match="not a configured comparison"):
             actions.spawn_run(handle, ANALYST, "alpha", "orders", prefix=prefix)
         assert handle.jobs.list_snapshots() == []
-        assert handle.events == []
+        [event] = handle.events
+        assert (event.outcome, event.action, event.target) == ("refused", "run", "alpha")
+        assert "not a configured comparison" in event.error
 
     def test_a_second_pipeline_job_is_a_conflict(self, handle, prefix, tmp_path):
         slow = tmp_path / "slow.py"
@@ -211,7 +231,10 @@ class TestJobActions:
         actions.spawn_run(handle, ANALYST, "alpha", None, prefix=(sys.executable, str(slow)))
         with pytest.raises(ConflictError, match="already running"):
             actions.spawn_clean(handle, ANALYST, "alpha", prefix=prefix)
-        assert [event.action for event in handle.events] == ["run"]
+        assert [(event.action, event.outcome) for event in handle.events] == [
+            ("run", "ok"),
+            ("clean", "refused"),
+        ]
 
     def test_explore_hands_back_the_url_and_stop_stops_it(self, handle, prefix):
         reply = actions.spawn_explore(
@@ -221,11 +244,19 @@ class TestJobActions:
         again = actions.spawn_explore(
             handle, ANALYST, "alpha", prefix=prefix, url_timeout=20, dedup_wait=5
         )
-        assert again == reply  # deduped, and not a second event
+        assert again == reply  # deduped onto the same job
         assert actions.stop_job(handle, ANALYST, reply["job_id"]) == {"ok": True}
-        assert [event.action for event in handle.events] == ["explore", "stop"]
         with pytest.raises(NotFoundError):
             actions.stop_job(handle, ANALYST, "nope")
+        assert [
+            (event.action, event.outcome, event.detail.get("created")) for event in handle.events
+        ] == [
+            ("explore", "ok", True),
+            ("explore", "ok", False),
+            ("stop", "ok", None),
+            ("stop", "refused", None),
+        ]
+        assert handle.events[2].target == "alpha"  # the stopped job's experiment
 
     def test_a_selector_that_no_longer_resolves_is_refused(self, handle, project, prefix):
         (project / "experiments" / "alpha.yml").rename(project / "experiments" / "moved.yml")
@@ -247,6 +278,7 @@ class TestEditActions:
             max_bytes=100_000,
         )
         assert saved["archived"] and saved["warnings"] == []
+        assert handle.events[-1].detail == {}  # no rename, so no `renamed_to`
         assert "# a comment" in (project / "experiments" / "alpha.yml").read_text()
 
         created = actions.create_experiment(
@@ -261,7 +293,7 @@ class TestEditActions:
 
     def test_a_stale_digest_is_refused_and_writes_nothing(self, handle, project):
         before = (project / "experiments" / "alpha.yml").read_bytes()
-        with pytest.raises(ValueError, match="changed on disk"):
+        with pytest.raises(InvalidRequestError, match="changed on disk"):
             actions.save_experiment(
                 handle,
                 ANALYST,
@@ -272,7 +304,51 @@ class TestEditActions:
                 max_bytes=100_000,
             )
         assert (project / "experiments" / "alpha.yml").read_bytes() == before
-        assert handle.events == []
+        [event] = handle.events
+        assert event.outcome == "refused" and "changed on disk" in event.error
+
+    def test_an_invalid_config_is_a_control_error_not_a_bare_value_error(self, handle):
+        """config_files refuses with a plain ValueError; a door mapping only
+        ControlError to "your fault" would otherwise report it as a server bug."""
+        with pytest.raises(InvalidRequestError) as caught:
+            actions.save_experiment(
+                handle,
+                ANALYST,
+                "alpha",
+                "name: [x\n",
+                digest=None,
+                force=False,
+                max_bytes=100_000,
+            )
+        assert type(caught.value.__cause__) is ValueError
+
+    def test_a_failing_audit_sink_does_not_hide_the_job(self, handle, prefix):
+        def sink(_event):
+            raise RuntimeError("audit store down")
+
+        handle.on_action = sink
+        reply = actions.spawn_run(handle, ANALYST, "alpha", None, prefix=prefix)
+        assert wait_done(handle, reply["job_id"])["status"] == "done"
+
+    def test_an_unexpected_failure_is_audited_as_an_error(self, handle, monkeypatch):
+        from abkit.tuning import config_files
+
+        def boom(*_a, **_k):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(config_files, "update_experiment_file", boom)
+        with pytest.raises(RuntimeError, match="disk full"):
+            actions.save_experiment(
+                handle, ANALYST, "alpha", "x", digest=None, force=False, max_bytes=100_000
+            )
+        [event] = handle.events
+        assert event.outcome == "error" and "disk full" in event.error
+
+    def test_a_closed_job_registry_is_unavailable_not_busy(self, handle, prefix):
+        handle.jobs.shutdown()
+        with pytest.raises(UnavailableError) as caught:
+            actions.spawn_run(handle, ANALYST, "alpha", None, prefix=prefix)
+        assert caught.value.http_status == 503
 
     def test_a_file_over_the_editing_cap_is_refused(self, handle):
         with pytest.raises(InvalidRequestError, match="editing cap"):
@@ -311,11 +387,19 @@ class TestNoPipelineLock:
 
     def test_no_query_or_action_acquires_the_pipeline_lock(self, handle, prefix, monkeypatch):
         taken: list[tuple] = []
+        for name in ("acquire_lock", "release_lock", "clear_lock"):
+            monkeypatch.setattr(
+                InternalTablesManager,
+                name,
+                lambda self, *a, _n=name, **k: taken.append((_n, a)) or True,
+            )
+        # Liveness: the spies are only evidence if the queries reached the DB.
+        reached: list[int] = []
+        original = InternalTablesManager.results_table_exists
         monkeypatch.setattr(
-            InternalTablesManager, "acquire_lock", lambda self, *a, **k: taken.append(a) or True
-        )
-        monkeypatch.setattr(
-            InternalTablesManager, "release_lock", lambda self, *a, **k: taken.append(a)
+            InternalTablesManager,
+            "results_table_exists",
+            lambda self, *a, **k: reached.append(1) or original(self, *a, **k),
         )
         queries.experiment_row(handle, "alpha", "all")
         queries.report_payload(handle, "alpha")
@@ -337,9 +421,25 @@ class TestNoPipelineLock:
             max_bytes=100_000,
         )
         assert taken == []
+        assert reached
+
+
+class TestActor:
+    def test_an_empty_identity_is_not_the_local_operator(self):
+        with pytest.raises(ValueError, match="non-empty"):
+            Actor(identity="  ", via="mcp")
+        assert Actor.local("web").display == "local via web"
 
 
 class TestCommands:
+    def test_the_child_never_inherits_the_servers_secrets(self, monkeypatch):
+        monkeypatch.setenv("ABK_SERVE_MCP_TOKEN", "secret")
+        monkeypatch.setenv("ABK_PROFILE_PASSWORD", "kept")
+        env = commands.subprocess_env()
+        assert "ABK_SERVE_MCP_TOKEN" not in env
+        assert env["ABK_PROFILE_PASSWORD"] == "kept"
+        assert env["PYTHONUNBUFFERED"] == "1"
+
     def test_every_builder_uses_the_prefix_it_is_given(self):
         prefix = ("py", "-c", "boot")
         assert commands.run_argv(select="s", metric="m", profile="p", prefix=prefix) == [

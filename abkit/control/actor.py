@@ -25,6 +25,13 @@ class Actor:
     identity: str | None
     via: Via
 
+    def __post_init__(self) -> None:
+        # An EMPTY identity is not the local operator. A gateway that forwards
+        # a blank identity header must not read as the trusted local tool, so
+        # a door turns a blank header into a refusal, never into this object.
+        if self.identity is not None and not self.identity.strip():
+            raise ValueError("an actor's identity is a non-empty string, or None for local")
+
     @classmethod
     def local(cls, via: Via) -> Actor:
         """The operator of a local tool: no identity, trusted by construction."""

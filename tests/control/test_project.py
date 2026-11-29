@@ -105,6 +105,28 @@ class TestLoadProject:
         with pytest.raises(InvalidRequestError, match="abkit_project.yml"):
             load_project(root)
 
+    def test_a_relative_root_is_refused_rather_than_resolved_against_the_cwd(
+        self, tmp_path, monkeypatch
+    ):
+        make_project(tmp_path / "p")
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(InvalidRequestError, match="absolute path"):
+            load_project("p")
+
+    def test_a_broken_experiment_yaml_does_not_take_the_project_away(self, tmp_path):
+        """One bad file must not drop a project off a multi-project server at
+        startup: the project opens empty, says why, and a reload recovers."""
+        root = make_project(tmp_path / "p")
+        (root / "experiments" / "beta.yml").write_text("name: [broken\n", encoding="utf-8")
+        handle = load_project(root)
+        assert handle.served_experiments() == []
+        assert any("could not be read" in w for w in handle.selection_warnings)
+        (root / "experiments" / "beta.yml").write_text(
+            EXPERIMENT_YML.format(name="beta"), encoding="utf-8"
+        )
+        assert handle.reload() == []
+        assert len(handle.served_experiments()) == 2
+
     def test_an_empty_project_is_a_project(self, tmp_path):
         """Relaxation 3: no experiments/ directory at all, still listable."""
         handle = load_project(make_project(tmp_path / "p", experiments=()))
@@ -152,9 +174,20 @@ class TestLoadProject:
 
         monkeypatch.setattr(profile_mod.ProfileConfig, "create_manager", refuse)
         handle = load_project(make_project(tmp_path / "p"))
-        with pytest.raises(NotReadyError, match="could not connect"):
+        with pytest.raises(NotReadyError, match="could not open the database"):
             with handle.require_pool().checkout():
                 pass
+
+
+class TestDoorWording:
+    def test_the_dashboard_keeps_its_own_phrases_and_others_get_neutral_ones(self, tmp_path):
+        from abkit.control import DASHBOARD_WORDING, GENERIC_WORDING
+
+        assert "Reload configs" in DASHBOARD_WORDING.stale_selection
+        for phrase in vars(GENERIC_WORDING).values():
+            assert "dashboard" not in phrase and "Reload configs" not in phrase
+            assert "page" not in phrase
+        assert vars(GENERIC_WORDING).keys() == vars(DASHBOARD_WORDING).keys()
 
 
 class TestHandleSelection:
@@ -167,7 +200,7 @@ class TestHandleSelection:
 
     def test_a_body_name_outside_the_selection_is_a_400_not_a_404(self, tmp_path):
         handle = load_project(make_project(tmp_path / "p", profiles=False))
-        with pytest.raises(InvalidRequestError, match="not in this selection") as caught:
+        with pytest.raises(InvalidRequestError, match="not in this project's selection") as caught:
             handle.require_experiment("nope")
         assert caught.value.http_status == 400
         assert isinstance(caught.value, ValueError)
@@ -189,7 +222,8 @@ class TestHandleSelection:
         handle = load_project(root)
         (root / "experiments" / "alpha.yml").write_text("name: [broken\n", encoding="utf-8")
         warnings = handle.reload()
-        assert len(warnings) == 1 and "still shows the previous selection" in warnings[0]
+        assert len(warnings) == 1 and "previous selection is still served" in warnings[0]
+        assert "press Reload configs" not in warnings[0]  # no dashboard button here
         assert handle.experiment_entry("alpha") is not None
 
 
@@ -241,6 +275,57 @@ class TestDbPool:
                     pass
             assert time.monotonic() - started < 1.0
 
+    def test_a_waiter_takes_whichever_slot_frees_first(self):
+        """No head-of-line blocking: with slot 0 held long, a waiter must get
+        slot 1 as soon as it frees, not queue behind slot 0."""
+        pool = DbPool.lazy(_slot, size=2)
+        hold_long = threading.Event()
+        got_long = threading.Event()
+
+        def long_holder():
+            with pool.checkout():
+                got_long.set()
+                hold_long.wait(10)
+
+        long_thread = threading.Thread(target=long_holder)
+        long_thread.start()
+        got_long.wait(5)
+        served_at: list[float] = []
+        with pool.checkout():  # slot 1, released below
+
+            def waiter():
+                with pool.checkout():
+                    served_at.append(time.monotonic())
+
+            waiting = threading.Thread(target=waiter)
+            waiting.start()
+            time.sleep(0.1)
+            released = time.monotonic()
+        waiting.join(5)
+        hold_long.set()
+        long_thread.join(5)
+        assert served_at and served_at[0] - released < 1.0
+
+    def test_close_waits_for_a_slot_in_use_and_refuses_later_checkouts(self):
+        closed: list[str] = []
+
+        class Closing(FakeDatabaseManager):
+            def close(self):
+                closed.append("closed")
+
+        def factory() -> DbSlot:
+            manager = Closing()
+            return DbSlot(tables=InternalTablesManager(manager), manager=manager)
+
+        pool = DbPool.lazy(factory, size=1)
+        with pool.checkout():
+            pool.close()
+            assert closed == []  # never under the thread using it
+        assert closed == ["closed"]  # closed on the way out
+        with pytest.raises(NotReadyError, match="closed"):
+            with pool.checkout():
+                pass
+
     def test_a_pool_needs_a_slot(self):
         with pytest.raises(ValueError):
             DbPool.lazy(_slot, size=0)
@@ -261,6 +346,8 @@ class TestDbPool:
         with pool.checkout(), pool.checkout():
             pass
         pool.close()  # two opened, one never opened; both failures swallowed
+        assert closed == [1, 1]
+        pool.close()  # idempotent: the closed managers are not closed twice
         assert closed == [1, 1]
 
 
@@ -287,6 +374,19 @@ class TestRegistry:
         second = load_project(make_project(tmp_path / "b", profiles=False))
         with pytest.raises(InvalidRequestError, match="share the name 'demo'"):
             ProjectRegistry([first, second])
+
+    def test_close_is_best_effort_across_projects(self, tmp_path):
+        first = load_project(make_project(tmp_path / "a", profiles=False, name="one"))
+        second = load_project(make_project(tmp_path / "b", profiles=False, name="two"))
+        stopped: list[str] = []
+
+        def boom():
+            raise RuntimeError("stuck")
+
+        first.jobs.shutdown = boom  # type: ignore[method-assign]
+        second.jobs.shutdown = lambda: stopped.append("two")  # type: ignore[method-assign]
+        ProjectRegistry([first, second]).close()
+        assert stopped == ["two"]
 
     def test_it_refuses_an_empty_server(self):
         with pytest.raises(InvalidRequestError, match="no projects"):

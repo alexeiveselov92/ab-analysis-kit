@@ -7,7 +7,7 @@ Each query wraps one existing library seam, never a computation of its own
 - its report is ``reporting.build_report_payload``;
 - a job is a ``tuning/jobs.JobManager`` snapshot.
 This module imports nothing from ``abkit.stats`` and nothing from
-``abkit.cli`` (AST gate: ``tests/control/test_control_imports.py``).
+``abkit.cli`` (AST gate: ``tests/control/test_control_gates.py``).
 
 Every database read runs inside ``handle.require_pool().checkout()``. For the
 dashboard that pool is one pair under its ``db_lock``, so a slow report render
@@ -25,7 +25,10 @@ from typing import TYPE_CHECKING, Any
 from abkit.control.errors import InvalidRequestError, NotFoundError
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from abkit.config.experiment_config import ExperimentConfig
+    from abkit.config.metric_config import MetricConfig
     from abkit.control.project import ProjectHandle
     from abkit.database.manager import BaseDatabaseManager
 
@@ -40,12 +43,20 @@ def experiment_row(handle: ProjectHandle, name: str, window_preset: str) -> dict
 
     The window preset is validated BEFORE a connection is checked out: a
     request-level mistake must not queue behind a slow read. Raises
-    ``overview.UnknownWindowPreset`` (a ``ValueError``) for a bad preset and
-    :class:`NotFoundError` for an experiment the handle does not serve.
+    :class:`InvalidRequestError` for a bad preset (``UnknownWindowPreset``'s
+    message, unchanged) and :class:`NotFoundError` for an experiment the handle
+    does not serve.
     """
-    from abkit.tuning.overview import build_experiment_row_safe, validate_window_preset
+    from abkit.tuning.overview import (
+        UnknownWindowPreset,
+        build_experiment_row_safe,
+        validate_window_preset,
+    )
 
-    validate_window_preset(window_preset)
+    try:
+        validate_window_preset(window_preset)
+    except UnknownWindowPreset as exc:
+        raise InvalidRequestError(str(exc)) from exc
     entry = handle.experiment_entry(name)
     if entry is None:
         raise NotFoundError(f"unknown experiment: {name}")
@@ -150,10 +161,7 @@ def experiment_source(handle: ProjectHandle, name: str, *, max_bytes: int) -> di
             # "truncated" without a stat() race.
             raw = stream.read(max_bytes + 1)
     except FileNotFoundError:
-        raise NotFoundError(
-            f"{rel} is gone — this page's selection is older than the "
-            "files; press Reload configs (or POST /api/reload) to re-read them"
-        ) from None
+        raise NotFoundError(f"{rel} is gone — {handle.wording.stale_selection}") from None
     truncated = len(raw) > max_bytes
     # errors="replace" also covers a cut mid-codepoint: the slice is by bytes,
     # and a mojibake tail beats a 500 on a legal file.
@@ -192,20 +200,23 @@ def report_payload(handle: ProjectHandle, name: str) -> dict[str, Any]:
     if entry is None:
         raise NotFoundError(f"unknown experiment: {name}")
     _experiment_path, experiment = entry
+    # Read before the checkout: `metrics` takes the selection lock, which a
+    # reload holds for a whole re-resolve, and the one connection must not sit
+    # idle behind it while the row fills queue.
+    metrics = handle.metrics
     with handle.require_pool().checkout() as slot:
-        return _report_payload(handle, experiment, slot.tables, slot.manager)
+        return _report_payload(handle, experiment, metrics, slot.tables, slot.manager)
 
 
 def _report_payload(
     handle: ProjectHandle,
     experiment: ExperimentConfig,
+    metrics: Mapping[str, MetricConfig],
     tables: Any,
     manager: BaseDatabaseManager | None,
 ) -> dict[str, Any]:
     from abkit.reporting import build_report_payload
     from abkit.utils.datetime_utils import now_utc_naive
-
-    metrics = handle.metrics
 
     def build(with_manager: BaseDatabaseManager | None) -> dict[str, Any]:
         return build_report_payload(
@@ -222,7 +233,7 @@ def _report_payload(
     note: str | None = None
     if manager is None and not experiment.assignment.cohort_copy.enabled:
         note = (
-            "the dashboard was started without a database manager, so this "
+            f"{handle.wording.no_manager}, so this "
             "no-copy experiment's SRM chip shows ZERO observed units — the flag "
             "and p-value are still the persisted gate's own"
         )

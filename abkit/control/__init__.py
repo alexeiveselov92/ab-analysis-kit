@@ -39,21 +39,34 @@ from abkit.control.errors import (
     InvalidRequestError,
     NotFoundError,
     NotReadyError,
+    UnavailableError,
 )
-from abkit.control.project import DbPool, DbSlot, ProjectHandle, load_project
+from abkit.control.project import (
+    DASHBOARD_WORDING,
+    GENERIC_WORDING,
+    DbPool,
+    DbSlot,
+    DoorWording,
+    ProjectHandle,
+    load_project,
+)
 from abkit.control.registry import ProjectRegistry
 
 __all__ = [
+    "DASHBOARD_WORDING",
+    "GENERIC_WORDING",
     "Actor",
     "ConflictError",
     "ControlError",
     "DbPool",
     "DbSlot",
+    "DoorWording",
     "ForbiddenError",
     "InvalidRequestError",
     "NotFoundError",
     "NotReadyError",
     "ProjectHandle",
     "ProjectRegistry",
+    "UnavailableError",
     "load_project",
 ]

@@ -126,10 +126,20 @@ def test_the_route_answers_with_what_the_layer_returns(
     assert seen[0][0][0] is served[0].handle  # the server's own handle
 
 
-def test_every_job_and_editor_action_records_the_local_web_actor(served, monkeypatch):
+@pytest.mark.parametrize(
+    ("function", "path", "body"),
+    [
+        (function, path, body)
+        for module, function, method, path, body, _q in ROUTES
+        if module is actions
+    ],
+)
+def test_every_action_route_passes_the_local_web_actor(served, monkeypatch, function, path, body):
     seen: list = []
-    monkeypatch.setattr(actions, "spawn_run", lambda handle, actor, *a, **k: seen.append(actor))
-    call(served, "POST", "/api/run", {"select": "alpha"})
+    monkeypatch.setattr(
+        actions, function, lambda handle, actor, *a, **k: seen.append(actor) or SENTINEL
+    )
+    assert call(served, "POST", path, body)[0] == 200
     assert [(actor.identity, actor.via) for actor in seen] == [(None, "web")]
 
 

@@ -926,9 +926,12 @@ class ExperimentConfig(BaseModel):
     def split_declared_rows(self, rows: Iterable[dict]) -> tuple[list[dict], list[dict]]:
         """Persisted rows split into ``(kept, dropped)`` by the declared family.
 
-        THE row filter of :meth:`contrast_pairs` (m17 APP-1). Four readers
-        (the report builder, the dashboard row, notifications, the explore
-        session) each spelled it as a list comprehension. The rule is shared,
+        The surfaces' row filter over :meth:`contrast_pairs` (m17 APP-1). Four
+        readers (the report builder, the dashboard row, notifications, the
+        explore session) each spelled it as a list comprehension.
+        ``readout._filter_rows`` applies the same membership test inside its
+        own single pass, where the declared-pair cause must stay exclusive of
+        the other two. The rule is shared,
         but the reaction to ``dropped`` is not. Each surface owes its own loud
         line: the report counts per metric, the dashboard warns once, explore
         names :data:`UNDECLARED_PAIR_CAUSES`, notify is silent. So this

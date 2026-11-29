@@ -73,14 +73,24 @@ CLI_PREFIX: tuple[str, ...] = (sys.executable, "-c", CLI_BOOTSTRAP)
 EXPLORE_URL_RE = re.compile(r"Explore:\s*(https?://\S+)")
 
 
+#: The hosted server's own settings (``ABK_SERVE_*``, m17 D2/D3: the per-door
+#: bearer tokens, the confirm and settings secrets). A job is ``abk run``, not
+#: the server, and it needs none of them, so they never reach a child —
+#: detectkit's ``subprocess_env`` scrubs its ``DTK_SERVE_*`` the same way.
+SERVE_ENV_PREFIX = "ABK_SERVE_"
+
+
 def subprocess_env() -> dict[str, str]:
-    """The spawned CLI's environment: the server's own, plus unbuffered I/O.
+    """The spawned CLI's environment: the server's own, minus its secrets, plus
+    unbuffered I/O.
 
     Without ``PYTHONUNBUFFERED`` a child whose stdout is a pipe block-buffers it,
     so a job's log would sit empty for minutes and then arrive all at once —
-    the pump can only stream what the child flushes.
+    the pump can only stream what the child flushes. The warehouse credentials
+    a profile interpolates from the environment do pass through: the child
+    connects with them exactly as a typed ``abk run`` would.
     """
-    env = dict(os.environ)
+    env = {key: value for key, value in os.environ.items() if not key.startswith(SERVE_ENV_PREFIX)}
     env["PYTHONUNBUFFERED"] = "1"
     return env
 
@@ -203,7 +213,9 @@ def selector_for(experiment_path: Path, experiment: ExperimentConfig, project_ro
     return escape_glob(rel)
 
 
-def verified_selector(project_root: Path, entry: tuple[Path, ExperimentConfig]) -> str:
+def verified_selector(
+    project_root: Path, entry: tuple[Path, ExperimentConfig], *, stale_hint: str
+) -> str:
     """The ``--select`` value for *entry*, proven to still name that experiment.
 
     :func:`selector_for` derives it; this re-resolves it through
@@ -227,6 +239,7 @@ def verified_selector(project_root: Path, entry: tuple[Path, ExperimentConfig]) 
     microseconds, and its outcome is the old exit-0 "Nothing selected." — the
     check narrows the hazard rather than pretending to close it.
 
+    *stale_hint* is the door's own advice (``DoorWording.stale_selection``).
     Raises :class:`~abkit.control.errors.InvalidRequestError` (a 400).
     """
     from abkit.config import select_experiments
@@ -240,7 +253,6 @@ def verified_selector(project_root: Path, entry: tuple[Path, ExperimentConfig]) 
         landed = ", ".join(names) if names else "nothing"
         raise InvalidRequestError(
             f"'{selector}' no longer resolves to {experiment.name} (it now matches "
-            f"{landed}) — this page's selection is older than the files; press "
-            "Reload configs (or POST /api/reload) to re-read them"
+            f"{landed}) — {stale_hint}"
         )
     return selector

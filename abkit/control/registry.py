@@ -59,5 +59,8 @@ class ProjectRegistry:
     def close(self) -> None:
         """Close every handle's pool and stop its jobs (best effort)."""
         for handle in self._by_name.values():
-            handle.jobs.shutdown()
-            handle.close()
+            for step in (handle.jobs.shutdown, handle.close):
+                try:
+                    step()
+                except Exception:  # noqa: BLE001 — one project must not strand the rest
+                    pass

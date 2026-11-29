@@ -1,10 +1,16 @@
 """Typed errors for the control layer (m17 APP-1).
 
 Every query and action raises a :class:`ControlError` subclass for an EXPECTED
-failure — an unknown experiment, a malformed argument, a busy pipeline, no
-database yet — so each door maps it to its own surface without parsing
-messages: ``abk dashboard`` to an HTTP status (:attr:`ControlError.http_status`),
-``abk mcp`` to a tool-call error. Unexpected failures stay ordinary exceptions.
+failure — an unknown experiment, a malformed argument, an invalid or stale
+config, a busy pipeline, no database yet, a server going away — so each door
+maps it to its own surface without parsing messages: ``abk dashboard`` to an
+HTTP status (:attr:`ControlError.http_status`), ``abk mcp`` to a tool-call
+error. That includes failures raised by the seams underneath: a config the
+editor seam refuses (a ``ValueError`` in ``tuning/config_files.py``), an
+unknown window preset, a job registry shutting down — each is re-raised as a
+``ControlError`` with its message unchanged. Unexpected failures stay ordinary
+exceptions: a server-side ``OSError`` during a write is one, and its door
+answers it as an internal error.
 
 Two departures from the detectkit donor, both for the dashboard's sake:
 
@@ -54,3 +60,11 @@ class ForbiddenError(ControlError):
 class NotReadyError(ControlError, ValueError):
     """The project cannot answer a database question: it was opened without a
     profile, or the profile's database is unreachable."""
+
+
+class UnavailableError(ControlError):
+    """The door is shutting down: the job registry refused a spawn and killed
+    the child it had just created. 503, not the busy 400 — "try later" would
+    be a lie about a server that is going away."""
+
+    http_status = 503

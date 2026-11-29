@@ -36,9 +36,11 @@ CONTROL_SOURCES = sorted(CONTROL_DIR.glob("*.py"))
 #: ``abkit.stats`` is exactly the named-seam path the rule permits.
 FORBIDDEN_PACKAGES = ("abkit.stats", "abkit.cli")
 
-#: The pipeline-lock WRITE API. ``check_lock`` — the read-only probe behind a
-#: row's ``locked`` chip — is deliberately not in it (m11 DASH-3).
-LOCK_WRITE_API = {"acquire_lock", "release_lock", "try_acquire_lock"}
+#: The pipeline-lock WRITE API. ``clear_lock`` is the force-release ``abk
+#: unlock`` uses: a row read calling it would free a RUNNING job's lock, so it
+#: is as forbidden as acquiring one. ``check_lock`` — the read-only probe behind
+#: a row's ``locked`` chip — is deliberately not in it (m11 DASH-3).
+LOCK_WRITE_API = {"acquire_lock", "release_lock", "try_acquire_lock", "clear_lock"}
 
 
 def _imported_modules(source: str, *, package: str = "abkit.control") -> list[str]:
@@ -50,6 +52,15 @@ def _imported_modules(source: str, *, package: str = "abkit.control") -> list[st
     """
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Call)
+            and _call_name(node.func) in {"import_module", "__import__"}
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            # `importlib.import_module("abkit.stats")` / `__import__("abkit.cli")`
+            found.append(node.args[0].value)
         if isinstance(node, ast.Import):
             found.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -64,6 +75,14 @@ def _imported_modules(source: str, *, package: str = "abkit.control") -> list[st
     return found
 
 
+def _call_name(func: ast.expr) -> str | None:
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
+
+
 def _forbidden_imports(source: str) -> list[str]:
     return sorted(
         {
@@ -76,11 +95,17 @@ def _forbidden_imports(source: str) -> list[str]:
 
 
 def _lock_api_references(source: str) -> list[str]:
-    return [
-        node.attr
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Attribute) and node.attr in LOCK_WRITE_API
-    ]
+    """Every spelling of a lock-API name: an attribute, a bare name (an
+    imported function), or a string constant (``getattr(t, "acquire_lock")``)."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute) and node.attr in LOCK_WRITE_API:
+            found.append(node.attr)
+        elif isinstance(node, ast.Name) and node.id in LOCK_WRITE_API:
+            found.append(node.id)
+        elif isinstance(node, ast.Constant) and node.value in LOCK_WRITE_API:
+            found.append(str(node.value))
+    return found
 
 
 class TestTheGatesSeeTheWholePackage:
@@ -116,6 +141,8 @@ class TestImportRule:
             "def f():\n    from abkit.stats.srm import srm_check\n",
             "from ..stats import power\n",
             "from .. import cli\n",
+            "import importlib\nimportlib.import_module('abkit.stats.power')\n",
+            "__import__('abkit.cli.main')\n",
         ],
     )
     def test_the_gate_bites_on_every_spelling(self, hostile):
@@ -151,11 +178,31 @@ class TestLockRule:
             "    slot.tables.release_lock('e', 's', 'p')\n"
             "    slot.manager.try_acquire_lock('t', {})\n"
         )
-        assert _lock_api_references(hostile) == [
+        assert sorted(_lock_api_references(hostile)) == [
             "acquire_lock",
             "release_lock",
             "try_acquire_lock",
         ]
+
+    @pytest.mark.parametrize(
+        "hostile",
+        [
+            "def f(t):\n    t.clear_lock('e')\n",
+            "def f(t):\n    getattr(t, 'acquire_lock')('e', 's', 'p')\n",
+            "from x import release_lock\nrelease_lock()\n",
+        ],
+    )
+    def test_the_gate_bites_on_every_spelling(self, hostile):
+        assert _lock_api_references(hostile), hostile
+
+    def test_the_dashboard_door_never_names_the_force_release_either(self):
+        """The m11 gate over the dashboard module predates ``clear_lock`` in this
+        list; the door is checked here with the full one rather than editing
+        the m11 suite the APP-1 DoD requires to pass unchanged."""
+        from abkit.tuning import dashboard_server
+
+        source = Path(dashboard_server.__file__).read_text(encoding="utf-8")
+        assert _lock_api_references(source) == []
 
     def test_the_read_only_probe_is_allowed(self):
         assert _lock_api_references("def f(t):\n    t.check_lock('e', 's', 'p')\n") == []
