@@ -24,6 +24,8 @@
 > decision layer on every surface (the cut also pinned `statsmodels<0.15`:
 > `0.15.0` returns `nan` from a non-converged `solve_power`). Its record is
 > [m14-implementation-plan.md](../../docs/specs/m14-implementation-plan.md).
+> **M17 is in progress: APP-1 is merged** — `abkit/control/`, the layer every
+> door calls (facts below); APP-2…APP-9 are not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -57,6 +59,12 @@ abkit/
                          #   ✅ M5: plan (read-only pre-launch power/sizing);
                          #   ✅ M11 DASH-6: dashboard (the project-level cockpit
                          #   launcher; DASH-4a added `run --metric`)
+  control/               # ✅ M17 APP-1: the control layer every door calls —
+                         #   project (ProjectHandle, DbPool, load_project,
+                         #   DoorWording), registry, queries, actions (each
+                         #   takes an Actor; every attempt an ActionEvent),
+                         #   commands (the job argv + selector), actor, errors,
+                         #   serialize. Never imports stats/cli (AST-gated)
   core/                  # ✅ M2: interval (N{s,m,h,d,w}), models (TableModel +
                          #   version_column LWW), period_planner (THE grid — one
                          #   enumeration for validator gates AND the anti-join);
@@ -1889,6 +1897,85 @@ two-process lock race) is deferred to a Docker-equipped environment.
   reintroduce the race. `run` and `validate` CAN overlap (different locks, m4
   D5) but write disjoint state rows.
 
+### M17 APP-1 facts an assistant must know (the control layer)
+
+- **`abkit/control/` is the ONE layer every door calls.** `abk dashboard` is
+  the first door; stdio `abk mcp` (APP-3) and hosted `abk serve` (APP-4) are
+  the next two. `queries.py` holds the reads, each wrapping an existing seam
+  (`overview.build_experiment_row_safe`, `reporting.build_report_payload`, the
+  job registry). `actions.py` holds the mutations, each taking an `Actor`:
+  jobs through `tuning/jobs.py` with `commands.py`'s argv, and the editor
+  through `tuning/config_files.py`. The dashboard module is transport only:
+  the token, body parsing, the status map and the baked page.
+- **The layer never imports `abkit.stats` or `abkit.cli`, and never names the
+  lock write API — `clear_lock` (the force-release `abk unlock` uses) included,
+  and in any spelling: attribute, bare name, `getattr` string** (`tests/control/test_control_gates.py`, each rule with a
+  hostile fixture). The import rule is about DIRECT imports: `overview` →
+  `readout` → `stats` is the named-seam path it permits. There is no "statistic
+  only via evaluate" gate to extend — that was a myth the m17 review killed.
+- **Nothing in the pipeline, the stats core or `cli.main` imports it**,
+  checked in a FRESH interpreter, with a positive control (importing
+  `abkit.tuning` DOES load it) so the probe cannot pass by seeing nothing.
+- **Tuning imports inside `control/` are deferred to call time, on purpose.**
+  `abkit.tuning.__init__` imports the dashboard server, which imports
+  `control`, so a module-level `from abkit.tuning…` here makes `import
+  abkit.control` circular whenever it is a process's FIRST abkit import — the
+  `abk serve` case. Gated (`test_control_imports_first_without_a_cycle`).
+- **Every expected failure is a `ControlError`, including the seams'.**
+  `config_files` refuses with a plain `ValueError`, the window check with
+  `UnknownWindowPreset`, a closing registry with `JobManagerClosed`. Each is
+  re-raised as a `ControlError` with its message unchanged
+  (`UnavailableError` is the 503). A door mapping only `ControlError` to "the
+  caller's fault" would otherwise report a stale digest as a server bug. The
+  400-class errors also subclass `ValueError`, which keeps every dashboard
+  reply byte-identical. `NotFoundError` does not, so a name in a PATH answers
+  404. An unknown name in a BODY is `InvalidRequestError` (400), the DASH-4
+  rule. A server-side `OSError` during a write stays unexpected (500).
+- **The pool is K `(manager, InternalTablesManager)` pairs, one thread per
+  pair** (D12). The dashboard's is `DbPool.single(...)` over the pair it
+  opened, guarded by the server's own `db_lock`, so `TestDbLock` and "the
+  render holds the lock" kept their meaning untouched. A waiter takes
+  WHICHEVER slot frees first (a fixed-slot wait starved it while another slot
+  sat free), `checkout(wait=False)` answers busy at once — the hosted shape —
+  and `close()` never closes a connection a call still holds: that call closes
+  it on the way out. The statement timeout and eviction
+  are APP-4's (they need `--tool-timeout`); the platform-table registration at
+  checkout is APP-5's.
+- **`load_project(root, …)` relaxes four CLI rules** (§0.3): an ABSOLUTE root
+  (a relative one is refused, not resolved against the cwd), `ControlError`
+  instead of click, an empty project is a project (and a project with a broken
+  YAML opens empty with a warning, so one bad file cannot drop it off a
+  multi-project server), and `profiles.yml` is optional (no pool ⇒ only
+  database questions raise `NotReadyError`). It opens no connection, but a
+  slot's FIRST checkout builds a manager, and the CH/PG managers run
+  `CREATE … IF NOT EXISTS` — "never runs DDL" holds only at load.
+- **Job builders take the interpreter prefix as an argument.** The dashboard
+  passes its module-level `_CLI_PREFIX`, read at call time, so one patch there
+  still points every route at a stub `abk`. A default bound at definition time
+  would have been invisible to that patch.
+- **The declared-pair filter is `ExperimentConfig.split_declared_rows`**, which
+  returns `(kept, dropped)` and words nothing. Its four readers keep their own
+  reaction (report counts per metric, dashboard warns once, explore names
+  `UNDECLARED_PAIR_CAUSES`, notify is silent). Source-gated so a fifth inline
+  copy fails a test.
+- **Every route is asserted to CALL the layer**
+  (`tests/control/test_dashboard_routes_through_control.py`): each layer entry
+  is replaced by a sentinel and the route must answer with it, over a table
+  checked against an AST extraction of the dispatchers. The dashboard's own
+  suite proves parity; it cannot prove the route still uses the layer (the
+  m14 DEC-3 lesson).
+- **An `ActionEvent` is emitted for every ATTEMPT** (`outcome` ok / refused /
+  error) through `ProjectHandle.on_action`, so APP-5's audit has one path, not
+  a second one for failures. A sink that raises is swallowed: the job already
+  exists, and surfacing the sink's error would hide the `job_id` (the retry
+  then meets a `ConflictError`). Reload is not an action — it writes nothing.
+- **Door wording is a handle field, `DoorWording`.** The layer's refusals are
+  shared, but "press Reload configs" is a dashboard button. `DASHBOARD_WORDING`
+  is the dashboard's phrasing byte for byte; `GENERIC_WORDING` names no
+  dashboard, page or button. A new door supplies its own.
+- **A job's environment drops `ABK_SERVE_*`** (`commands.subprocess_env`) —
+  the server's tokens and secrets never reach an `abk run` child.
+
 ## The stats core (`abkit.stats`) — the implemented system
 
 **Purity invariant (hard):** numpy/scipy/statsmodels + stdlib only; never
@@ -2112,7 +2199,8 @@ M17 (next) has its design contract —
 [m17-implementation-plan.md](../../docs/specs/m17-implementation-plan.md)
 (APP-1…APP-9: `abkit/control/` extracted from the dashboard, planning as an
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
-exploratory path, writes + proposals, the web) — none of it is built yet;
+exploratory path, writes + proposals, the web) — **APP-1 is merged** (the
+control layer, facts above); the rest is not built yet;
 M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../docs/specs/cli-and-dx.md) "`abk plan` sizing

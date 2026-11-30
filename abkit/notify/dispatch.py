@@ -77,13 +77,13 @@ def declared_pairs_only(experiment: ExperimentConfig, rows: Sequence[dict]) -> l
     so rows left behind by a mid-flight arm rename, or by a family narrowed to
     ``contrasts: vs_control`` (m13 STAT-1b), would tighten every member's
     threshold and this surface would contradict ``abk run --report`` on
-    identical rows (the m11 DASH-2 finding). The membership RULE was the part
-    worth extracting and now lives in ``ExperimentConfig.contrast_pairs()``
-    (STAT-1b is the fourth reason this comment predicted); the two-line filter
-    still reads better mirrored than routed through a shared module.
+    identical rows (the m11 DASH-2 finding). The rule lives in
+    ``ExperimentConfig.split_declared_rows`` (m17 APP-1). This surface keeps
+    only its reaction, which is silence: a message about a renamed arm's
+    leftovers would be noise in a channel.
     """
-    declared = set(experiment.contrast_pairs())
-    return [row for row in rows if (str(row["name_1"]), str(row["name_2"])) in declared]
+    kept, _dropped = experiment.split_declared_rows(rows)
+    return kept
 
 
 def load_experiment_readout(

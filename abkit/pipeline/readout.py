@@ -964,8 +964,12 @@ def _filter_rows(
     reaches ``evaluate`` directly — a notebook, a future surface — would
     otherwise score a family of ``C(g,2)`` for an experiment that declared
     ``g−1``, and contradict ``abk run --report`` on identical rows. The
-    surfaces keep their own copies because each owes the operator its own
-    loud line about what it dropped.
+    surfaces split through ``ExperimentConfig.split_declared_rows`` (m17
+    APP-1) and each owes the operator its own loud line about what it
+    dropped. This filter applies the same membership test inline because it
+    is one pass with three exclusive causes: routing it through the helper
+    first would count a row that is both unconfigured and undeclared under the
+    wrong cause.
     """
     configured = {c.metric: c.method.method_config_id for c in experiment.comparisons}
     declared_pairs = set(experiment.contrast_pairs())

@@ -1055,6 +1055,11 @@ gone blind to its own class of defect, and the inherited `--full-refresh --to
 ### M17 — app integration (agentic) → `0.10.0` 📐 designed — **NEXT** (pulled ahead of M15/M16, 2026-11-29)
 **Design session ran 2026-11-29** → [m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) (APP-1…APP-9; the text below is its input and is kept as written).
 
+**Progress:** ✅ **APP-1** — `abkit/control/` extracted and the dashboard
+rerouted through it, with no visible change (the as-built deltas are in the
+plan, under APP-1). Next: APP-2 (planning as an API) and APP-7a (the local
+library path), which can run in parallel.
+
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the
 `abk` CLI?) and cuts the WPs. **Embedding a BI tool is explicitly OUT** (owner

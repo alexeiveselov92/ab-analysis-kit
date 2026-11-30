@@ -13,6 +13,26 @@ number change).
 
 ## [Unreleased]
 
+### Changed
+- **M17 APP-1: `abkit/control/`, the control layer** (internal; nothing visible
+  changes). Every read and every mutation the dashboard offers now runs through
+  one layer, the one the stdio `abk mcp` (APP-3) and the hosted `abk serve`
+  (APP-4) will call.
+  - **Modules:** `ProjectHandle` and `load_project` (an explicit root; no
+    `profiles.yml` needed to list configs), a connection pool, a multi-project
+    registry, `queries`, and `actions`.
+  - **`actions`** take an `Actor` and emit an audit event for every attempt.
+  - **`abk dashboard` / `abk ui` answer byte for byte as before.** Every M11
+    and UI-1 test passes unchanged, and a differential probe of about 90
+    requests against the `0.9.0` server found no difference.
+  - **The declared-pair row filter** that four surfaces carried as copies is now
+    `ExperimentConfig.split_declared_rows`. Each surface keeps its own warning.
+  - **New gates:** the layer never imports `abkit.stats` or `abkit.cli`, and
+    never names the pipeline-lock write API (`clear_lock` included). The
+    pipeline, the stats core and `cli.main` never import the layer. Each gate
+    is proven to bite on a hostile fixture.
+  - No statistical number moved, and there is no `ALGORITHM_VERSION` bump.
+
 ## [0.9.0] - 2026-11-29
 
 ### Added
