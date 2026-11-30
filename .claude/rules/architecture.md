@@ -2107,6 +2107,25 @@ two-process lock race) is deferred to a Docker-equipped environment.
   `max_execution_time`, PostgreSQL `statement_timeout`, MySQL
   `max_execution_time`); a backend without one warns at open. A pair held past
   2× the timeout is closed on release and reopened lazily (`evict_after`).
+  A backend that REJECTS the variable (MariaDB, old MySQL) still serves; it
+  warns once per project.
+- **The hosted handle never waits for a pool slot** (`ProjectHandle.pool_wait
+  = False`, honoured by every `reads` checkout). If it waited, each request
+  under load would park a thread until its own timeout, then run its query
+  for a client that already had a 504. A full pool is `BusyError` → 503
+  at once.
+- **`InflightLimit` caps abandoned threads.** `abandon_on_cancel` frees the
+  caller and not the thread. The permit is released BY THE WORKER, so a
+  timed-out call keeps counting until its query really ends.
+- **A 504 is the door's own deadline only** (`scope.cancel_called`). A
+  `TimeoutError` raised inside the work is that call's failure: a 500, or an
+  internal tool error.
+- **The Gate also refuses**:
+  - `GET`/`DELETE /mcp` (405: the door is stateless);
+  - a doubled identity header (400: the gateway must replace the header, and
+    an append would let the caller choose who they are);
+  - an MCP body over `--max-body` (413, counted across chunks).
+- **The budget answers 429 + `Retry-After`** (`RateLimitedError`), not 409.
 - **`/api/v1` answers with the SAME `control.reads` as the MCP tools**, GET
   only, project always in the path; strict query strings (unknown / repeated /
   malformed → 400 naming what the route takes); 504 on timeout; a bug is a 500

@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from abkit.control.errors import ConflictError, InvalidRequestError, NotReadyError
+from abkit.control.errors import BusyError, InvalidRequestError, NotReadyError
 
 if TYPE_CHECKING:
     from abkit.config.experiment_config import ExperimentConfig
@@ -236,7 +236,7 @@ class DbPool:
                     return slot
             else:
                 if not wait:
-                    raise ConflictError(
+                    raise BusyError(
                         f"every database connection of this project is busy "
                         f"({self.size} in use) — retry shortly"
                     )
@@ -318,6 +318,11 @@ class ProjectHandle:
     #: default: a metric's query names tables and filters a reader may not
     #: have been meant to see.
     expose_sql: bool = False
+    #: Whether a read WAITS for a free connection (a local tool) or answers
+    #: "busy" at once (the hosted door, D12). A hosted call that waited would
+    #: park its worker thread in the pool past its own timeout, then run a
+    #: query nobody is waiting for.
+    pool_wait: bool = True
     on_action: Callable[[ActionEvent], None] | None = None
     on_selection_installed: Callable[[], None] | None = None
     selection_lock: threading.RLock = field(default_factory=threading.RLock)
@@ -590,6 +595,11 @@ def load_project(
     return handle
 
 
+#: Projects already warned about an unbounded backend — once per process, not
+#: once per connection (a pool reopens connections after every eviction).
+_UNBOUNDED_WARNED: set[str] = set()
+
+
 def _slot_factory(
     profiles: ProfilesConfig,
     profile: str | None,
@@ -616,12 +626,22 @@ def _slot_factory(
                 f"project {project_name!r}: could not open the database "
                 f"({type(exc).__name__}) — the server log has the details"
             ) from exc
-        if statement_timeout is not None and not manager.set_statement_timeout(statement_timeout):
-            print(
-                f"abkit: project {project_name!r}: this backend has no server-side statement "
-                "timeout; a timed-out call's query runs until the database finishes it",
-                file=sys.stderr,
-            )
+        if statement_timeout is not None:
+            try:
+                bounded = manager.set_statement_timeout(statement_timeout)
+            except Exception as exc:  # noqa: BLE001 — MariaDB / old MySQL reject the variable
+                bounded = False
+                reason = f" ({type(exc).__name__})"
+            else:
+                reason = ""
+            if not bounded and project_name not in _UNBOUNDED_WARNED:
+                _UNBOUNDED_WARNED.add(project_name)
+                print(
+                    f"abkit: project {project_name!r}: no server-side statement timeout on "
+                    f"this backend{reason}; a timed-out call's query runs until the database "
+                    "finishes it",
+                    file=sys.stderr,
+                )
         return DbSlot(tables=InternalTablesManager(manager), manager=manager)
 
     return factory

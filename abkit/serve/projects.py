@@ -45,6 +45,7 @@ def open_projects(settings: ServeSettings) -> ProjectRegistry:
                 raise ServeError(f"project {root}: {exc}") from exc
             handle.plan_limits = limits
             handle.expose_sql = False
+            handle.pool_wait = False  # a full pool answers "busy" at once (D12)
             handles.append(handle)
         try:
             return ProjectRegistry(handles)

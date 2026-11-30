@@ -29,7 +29,6 @@ roles in APP-5/APP-6.
 
 from __future__ import annotations
 
-import functools
 import io
 import os
 import sys
@@ -89,6 +88,10 @@ class CallPolicy:
     admit: Callable[[str, str | None], None] | None = None
     #: One line per call (``[serve] <tool> actor=<who>``).
     log: Callable[[str], None] | None = None
+    #: A cap on running worker threads, abandoned ones included: any object
+    #: with ``try_enter() -> bool`` and ``leave()`` (``abkit.serve.budget.
+    #: InflightLimit``). Over it a call is refused at once.
+    inflight: Any = None
 
 
 def build_server(
@@ -137,7 +140,19 @@ def build_server(
                 policy.admit(tool, who)
             except ControlError as exc:
                 raise ToolError(str(exc)) from exc
-        work = functools.partial(call, thunk)
+        limit = policy.inflight
+        if limit is not None and not limit.try_enter():
+            raise ToolError(
+                f"{tool}: this server is busy (too many calls still running) — retry shortly"
+            )
+
+        def work() -> Any:
+            try:
+                return call(thunk)
+            finally:
+                if limit is not None:
+                    limit.leave()  # by the THREAD: an abandoned one still counts
+
         if policy.timeout is None:
             return await anyio.to_thread.run_sync(work)
         try:
@@ -146,6 +161,9 @@ def build_server(
                 # thread returns, which is the stall it exists to prevent (D12).
                 return await anyio.to_thread.run_sync(work, abandon_on_cancel=True)
         except TimeoutError as exc:
+            # Only the deadline can land here: a TimeoutError raised INSIDE the
+            # work (a driver's socket timeout) is already a ToolError — `call`
+            # maps every exception the thunk raises.
             raise ToolError(
                 f"{tool} did not finish within {policy.timeout:g}s — narrow the request "
                 "(one metric, a shorter window) and retry"

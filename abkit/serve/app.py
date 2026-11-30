@@ -38,7 +38,7 @@ from abkit import __version__
 from abkit.control.registry import ProjectRegistry
 from abkit.serve.api_v1 import PREFIX as API_PREFIX
 from abkit.serve.api_v1 import ApiV1
-from abkit.serve.budget import PlanBudget
+from abkit.serve.budget import InflightLimit, PlanBudget
 from abkit.serve.settings import ServeSettings
 
 Scope = MutableMapping[str, Any]
@@ -80,12 +80,17 @@ class Gate:
         mcp_token: str | None,
         web_token: str | None,
         open_doors: bool = False,
+        mcp_identity_header: bytes | None = None,
+        web_identity_header: bytes | None = None,
+        max_body: int = 1_000_000,
     ) -> None:
         self._mcp = mcp
         self._api = api
         self._mcp_token = mcp_token.encode() if mcp_token else None
         self._web_token = web_token.encode() if web_token else None
         self._open = open_doors  # --insecure-no-auth on loopback
+        self._identity = {"mcp": mcp_identity_header, "api": web_identity_header}
+        self._max_body = max_body
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         kind = scope.get("type")
@@ -103,9 +108,9 @@ class Gate:
             await _send_json(send, 200, {"status": "ok", "version": __version__})
             return
         if path == MCP_PATH or path.startswith(MCP_PATH + "/"):
-            door, expected = self._mcp, self._mcp_token
+            name, door, expected = "mcp", self._mcp, self._mcp_token
         elif path == API_PREFIX or path.startswith(API_PREFIX + "/"):
-            door, expected = self._api, self._web_token
+            name, door, expected = "api", self._api, self._web_token
         else:
             await _send_json(send, 404, {"error": f"no route {path}"})
             return
@@ -119,7 +124,61 @@ class Gate:
                     **{"www-authenticate": 'Bearer realm="abkit"'},
                 )
                 return
+        header = self._identity[name]
+        if header is not None:
+            copies = sum(1 for key, _value in scope.get("headers") or () if key == header)
+            if copies > 1:
+                # The gateway must REPLACE a client's copy of the identity
+                # header, never append to it; two copies mean one came from the
+                # caller, and choosing either would let the caller pick who they are.
+                await _send_json(send, 400, {"error": "the identity header appears more than once"})
+                return
+        if name == "mcp":
+            if scope.get("method") != "POST":
+                # Stateless: no server-initiated stream (GET) and no session to
+                # end (DELETE). A GET left open is one held connection per
+                # agent session, for nothing.
+                await _send_json(
+                    send, 405, {"error": "this MCP endpoint is stateless: POST only"}, allow="POST"
+                )
+                return
+            buffered = await _read_bounded(receive, self._max_body)
+            if buffered is None:
+                await _send_json(send, 413, {"error": f"request body over {self._max_body} bytes"})
+                return
+            receive = _replay(buffered)
         await door(scope, receive, send)
+
+
+async def _read_bounded(receive: Receive, limit: int) -> bytes | None:
+    """The whole request body, or ``None`` past *limit* bytes (chunked or not)."""
+    chunks: list[bytes] = []
+    size = 0
+    while True:
+        message = await receive()
+        if message["type"] == "http.disconnect":
+            return b"".join(chunks)
+        body = message.get("body", b"")
+        size += len(body)
+        if size > limit:
+            return None
+        chunks.append(body)
+        if not message.get("more_body", False):
+            return b"".join(chunks)
+
+
+def _replay(body: bytes) -> Receive:
+    """A ``receive`` that hands the buffered body over once, then waits."""
+    sent = False
+
+    async def receive() -> Message:
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return {"type": "http.disconnect"}
+
+    return receive
 
 
 def _identity_reader(header: bytes | None) -> Callable[[], str | None]:
@@ -154,6 +213,7 @@ def build_app(
 
     emit = log or (lambda line: print(line, file=sys.stderr, flush=True))
     budget = PlanBudget(settings.plan_budget, settings.anon_plan_budget)
+    inflight = InflightLimit(settings.max_inflight)
     server = build_server(
         registry,
         door="hosted",
@@ -162,6 +222,7 @@ def build_app(
             identity=_identity_reader(ServeSettings.header_key(settings.mcp_identity_header)),
             admit=budget.admit,
             log=emit,
+            inflight=inflight,
         ),
         stateless_http=True,
         json_response=True,
@@ -188,6 +249,7 @@ def build_app(
         identity_header=ServeSettings.header_key(settings.web_identity_header),
         admit=budget.admit,
         log=emit,
+        inflight=inflight,
     )
     return Gate(
         mcp=inner,
@@ -195,4 +257,7 @@ def build_app(
         mcp_token=settings.mcp_token,
         web_token=settings.web_token,
         open_doors=settings.insecure_no_auth,
+        mcp_identity_header=ServeSettings.header_key(settings.mcp_identity_header),
+        web_identity_header=ServeSettings.header_key(settings.web_identity_header),
+        max_body=settings.max_body,
     )

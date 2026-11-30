@@ -858,6 +858,24 @@ There is no visible change.
   and the API is GET-only until APP-8's web needs them. They are MCP-only
   meanwhile.
 - **`/` (the web) answers 404 until APP-8.**
+- **The review round added the bounds a waiting pool hid.** The first build
+  let a request WAIT for a pool slot. Under load every request then parked a
+  thread until its own timeout and ran its query for a client that already
+  had a 504. Now:
+  - the hosted handle's pool does not wait (`pool_wait=False` → 503 at once);
+  - `--max-inflight` caps the threads a timed-out call abandons. The permit
+    is released by the worker thread, so an abandoned call still counts until
+    it really ends;
+  - `--max-body` bounds an MCP body (413, chunked included);
+  - `GET /mcp` is 405, because a stateless door has no stream to hold open;
+  - a doubled identity header is 400, because the gateway must REPLACE the
+    header, never append to it;
+  - the budget answers 429 with `Retry-After`;
+  - `nan`/`inf` are refused at the query parser and in the planner;
+  - a 504 is only the door's own deadline (`cancel_called`), never a
+    `TimeoutError` from inside the work;
+  - a backend that rejects the statement-timeout variable is served with one
+    warning per project.
 
 ### APP-7a — the local library path (parallel with APP-2…APP-4)
 

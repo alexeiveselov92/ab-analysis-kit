@@ -271,10 +271,11 @@ class TestBounds:
         url = f"/api/v1/projects/demo/experiments/{EXP}/plan?arrival_rate=100"
         assert client.get(url, headers=web(**{"X-Identity": "a@x"})).status_code == 200
         spent = client.get(url, headers=web(**{"X-Identity": "a@x"}))
-        assert spent.status_code == 400 and "budget" in spent.json()["error"]
+        assert spent.status_code == 429 and "budget" in spent.json()["error"]
+        assert spent.headers["retry-after"] == "60"
         assert client.get(url, headers=web(**{"X-Identity": "b@x"})).status_code == 200
         assert client.get(url, headers=web()).status_code == 200  # anonymous, its own budget
-        assert client.get(url, headers=web()).status_code == 400
+        assert client.get(url, headers=web()).status_code == 429
         # the MCP door draws on the same budget
         result = mcp_call(
             client, "plan_experiment", {"name": EXP, "arrival_rate": 100}, **{"X-Identity": "a@x"}
@@ -418,3 +419,166 @@ def test_the_command_hands_every_option_to_the_settings(tmp_path, monkeypatch):
         }:
             continue
         assert f"--{field.name.replace('_', '-')}" in documented, field.name
+
+
+# ── the review round, pinned ─────────────────────────────────────────────────
+
+
+class TestReviewPins:
+    def test_a_full_pool_is_busy_at_once_not_a_queue(self, client_for, monkeypatch):
+        """Before: every request parked a thread in the pool until its timeout,
+        then ran its query for a client that already had a 504."""
+        import abkit.notify.dispatch as dispatch
+
+        release = threading.Event()
+        monkeypatch.setattr(dispatch, "load_experiment_readout", lambda *a, **k: release.wait(5))
+        client = client_for(tool_timeout=0.3, db_pool=1)
+        assert (
+            client.get(
+                f"/api/v1/projects/demo/experiments/{EXP}/readout", headers=web()
+            ).status_code
+            == 504
+        )
+        started = time.monotonic()
+        busy = client.get(
+            f"/api/v1/projects/demo/experiments/{EXP}/series?metric={CR}", headers=web()
+        )
+        assert busy.status_code == 503 and busy.headers["retry-after"] == "5"
+        assert time.monotonic() - started < 0.25  # at once, not after the timeout
+        release.set()
+
+    def test_abandoned_threads_are_capped(self, client_for, monkeypatch):
+        import abkit.notify.dispatch as dispatch
+
+        release = threading.Event()
+        monkeypatch.setattr(dispatch, "load_experiment_readout", lambda *a, **k: release.wait(5))
+        client = client_for(tool_timeout=0.2, db_pool=4, max_inflight=2)
+        before = threading.active_count()
+        url = f"/api/v1/projects/demo/experiments/{EXP}/readout"
+        codes = [client.get(url, headers=web()).status_code for _ in range(6)]
+        assert codes[:2] == [504, 504] and set(codes[2:]) == {503}
+        assert threading.active_count() - before <= 2
+        release.set()
+
+    def test_get_on_the_stateless_mcp_endpoint_is_405(self, client_for):
+        response = client_for().get(
+            "/mcp", headers={"Authorization": f"Bearer {MCP_TOKEN}", "Accept": "text/event-stream"}
+        )
+        assert response.status_code == 405 and response.headers["allow"] == "POST"
+
+    def test_a_doubled_identity_header_is_refused_on_both_doors(self, client_for):
+        client = client_for()
+        doubled = [
+            ("Authorization", f"Bearer {WEB_TOKEN}"),
+            ("X-Identity", "spoofed"),
+            ("X-Identity", "real@gw"),
+        ]
+        assert client.get("/api/v1/projects", headers=doubled).status_code == 400
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+        mcp_doubled = [
+            ("Authorization", f"Bearer {MCP_TOKEN}"),
+            ("Accept", ACCEPT),
+            ("X-Identity", "a"),
+            ("X-Identity", "b"),
+        ]
+        assert client.post("/mcp", json=body, headers=mcp_doubled).status_code == 400
+
+    @pytest.mark.parametrize("value", ["nan", "inf", "-inf", "infinity"])
+    def test_a_non_finite_number_is_a_400(self, client_for, value):
+        response = client_for().get(
+            f"/api/v1/projects/demo/experiments/{EXP}/plan?mde={value}", headers=web()
+        )
+        assert response.status_code == 400 and "finite" in response.json()["error"]
+
+    def test_the_library_refuses_non_finite_mde_and_rate_too(self):
+        from abkit.planning import PlanningError
+        from abkit.planning.plan import PlanOptions, validate_options
+
+        for options in (
+            PlanOptions(mde=float("nan")),
+            PlanOptions(mde=float("inf")),
+            PlanOptions(arrival_rate=float("inf")),
+        ):
+            with pytest.raises(PlanningError):
+                validate_options(options)
+
+    @pytest.mark.parametrize("chunked", [False, True])
+    def test_an_oversized_mcp_body_is_a_413(self, client_for, chunked):
+        client = client_for(max_body=1000)
+        payload = json.dumps(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"x": "y" * 5000}}
+        ).encode()
+        headers = {
+            "Authorization": f"Bearer {MCP_TOKEN}",
+            "Accept": ACCEPT,
+            "Content-Type": "application/json",
+        }
+        content = iter([payload[:2000], payload[2000:]]) if chunked else payload
+        assert client.post("/mcp", content=content, headers=headers).status_code == 413
+
+    def test_a_timeout_raised_inside_the_work_is_not_the_doors_504(self, client_for, monkeypatch):
+        import abkit.notify.dispatch as dispatch
+
+        def socket_timeout(*_a, **_k):
+            raise TimeoutError("driver socket timed out")
+
+        monkeypatch.setattr(dispatch, "load_experiment_readout", socket_timeout)
+        client = client_for(tool_timeout=30)
+        response = client.get(f"/api/v1/projects/demo/experiments/{EXP}/readout", headers=web())
+        assert response.status_code == 500 and "TimeoutError" in response.json()["error"]
+        result = mcp_call(client, "get_readout", {"name": EXP}).json()["result"]
+        assert result["isError"] and "did not finish" not in result["content"][0]["text"]
+
+    def test_a_backend_that_rejects_the_statement_timeout_still_serves(
+        self, root, monkeypatch, capsys
+    ):
+        class Rejecting(SeedMirrorWarehouse):
+            def set_statement_timeout(self, seconds):
+                raise RuntimeError("Unknown system variable 'max_execution_time'")
+
+        monkeypatch.setattr(
+            profile_mod.ProfileConfig, "create_manager", lambda self, **kw: Rejecting()
+        )
+        import abkit.control.project as project_mod
+
+        monkeypatch.setattr(project_mod, "_UNBOUNDED_WARNED", set())
+        registry = open_projects(_settings(root, db_pool=2))
+        pool = registry.get(None).require_pool()
+        with pool.checkout(), pool.checkout():
+            pass
+        err = capsys.readouterr().err
+        assert err.count("no server-side statement timeout") == 1  # once, not per connection
+
+    def test_the_mcp_door_reads_the_identity(self, client_for):
+        """The MCP identity reader is live: with NO anonymous budget, a named
+        caller still plans, and an anonymous one does not."""
+        client = client_for(plan_budget=5, anon_plan_budget=0)
+        named = mcp_call(
+            client, "plan_experiment", {"name": EXP, "arrival_rate": 100}, **{"X-Identity": "a@x"}
+        )
+        anonymous = mcp_call(client, "plan_experiment", {"name": EXP, "arrival_rate": 100})
+        assert named.json()["result"]["isError"] is False
+        assert anonymous.json()["result"]["isError"] is True
+
+    def test_serve_enables_eviction_and_withholds_sql_bearing_text(self, root, client_for):
+        registry = open_projects(_settings(root, tool_timeout=5.0))
+        handle = registry.get(None)
+        assert handle.require_pool()._evict_after == 10.0  # noqa: SLF001
+        assert (handle.expose_sql, handle.pool_wait) == (False, False)
+        (root / "metrics" / "broken.yml").write_text(
+            "name: broken\ntype: sample\nunit_key: user_id\ncolumns: {variant: variant, value: v}\n"
+            "query_file: sql/missing.sql\n",
+            encoding="utf-8",
+        )
+        draft = {
+            "variants": ["control", "treatment"],
+            "start_ts": "2024-07-01",
+            "duration_days": 14,
+            "comparisons": [{"metric": CR, "is_main_metric": True}],
+            "traffic_per_day": 100,
+        }
+        result = mcp_call(
+            client_for(), "plan_metric_candidates", {"draft": draft, "metrics": ["broken"]}
+        )
+        text = result.json()["result"]["content"][0]["text"]
+        assert "missing.sql" not in text and "details withheld" in text

@@ -475,7 +475,9 @@ extra. See [Hosting](../guides/serve.md).
 ```bash
 abk serve [--project <path>]... [--host H] [--port P] [--profile NAME] \
           [--mcp-identity-header H] [--web-identity-header H] [--tool-timeout S] \
-          [--db-pool N] [--plan-budget N] [--anon-plan-budget N] [--insecure-no-auth]
+          [--db-pool N] [--plan-budget N] [--anon-plan-budget N] [--max-inflight N] \
+          [--max-body BYTES] [--max-history-days N] [--max-candidates N] \
+          [--max-looks N] [--max-comparisons N] [--insecure-no-auth]
 ```
 
 Every option also reads `ABK_SERVE_<OPTION>` from the environment

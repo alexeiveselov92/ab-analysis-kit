@@ -33,12 +33,14 @@ it.
 
 from abkit.control.actor import Actor
 from abkit.control.errors import (
+    BusyError,
     ConflictError,
     ControlError,
     ForbiddenError,
     InvalidRequestError,
     NotFoundError,
     NotReadyError,
+    RateLimitedError,
     UnavailableError,
 )
 from abkit.control.project import (
@@ -56,6 +58,7 @@ __all__ = [
     "DASHBOARD_WORDING",
     "GENERIC_WORDING",
     "Actor",
+    "BusyError",
     "ConflictError",
     "ControlError",
     "DbPool",
@@ -67,6 +70,7 @@ __all__ = [
     "NotReadyError",
     "ProjectHandle",
     "ProjectRegistry",
+    "RateLimitedError",
     "UnavailableError",
     "load_project",
 ]

@@ -689,6 +689,22 @@ def mcp(
     help="Most comparisons one plan may size",
 )
 @click.option(
+    "--max-inflight",
+    default=32,
+    type=int,
+    envvar="ABK_SERVE_MAX_INFLIGHT",
+    show_default=True,
+    help="Worker threads still running (timed-out ones included); over it a call is 'busy'",
+)
+@click.option(
+    "--max-body",
+    default=1_000_000,
+    type=int,
+    envvar="ABK_SERVE_MAX_BODY",
+    show_default=True,
+    help="Largest request body /mcp accepts, in bytes",
+)
+@click.option(
     "--insecure-no-auth",
     is_flag=True,
     help="Open every door without a token — loopback only, for a local trial",
@@ -710,6 +726,8 @@ def serve(
     max_candidates: int,
     max_looks: int,
     max_comparisons: int,
+    max_inflight: int,
+    max_body: int,
     insecure_no_auth: bool,
 ) -> None:
     """Serve projects behind a gateway: /mcp and /api/v1, read-only (m17).
@@ -738,6 +756,8 @@ def serve(
         max_candidates=max_candidates,
         max_looks=max_looks,
         max_comparisons=max_comparisons,
+        max_inflight=max_inflight,
+        max_body=max_body,
         insecure_no_auth=insecure_no_auth,
     )
 

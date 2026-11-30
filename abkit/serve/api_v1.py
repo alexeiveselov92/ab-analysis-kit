@@ -31,14 +31,15 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import sys
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import parse_qsl, unquote
+from urllib.parse import parse_qsl
 
-from abkit.control import ControlError, InvalidRequestError, reads
+from abkit.control import BusyError, ControlError, InvalidRequestError, reads
 from abkit.control.registry import ProjectRegistry
 
 PREFIX = "/api/v1"
@@ -159,7 +160,10 @@ def _parse(route: _Route, query: str) -> dict[str, Any]:
             if kind == "int":
                 out[name] = int(raw, 10) if len(raw) <= 9 else _too_long(name)
             elif kind == "float":
-                out[name] = float(raw)
+                number = float(raw)
+                if not math.isfinite(number):  # float() takes "nan" and "inf"
+                    raise ValueError
+                out[name] = number
             elif kind == "pair":
                 parts = raw.split(",")
                 if len(parts) != 2 or not all(parts):
@@ -182,7 +186,7 @@ def _too_long(name: str) -> int:
 
 _DESCRIBE = {
     "int": "an integer",
-    "float": "a number",
+    "float": "a finite number",
     "pair": "two arm names separated by a comma",
     "str": "a non-empty string",
 }
@@ -199,8 +203,10 @@ class ApiV1:
         identity_header: bytes | None,
         admit: Callable[[str, str | None], None] | None,
         log: Callable[[str], None],
+        inflight: Any = None,
     ) -> None:
         self._registry = registry
+        self._inflight = inflight
         self._timeout = timeout
         self._identity_header = identity_header
         self._admit = admit
@@ -213,7 +219,9 @@ class ApiV1:
             await _send(send, 405, {"error": "this API is read-only: GET only"}, allow="GET")
             return
         path = scope.get("path") or ""
-        segments = [unquote(part) for part in path[len(PREFIX) :].strip("/").split("/")]
+        # `path` is already percent-decoded by the server; decoding it again
+        # would turn `%252F` into `/`.
+        segments = path[len(PREFIX) :].strip("/").split("/")
         found = _match(segments)
         if found is None:
             await _send(send, 404, {"error": f"no route {path}"})
@@ -221,32 +229,49 @@ class ApiV1:
         route, args = found
         who = self._identity(scope)
         self._log(f"  [serve] GET {path} actor={who or 'anonymous'}")
+        deadline: Any = None
         try:
             params = _parse(route, scope.get("query_string", b"").decode("latin-1"))
             if route.warehouse_cost and self._admit is not None:
                 self._admit(route.tool, who)
-            work = functools.partial(self._run, route, args, params)
-            with anyio.fail_after(self._timeout):
+            if self._inflight is not None and not self._inflight.try_enter():
+                raise BusyError(
+                    "this server is busy (too many calls still running) — retry shortly"
+                )
+            work = functools.partial(self._work, route, args, params)
+            with anyio.fail_after(self._timeout) as deadline:
                 body = await anyio.to_thread.run_sync(work, abandon_on_cancel=True)
-        except TimeoutError:
-            await _send(
-                send,
-                504,
-                {
-                    "error": f"{route.tool} did not finish within {self._timeout:g}s — narrow the request"
-                },
-            )
+        except TimeoutError as exc:
+            if deadline is not None and deadline.cancel_called:
+                message = f"{route.tool} did not finish within {self._timeout:g}s"
+                await _send(send, 504, {"error": message + " — narrow the request"})
+                return
+            # A TimeoutError raised INSIDE the work (a driver's socket timeout)
+            # is that call's own failure, not this door's deadline.
+            await self._unexpected(send, exc)
             return
         except ControlError as exc:
-            await _send(send, exc.http_status, {"error": str(exc)})
+            retry = {429: "60", 503: "5"}.get(exc.http_status)
+            headers = {"retry-after": retry} if retry else {}
+            await _send(send, exc.http_status, {"error": str(exc)}, **headers)
             return
         except Exception as exc:  # noqa: BLE001 — a server bug answers, never kills the app
-            traceback.print_exc(file=sys.stderr)
-            await _send(
-                send, 500, {"error": f"internal error ({type(exc).__name__}) — see the server log"}
-            )
+            await self._unexpected(send, exc)
             return
         await _send(send, 200, body)
+
+    async def _unexpected(self, send: Any, exc: BaseException) -> None:
+        traceback.print_exception(exc, file=sys.stderr)
+        await _send(
+            send, 500, {"error": f"internal error ({type(exc).__name__}) — see the server log"}
+        )
+
+    def _work(self, route: _Route, args: dict[str, str], params: dict[str, Any]) -> Any:
+        try:
+            return self._run(route, args, params)
+        finally:
+            if self._inflight is not None:
+                self._inflight.leave()  # by the THREAD: an abandoned one still counts
 
     def _run(self, route: _Route, args: dict[str, str], params: dict[str, Any]) -> Any:
         # The project is ALWAYS named in the path (the web is multi-project),

@@ -51,6 +51,22 @@ class ConflictError(ControlError, ValueError):
     """
 
 
+class BusyError(ConflictError):
+    """Every pooled connection is in use, or the door's in-flight cap is reached.
+
+    503, not the 400 of an ordinary conflict: it is a "retry shortly", and a
+    gateway or client that retries on 503 should.
+    """
+
+    http_status = 503
+
+
+class RateLimitedError(ConflictError):
+    """The caller's budget for warehouse-cost calls is spent. 429 (retry later)."""
+
+    http_status = 429
+
+
 class ForbiddenError(ControlError):
     """The actor may not do this: no identity, or a role too low (APP-5)."""
 

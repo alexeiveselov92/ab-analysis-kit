@@ -47,6 +47,11 @@ class ServeSettings:
     #: an anonymous caller shares the smaller budget (D4).
     plan_budget: int = 30
     anon_plan_budget: int = 5
+    #: Worker threads still running, abandoned ones included, across the
+    #: server; over it a call answers "busy" at once (D12).
+    max_inflight: int = 32
+    #: The largest request body ``/mcp`` accepts (a draft is a few KB).
+    max_body: int = 1_000_000
     #: Planning bounds (D12): refused over, never clamped.
     max_history_days: int = 90
     max_candidates: int = 20
@@ -62,7 +67,14 @@ class ServeSettings:
             raise ServeError("--db-pool must be at least 1")
         if min(self.plan_budget, self.anon_plan_budget) < 0:
             raise ServeError("plan budgets cannot be negative")
-        for name in ("max_history_days", "max_candidates", "max_looks", "max_comparisons"):
+        for name in (
+            "max_history_days",
+            "max_candidates",
+            "max_looks",
+            "max_comparisons",
+            "max_inflight",
+            "max_body",
+        ):
             if getattr(self, name) < 1:
                 raise ServeError(f"--{name.replace('_', '-')} must be at least 1")
         if self.insecure_no_auth:

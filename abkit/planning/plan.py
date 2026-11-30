@@ -166,9 +166,9 @@ def _check_ranges(
         raise PlanningError(f"--alpha must be in (0, 1), got {alpha}", param_hint="--alpha")
     if power is not None and not 0.0 < power < 1.0:
         raise PlanningError(f"--power must be in (0, 1), got {power}", param_hint="--power")
-    if mde is not None and mde <= 0:
+    if mde is not None and not (math.isfinite(mde) and mde > 0):
         raise PlanningError(f"--mde must be > 0, got {mde}", param_hint="--mde")
-    if arrival_rate is not None and arrival_rate <= 0:
+    if arrival_rate is not None and not (math.isfinite(arrival_rate) and arrival_rate > 0):
         raise PlanningError(
             f"--arrival-rate must be > 0, got {arrival_rate}", param_hint="--arrival-rate"
         )
