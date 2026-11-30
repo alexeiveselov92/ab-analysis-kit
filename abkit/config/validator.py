@@ -218,8 +218,15 @@ def validate_experiment_level2(
     project: ProjectConfig,
     project_root: Path | None = None,
     experiment_path: Path | None = None,
+    *,
+    render_smoke: bool = True,
 ) -> ValidationReport:
-    """The §8 battery for one experiment (no DB, no compute)."""
+    """The §8 battery for one experiment (no DB, no compute).
+
+    ``render_smoke=False`` skips the SQL render (m17 APP-2): a DRAFT's
+    assignment is a placeholder that must never be rendered, and every other
+    rule still applies to it.
+    """
     report = ValidationReport()
     where = f"experiment '{experiment.name}'" + (f" ({experiment_path})" if experiment_path else "")
 
@@ -385,7 +392,8 @@ def validate_experiment_level2(
             )
 
     # ── SQL render smoke (StrictUndefined, no DB) + macro-usage lint ────────
-    report.extend(_render_smoke(experiment, metrics_by_name, project_root))
+    if render_smoke:
+        report.extend(_render_smoke(experiment, metrics_by_name, project_root))
 
     return report
 

@@ -29,6 +29,10 @@ statistics:                      # project-wide defaults; an experiment override
   correction: bonferroni         # none | bonferroni | benjamini_hochberg | holm (default bonferroni)
   power: 0.8                     # target power for MDE / plan (0,1) (default 0.8)
   aa_fpr_budget: null            # optional A/A false-positive budget the validate matrix colours against
+  method_defaults:               # optional — the method each metric type is PLANNED with when no
+    sample: {name: t-test}       #   experiment names one (draft plans, candidate ranking); the
+    fraction: {name: z-test}     #   built-in defaults shown. Touches no hash and no run
+    ratio: {name: ratio-delta}
 
 limits:                          # look-count & small-sample gates
   max_looks: 5000                # planned looks above this = a config error (the one hard cadence gate)
@@ -76,6 +80,7 @@ file is just those two lines. `abk init` writes those plus an explicit
 | `correction` | Multiple-testing correction across a comparison family. `bonferroni` = the compute-time two-tier scheme; `benjamini_hochberg` (FDR) and `holm` (FWER) are **read-time** family rules — the rows keep the raw alpha; `none` disables. |
 | `power` | Target power for MDE reporting and `abk plan` sizing. |
 | `aa_fpr_budget` | Tuning-only band for the `abk validate` matrix: a fraction in `(0,1]`; a cell whose measured FPR exceeds it colours red. A `metric.aa_fpr_budget` overrides it. Never touches the pipeline math. |
+| `method_defaults` | Planning-only: `{sample|fraction|ratio: {name, params}}` — the method a metric of that type is sized with when no experiment names one (a draft plan, a candidate ranking). Each entry must be a method the registry can build AND take that type's input, or the project fails to load. Never read by `abk run`. |
 
 Nothing in this block enters `method_config_id` — alpha/correction/power are
 experiment-level and do not orphan a results series when changed.

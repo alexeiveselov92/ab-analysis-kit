@@ -92,6 +92,23 @@ class PlanLimits:
     max_history_days: int | None = None
     #: The most metrics one candidate-ranking call may take.
     max_candidates: int | None = None
+    #: The most looks one plan may enumerate. It is also what bounds the ASN's
+    #: memory: the Monte-Carlo holds ``ASN_TRAJECTORIES × looks`` floats per
+    #: array, about 0.8 GB per array at 5000 looks (the project's own cap).
+    max_looks: int | None = None
+    #: The most comparisons one plan (or draft) may size; each one with a
+    #: history window is a population render.
+    max_comparisons: int | None = None
+    #: Whether a refusal may quote the underlying error verbatim. A warehouse
+    #: driver's message can carry SQL and a missing file's message a server
+    #: path, so a hosted door sets this ``False`` and the reply names only the
+    #: error's type (the full text belongs in the server's log).
+    expose_errors: bool = True
+
+    # Deferred to APP-4, which owns the pool: a per-call cap on units
+    # materialized (`--max-units-per-call`). The cohort snapshot and the
+    # population render load whole result sets today, and a cap needs a hook in
+    # the loaders, not here.
 
 
 @dataclass(frozen=True)
@@ -128,6 +145,23 @@ def validate_plan_inputs(
     The order is the CLI's, and it is part of the output: with two faults, the
     first one checked is the one reported.
     """
+    _check_ranges(alpha=alpha, power=power, mde=mde, arrival_rate=arrival_rate)
+    try:
+        overrides = parse_baseline_overrides(tuple(baseline_specs))
+    except ValueError as exc:
+        raise PlanningError(str(exc), param_hint="--baseline") from exc
+    if from_history is not None:
+        _validate_history_interval(from_history, limits)
+    return overrides
+
+
+def _check_ranges(
+    *,
+    alpha: float | None,
+    power: float | None,
+    mde: float | None,
+    arrival_rate: float | None,
+) -> None:
     if alpha is not None and not 0.0 < alpha < 1.0:
         raise PlanningError(f"--alpha must be in (0, 1), got {alpha}", param_hint="--alpha")
     if power is not None and not 0.0 < power < 1.0:
@@ -138,13 +172,24 @@ def validate_plan_inputs(
         raise PlanningError(
             f"--arrival-rate must be > 0, got {arrival_rate}", param_hint="--arrival-rate"
         )
-    try:
-        overrides = parse_baseline_overrides(tuple(baseline_specs))
-    except ValueError as exc:
-        raise PlanningError(str(exc), param_hint="--baseline") from exc
-    if from_history is not None:
-        _validate_history_interval(from_history, limits)
-    return overrides
+
+
+def validate_options(options: PlanOptions, limits: PlanLimits | None = None) -> None:
+    """The same checks as :func:`validate_plan_inputs`, over parsed options.
+
+    Every entry runs it, so a caller that builds :class:`PlanOptions` itself (an
+    MCP door) cannot hand the solver a power of 2 — which ``brentq`` answers
+    with an untyped error — or a negative arrival rate, which would plan
+    silently with a negative runtime.
+    """
+    _check_ranges(
+        alpha=options.alpha,
+        power=options.power,
+        mde=options.mde,
+        arrival_rate=options.arrival_rate,
+    )
+    if options.from_history is not None:
+        _validate_history_interval(options.from_history, limits)
 
 
 def resolved_correction(experiment: ExperimentConfig, project: ProjectConfig) -> str:
@@ -180,9 +225,16 @@ class ExperimentPlan:
         """The JSON shape (``abk plan --json``, the MCP plan tools).
 
         Every number is a plain ``float``/``int``, ``None``, or the string
-        ``"inf"``. ``"inf"`` marks a target that is unreachable at this
-        baseline (``required_n``, ``achievable_mde``, ``days_to_required_n``);
-        JSON has no infinity, and ``null`` already means "not computed".
+        ``"inf"``/``"-inf"``. ``"inf"`` marks a target that is unreachable at
+        this baseline (``required_n``, ``achievable_mde``,
+        ``days_to_required_n``); JSON has no infinity, and ``null`` already
+        means "not computed". ``"-inf"`` is the same, signed, for an effect on a
+        negative baseline.
+
+        Units: ``required_n`` is per CONTROL arm (the solve's own unit, as the
+        tree prints "/arm"); ``required_n_total`` is every arm together at the
+        declared split; ``horizon`` and ``start`` are LOCAL wall-clock times in
+        ``timezone``.
         """
         experiment = self.experiment
         alphas = self.alphas
@@ -201,18 +253,34 @@ class ExperimentPlan:
             "power": _json_num(self.power),
             "control": experiment.control,
             "variants": list(experiment.assignment.variants),
-            "looks": self.looks,
-            "rows_per_refresh": self.rows_per_refresh,
+            "expected_split": dict(experiment.assignment.expected_split),
+            "timezone": experiment.timezone,
+            "start": _instant_iso(experiment.start_ts),
             "horizon": _instant_iso(experiment.horizon_ts),
             "horizon_days": _json_num(self.horizon_days),
+            "cadence": [
+                {"every_seconds": every, "until_seconds": until}
+                for every, until in experiment.cadence_segments()
+            ],
+            "looks": self.looks,
+            "rows_per_refresh": self.rows_per_refresh,
             "sequential": bool(experiment.sequential.enabled),
-            "comparisons": [comparison_plan_dict(plan) for plan in self.comparisons],
+            "comparisons": [
+                comparison_plan_dict(plan, self.horizon_days) for plan in self.comparisons
+            ],
             "warnings": list(self.warnings),
         }
 
 
-def comparison_plan_dict(plan: ComparisonPlan) -> dict[str, Any]:
-    """One :class:`ComparisonPlan` as JSON (see :meth:`ExperimentPlan.to_dict`)."""
+def comparison_plan_dict(plan: ComparisonPlan, horizon_days: float | None = None) -> dict[str, Any]:
+    """One :class:`ComparisonPlan` as JSON (see :meth:`ExperimentPlan.to_dict`).
+
+    ``powered_at_baseline_n`` is the tree's ✓/✗: whether the sample the
+    BASELINE was measured on already reaches required-N. That is the question
+    for a running experiment. For a plan, ``fits_horizon`` is the one to read:
+    whether the arrival rate collects the binding contrast's required-N before
+    the horizon (``None`` without a rate or a target).
+    """
     out: dict[str, Any] = {
         "metric": plan.metric,
         "method": plan.method_name,
@@ -226,7 +294,10 @@ def comparison_plan_dict(plan: ComparisonPlan) -> dict[str, Any]:
         "plan_ratio": _json_num(plan.plan_ratio),
         "baseline": None,
         "sizing": None,
-        "powered": None,
+        "powered_at_baseline_n": None,
+        "required_n_control": None,
+        "required_n_total": None,
+        "fits_horizon": None,
         "contrasts": [],
         "runtime": None,
         "notes": list(plan.notes),
@@ -245,7 +316,17 @@ def comparison_plan_dict(plan: ComparisonPlan) -> dict[str, Any]:
         }
     if plan.result is not None:
         out["sizing"] = _sizing_dict(plan.result)
-        out["powered"] = is_powered(plan)
+        out["powered_at_baseline_n"] = is_powered(plan)
+        needed = _binding_required_n(plan)
+        if needed is not None:
+            ratios = [plan.plan_ratio, *(c.plan_ratio for c in plan.contrasts)]
+            out["required_n_control"] = _json_num(needed)
+            out["required_n_total"] = _json_num(
+                needed * (1.0 + sum(ratios)) if math.isfinite(needed) else needed
+            )
+            rate = None if plan.runtime is None else plan.runtime.rate_control_per_day
+            if rate is not None and rate > 0 and horizon_days is not None:
+                out["fits_horizon"] = bool(needed / rate <= horizon_days)
         out["contrasts"] = [
             {
                 "pair": list(contrast.pair),
@@ -278,6 +359,14 @@ def comparison_plan_dict(plan: ComparisonPlan) -> dict[str, Any]:
             "asn_below_required": rt.asn_below_required,
         }
     return out
+
+
+def _binding_required_n(plan: ComparisonPlan) -> float | None:
+    """The control-arm N every declared vs-control contrast needs (the max)."""
+    assert plan.result is not None
+    values = [plan.result.required_n, *(c.result.required_n for c in plan.contrasts)]
+    known = [float(v) for v in values if v is not None]
+    return max(known) if known else None
 
 
 def _sizing_dict(result: SizingResult) -> dict[str, Any]:
@@ -347,6 +436,56 @@ def plan_warnings(experiment: ExperimentConfig, project: ProjectConfig, looks: i
     return warnings
 
 
+def preflight(
+    experiment: ExperimentConfig,
+    *,
+    project: ProjectConfig,
+    options: PlanOptions,
+    limits: PlanLimits | None = None,
+) -> tuple[list[Any], Any]:
+    """Every refusal of a REQUEST that needs no warehouse; ``(comparisons, grid)``.
+
+    Run before a connection is opened (``abk plan`` does), so an unknown
+    ``--metric`` or a grid over ``max_looks`` is refused without one — and is
+    reported as the request's fault even when the warehouse is down.
+    """
+    validate_options(options, limits)
+    comparisons = experiment.comparisons
+    if options.metric is not None:
+        comparisons = [c for c in comparisons if c.metric == options.metric]
+        if not comparisons:
+            configured = ", ".join(c.metric for c in experiment.comparisons)
+            raise PlanningError(
+                f"--metric '{options.metric}' is not a comparison of '{experiment.name}' "
+                f"(have: {configured})"
+            )
+    cap = None if limits is None else limits.max_comparisons
+    if cap is not None and len(comparisons) > cap:
+        raise PlanningError(
+            f"{experiment.name}: {len(comparisons)} comparisons is more than this server's "
+            f"limit of {cap} per plan — refused, not truncated; plan one metric at a time"
+        )
+
+    # look-count + cost shape from the one shared enumeration (§6.4). Bound it by
+    # max_looks like the run planner so a pathological sub-day grid fails fast instead of
+    # OOM-enumerating in this read-only command (plan skips the config-lint that would
+    # otherwise catch it — M5 exit-gate round-1 finding).
+    try:
+        grid = experiment.grid(limit=project.limits.max_looks)
+    except GridLimitExceeded as exc:
+        raise PlanningError(
+            f"{experiment.name}: planned looks exceed max_looks="
+            f"{project.limits.max_looks} — coarsen the cadence or raise the limit ({exc})"
+        ) from exc
+    looks_cap = None if limits is None else limits.max_looks
+    if looks_cap is not None and len(grid) > looks_cap:
+        raise PlanningError(
+            f"{experiment.name}: {len(grid)} planned looks is more than this server's limit "
+            f"of {looks_cap} — refused, not thinned (fewer looks is a different design)"
+        )
+    return list(comparisons), grid
+
+
 def plan_experiment(
     experiment: ExperimentConfig,
     *,
@@ -376,8 +515,7 @@ def plan_experiment(
     """
     from abkit.database.internal_tables import InternalTablesManager
 
-    if options.from_history is not None:
-        _validate_history_interval(options.from_history, limits)
+    comparisons, grid = preflight(experiment, project=project, options=options, limits=limits)
     power = options.power if options.power is not None else project.statistics.power
     # honour --alpha without mutating the config: re-resolve the two-tier scheme off a
     # copy with the overridden experiment-level alpha, so the correction still divides it.
@@ -387,28 +525,6 @@ def plan_experiment(
         else experiment
     )
     alphas = effective_alphas(exp_for_alpha, project)
-
-    comparisons = experiment.comparisons
-    if options.metric is not None:
-        comparisons = [c for c in comparisons if c.metric == options.metric]
-        if not comparisons:
-            configured = ", ".join(c.metric for c in experiment.comparisons)
-            raise PlanningError(
-                f"--metric '{options.metric}' is not a comparison of '{experiment.name}' "
-                f"(have: {configured})"
-            )
-
-    # look-count + cost shape from the one shared enumeration (§6.4). Bound it by
-    # max_looks like the run planner so a pathological sub-day grid fails fast instead of
-    # OOM-enumerating in this read-only command (plan skips the config-lint that would
-    # otherwise catch it — M5 exit-gate round-1 finding).
-    try:
-        grid = experiment.grid(limit=project.limits.max_looks)
-    except GridLimitExceeded as exc:
-        raise PlanningError(
-            f"{experiment.name}: planned looks exceed max_looks="
-            f"{project.limits.max_looks} — coarsen the cadence or raise the limit ({exc})"
-        ) from exc
     looks = len(grid)
     # the DECLARED contrast set, not C(g,2): under `contrasts: vs_control` the
     # pipeline writes g−1 pair rows per look, and this estimate is the number an
@@ -435,7 +551,13 @@ def plan_experiment(
     )
     if history is None and options.from_history is not None:
         history = _HistoryBaselines(
-            experiment, metrics_by_name, project_root, manager, grid, options.from_history
+            experiment,
+            metrics_by_name,
+            project_root,
+            manager,
+            grid,
+            options.from_history,
+            expose_errors=limits is None or limits.expose_errors,
         )
     for comparison in comparisons:
         plans.append(
@@ -856,6 +978,8 @@ class _HistoryBaselines:
         manager: Any,
         grid: Any,
         interval: str,
+        *,
+        expose_errors: bool = True,
     ) -> None:
         self._experiment = experiment
         self._metrics_by_name = metrics_by_name
@@ -863,9 +987,14 @@ class _HistoryBaselines:
         self._manager = manager
         self._grid = grid
         self.interval = interval
+        self._expose_errors = expose_errors
         self._backend: Any = None
         self._cache: dict[str, BaselineMoments | None] = {}
         self.failures: dict[str, str] = {}
+        #: DISTINCT units the window yielded, by metric (m17 review #17). Not the
+        #: moments' ``n``: for a fraction that is the TRIAL count (Σ nobs), which
+        #: over-states traffic by trials-per-unit.
+        self.units: dict[str, int] = {}
 
     @property
     def label(self) -> str:
@@ -884,7 +1013,13 @@ class _HistoryBaselines:
         try:
             moments = self._load(metric_name, kind)
         except Exception as exc:  # a render/SQL/shape failure on ONE metric
-            self.failures[metric_name] = str(exc)
+            self.failures[metric_name] = (
+                str(exc)
+                if self._expose_errors
+                # A driver's message can quote SQL and a missing file's a server
+                # path; a hosted door gets the type, the log gets the rest.
+                else f"{type(exc).__name__} (details withheld by this server)"
+            )
             moments = None
         self._cache[metric_name] = moments
         return moments
@@ -904,6 +1039,7 @@ class _HistoryBaselines:
         )
         if POPULATION_VARIANT not in loaded.variants():
             raise ValueError("the history window returned no rows")
+        self.units[metric_name] = loaded.size(POPULATION_VARIANT)
         # The pipeline's OWN container → suffstats path, never a hand-rolled np.std:
         # `_ab_results.std_1` carries the legacy mixed-ddof convention, and two baseline
         # sources that disagreed by a ddof would be quietly incomparable.

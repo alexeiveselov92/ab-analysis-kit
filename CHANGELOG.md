@@ -13,6 +13,41 @@ number change).
 
 ## [Unreleased]
 
+### Added
+- **M17 APP-2: planning as an API.**
+  - **`abkit.planning.plan_experiment(...)`** returns an `ExperimentPlan` with
+    `to_dict()`. `abk plan` is now a printer over it, and its text is pinned
+    BYTE FOR BYTE by a 41-scenario golden captured from the pre-change code
+    (`tests/cli/test_plan_golden.py`).
+  - **`abk plan --json`** prints one document. Per comparison it carries
+    `required_n_control` (the binding contrast's), `required_n_total` (all arms
+    at the declared split), `fits_horizon` (does the arrival rate collect it
+    before the horizon) and `powered_at_baseline_n` (the tree's ✓/✗).
+    Unreachable targets are `"inf"`. A request refusal is still one document,
+    with `refused` set, and exits 2.
+  - **`abkit.planning.plan_draft(...)`** plans an experiment that does not
+    exist yet.
+    - It is validated as `abk run --steps validate` would validate it, minus
+      the SQL render.
+    - It returns the YAML with the assignment as a marked placeholder that
+      every load refuses until it is written. The plan itself never renders it.
+    - History traffic counts DISTINCT units over a window equal to the planned
+      duration.
+  - **`abkit.planning.plan_metric_candidates(...)`** ranks candidate primary
+    metrics by detectable relative effect, by magnitude. CUPED is ranked as a
+    t-test; ratio and resampling methods are listed as not rankable.
+  - **`statistics.method_defaults`** (project, optional): the method each metric
+    type is planned with when no experiment names one. It is validated at load
+    (the registry must build it and it must take that type's input) and
+    touches no hash.
+  - **`PlanLimits`** for a hosted door: history days, candidates, looks
+    (which also bounds the ASN's memory) and comparisons are refused, never
+    clamped. `expose_errors=False` withholds error text that can carry SQL or a
+    server path.
+  - `validate_experiment_level2(..., render_smoke=False)`.
+  - No statistical number moved; the planner's engine bodies are the CLI's,
+    moved.
+
 ### Changed
 - **M17 APP-1: `abkit/control/`, the control layer** (internal; nothing visible
   changes). Every read and every mutation the dashboard offers now runs through

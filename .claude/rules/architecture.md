@@ -24,8 +24,9 @@
 > decision layer on every surface (the cut also pinned `statsmodels<0.15`:
 > `0.15.0` returns `nan` from a non-converged `solve_power`). Its record is
 > [m14-implementation-plan.md](../../docs/specs/m14-implementation-plan.md).
-> **M17 is in progress: APP-1 is merged** — `abkit/control/`, the layer every
-> door calls (facts below); APP-2…APP-9 are not built yet.
+> **M17 is in progress: APP-1 and APP-2 are merged** — `abkit/control/`, the
+> layer every door calls, and planning as an API (facts below); APP-3…APP-9
+> are not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -126,7 +127,10 @@ abkit/
                          #   score_cell/sweep_family dispatchers w/ verbatim scalar
                          #   fallback; opt-in --family-sweep; per-cell auto-N
   planning/              # ✅ M5: sizing (pure required-N/MDE/power over stats.power) —
-                         #   the `abk plan` engine; read-only, refuses ratio/bootstrap
+                         #   read-only, refuses ratio/bootstrap; ✅ M17 APP-2:
+                         #   plan (plan_experiment → ExperimentPlan, preflight,
+                         #   PlanLimits — the engine `abk plan` prints) + draft
+                         #   (plan_draft, plan_metric_candidates); no click
   notify/                # ✅ M6: BaseChannel/ReadoutData/factory + 5 channels
                          #   (✅ M12 NTF-4: +discord/teams/googlechat/ntfy = 9)
                          #   (`abk test-report`'s synthetic smoke test);
@@ -1976,6 +1980,48 @@ two-process lock race) is deferred to a Docker-equipped environment.
 - **A job's environment drops `ABK_SERVE_*`** (`commands.subprocess_env`) —
   the server's tokens and secrets never reach an `abk run` child.
 
+### M17 APP-2 facts an assistant must know (planning as an API)
+
+- **`abk plan` is a printer over `planning.plan.plan_experiment`.** The engine
+  bodies were MOVED, not rewritten: a refusal raises `PlanningError(message,
+  param_hint)` and the CLI maps it to the `click.BadParameter` /
+  `ClickException` it always raised (`_plan_comparison` stays importable from
+  the CLI module as that mapping wrapper). The text is pinned BYTE FOR BYTE by
+  `tests/cli/test_plan_golden.py` — 41 scenarios covering every printer
+  branch, captured on the pre-change commit. **Regenerate it ONLY from a
+  checkout whose planner predates the change under test** (a worktree, with
+  `PYTHONPATH` at it: the venv's editable install otherwise imports HEAD).
+- **`preflight(...)` holds every refusal that needs no warehouse** (option
+  ranges, the metric filter, `max_looks`, the door's `PlanLimits`), and every
+  entry calls it — an MCP door building `PlanOptions` itself cannot hand
+  `brentq` a power of 2. `abk plan` runs it BEFORE opening a connection, so a
+  typo is refused as a typo while the warehouse is down.
+- **Limits refuse, never clamp** (m17 D12): a shorter history window is a
+  different baseline, fewer looks a different design, a candidate subset a
+  ranking that reads as the whole. `max_looks` also bounds the ASN's memory
+  (`ASN_TRAJECTORIES × looks` floats per array). `expose_errors=False`
+  withholds an underlying error's text — a driver can quote SQL, a missing file
+  names a server path.
+- **Two "powered" questions, named apart in the JSON.**
+  `powered_at_baseline_n` is the tree's ✓/✗ (is the sample the baseline was
+  measured on already enough — a running experiment's question; a draft
+  reports `null`). `fits_horizon` is a plan's (does the arrival rate collect
+  the binding contrast's required-N before the horizon). `required_n` is per
+  CONTROL arm; `required_n_total` is every arm.
+- **A draft is an `ExperimentConfig` with `UNFILLED_ASSIGNMENT`**, admitted
+  only through the `ALLOW_UNFILLED_ASSIGNMENT` validation context; every
+  ordinary load refuses it, `resolve_arrival_rate` refuses to derive a rate
+  from it (the backstop), and level 2 runs with `render_smoke=False`. The
+  parity DoD (a draft equal to an experiment plans identically) is pinned on a
+  three-arm, 60/30/10, declared-control, Holm fixture — the two-arm even one
+  hid split, control and orientation.
+- **History traffic is DISTINCT units** (`_HistoryBaselines.units`), never a
+  fraction metric's `n`, which is its TRIALS. A metric whose `nobs` is
+  sessions would otherwise shorten every runtime by sessions-per-user.
+- **`statistics.method_defaults` must take its key's input kind** and build in
+  the registry, or the project fails to load; it is imported lazily (the
+  config module stays numpy-free) and touches no hash.
+
 ## The stats core (`abkit.stats`) — the implemented system
 
 **Purity invariant (hard):** numpy/scipy/statsmodels + stdlib only; never
@@ -2199,8 +2245,9 @@ M17 (next) has its design contract —
 [m17-implementation-plan.md](../../docs/specs/m17-implementation-plan.md)
 (APP-1…APP-9: `abkit/control/` extracted from the dashboard, planning as an
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
-exploratory path, writes + proposals, the web) — **APP-1 is merged** (the
-control layer, facts above); the rest is not built yet;
+exploratory path, writes + proposals, the web) — **APP-1 and APP-2 are
+merged** (the control layer and planning as an API, facts above); the rest is
+not built yet;
 M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../docs/specs/cli-and-dx.md) "`abk plan` sizing

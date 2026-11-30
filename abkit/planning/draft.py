@@ -16,11 +16,11 @@ its assignment query. Two entries serve that:
 
 **What the history estimates, stated exactly** (m17 review #17). Planning never
 renders the assignment, so the history read is POPULATION-wide: every unit the
-metric's SQL yields over a window EQUAL TO THE PLANNED DURATION, ending at the
-intended start.
-- Traffic is that distinct-unit count divided by the duration. It is an upper
-  bound on exposure, and only under that window condition — which is why the
-  window is not a separate knob.
+metric's SQL yields over a window EQUAL TO THE PLANNED DURATION, in whole days,
+ending at local midnight of the start day.
+- Traffic is that DISTINCT-unit count divided by the duration — units, never a
+  fraction metric's trials. It is an upper bound on exposure, and only under
+  that window condition — which is why the window is not a separate knob.
 - No covariate correlation comes from history, so a CUPED comparison is sized
   on raw variance (the plan says so).
 - Ratio and bootstrap comparisons are refused by sizing and listed as such,
@@ -53,6 +53,7 @@ from abkit.planning.plan import (
     PlanOptions,
     _HistoryBaselines,
     plan_experiment,
+    preflight,
 )
 from abkit.planning.sizing import FRACTION, SAMPLE, size_comparison
 from abkit.stats import get_method_class
@@ -95,6 +96,12 @@ class DraftExperiment(BaseModel):
     start_ts: date | datetime = Field(..., description="the intended start")
     duration_days: int = Field(..., ge=1, le=366)
     cadence: str = "1d"
+    data_lag: str | None = Field(
+        default=None, description="required for a sub-day cadence, as in an experiment"
+    )
+    interval_anchor: str | None = Field(
+        default=None, description="midnight (default) | start | an explicit local instant"
+    )
     alpha: float | None = Field(default=None, gt=0, lt=1)
     correction: Literal["none", "bonferroni", "benjamini_hochberg", "holm"] | None = None
     sequential: bool = False
@@ -169,6 +176,10 @@ class DraftExperiment(BaseModel):
             "contrasts": self.contrasts,
             "comparisons": comparisons,
         }
+        if self.data_lag is not None:
+            data["data_lag"] = self.data_lag
+        if self.interval_anchor is not None:
+            data["interval_anchor"] = self.interval_anchor
         if self.alpha is not None:
             data["alpha"] = self.alpha
         if self.correction is not None:
@@ -190,18 +201,35 @@ def build_draft_config(
 ) -> ExperimentConfig:
     """The in-memory ExperimentConfig for *draft*, its assignment a placeholder.
 
-    Validated at level 1 like any experiment, with the one exception the
-    validation context admits: the unfilled assignment.
+    Validated as ``abk run --steps validate`` would validate it, so nothing is
+    planned that the pipeline would refuse once the assignment is written:
+    level 1 (the one exception the validation context admits is the unfilled
+    assignment) and level 2 (metric references, the method's input kind, the
+    CUPED rules, an asymmetric interval under sequential, the cadence gates) —
+    everything but the SQL render smoke, which would render the placeholder.
     """
+    from pydantic import ValidationError
+
+    from abkit.config.validator import validate_experiment_level2
+
     try:
-        return ExperimentConfig.model_validate(
+        experiment = ExperimentConfig.model_validate(
             draft.config_data(project, metrics),
             context={ALLOW_UNFILLED_ASSIGNMENT: True},
         )
     except PlanningError:
         raise
-    except Exception as exc:
-        raise PlanningError(f"the draft is not a valid experiment: {exc}") from exc
+    except ValidationError as exc:
+        # The fields at fault, not pydantic's dump of the whole input.
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc']) or 'draft'}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise PlanningError(f"the draft is not a valid experiment: {problems}") from exc
+    report = validate_experiment_level2(experiment, dict(metrics), project, render_smoke=False)
+    if report.errors:
+        raise PlanningError("the draft would be refused by `abk run`: " + "; ".join(report.errors))
+    return experiment
 
 
 def draft_yaml(
@@ -235,6 +263,13 @@ class DraftPlan:
 
     def to_dict(self) -> dict[str, Any]:
         out = self.plan.to_dict()
+        # A draft's baseline `n` is an override or a population, never a sample
+        # this experiment collected, so "already powered at it" means nothing
+        # here; `fits_horizon` is the answer a draft has.
+        for comparison in out["comparisons"]:
+            comparison["powered_at_baseline_n"] = None
+            for contrast in comparison["contrasts"]:
+                contrast["powered"] = None
         out["draft"] = {"yaml": self.yaml, "notes": list(self.notes)}
         return out
 
@@ -260,6 +295,13 @@ def plan_draft(
     — which is what makes a draft equal to an existing experiment, given the
     same overrides, plan identically (m17 APP-2 DoD).
     """
+    cap = None if limits is None else limits.max_comparisons
+    if cap is not None and len(draft.comparisons) > cap:
+        raise PlanningError(
+            f"{len(draft.comparisons)} comparisons is more than this server's limit of {cap} "
+            "per plan — refused, not truncated",
+            param_hint="comparisons",
+        )
     experiment = build_draft_config(draft, project=project, metrics=metrics_by_name)
     notes: list[str] = []
     from_history = f"{draft.duration_days}d" if draft.from_history else None
@@ -279,9 +321,15 @@ def plan_draft(
                     "shortened (a shorter window is a different baseline)",
                     param_hint="duration_days",
                 )
-        grid = _grid(experiment, project)
+        grid = _grid(experiment, project, limits)
         history = _HistoryBaselines(
-            experiment, metrics_by_name, project_root, manager, grid, f"{draft.duration_days}d"
+            experiment,
+            metrics_by_name,
+            project_root,
+            manager,
+            grid,
+            f"{draft.duration_days}d",
+            expose_errors=limits is None or limits.expose_errors,
         )
         if rate is None:
             rate, rate_source = _history_traffic(experiment, draft, history)
@@ -321,16 +369,12 @@ def plan_draft(
     )
 
 
-def _grid(experiment: ExperimentConfig, project: ProjectConfig) -> Any:
-    from abkit.core.period_planner import GridLimitExceeded
-
-    try:
-        return experiment.grid(limit=project.limits.max_looks)
-    except GridLimitExceeded as exc:
-        raise PlanningError(
-            f"{experiment.name}: planned looks exceed max_looks={project.limits.max_looks} "
-            f"— coarsen the cadence or shorten the duration ({exc})"
-        ) from exc
+def _grid(experiment: ExperimentConfig, project: ProjectConfig, limits: PlanLimits | None) -> Any:
+    """The draft's grid, through the same refusals a plan applies (``preflight``)."""
+    _comparisons, grid = preflight(
+        experiment, project=project, options=PlanOptions(), limits=limits
+    )
+    return grid
 
 
 def _history_traffic(
@@ -338,18 +382,26 @@ def _history_traffic(
 ) -> tuple[float, str]:
     """Units/day from the main metric's population over the planned duration."""
     main = next((c for c in experiment.comparisons if c.is_main_metric), experiment.comparisons[0])
-    kind = FRACTION if get_method_class(main.method.name).input_kind == "fraction" else SAMPLE
+    input_kind = get_method_class(main.method.name).input_kind
+    if input_kind not in ("fraction", "sample"):
+        raise PlanningError(
+            f"no traffic: the main metric '{main.metric}' is a {input_kind} metric, which the "
+            "history read cannot count units for — pass traffic_per_day",
+            param_hint="traffic_per_day",
+        )
+    kind = FRACTION if input_kind == "fraction" else SAMPLE
     moments = history.moments(main, kind)
-    if moments is None:
+    units = history.units.get(main.metric)
+    if moments is None or units is None:
         reason = history.failures.get(main.metric, "the window returned no rows")
         raise PlanningError(
             f"no traffic: the history read of '{main.metric}' failed ({reason}) — pass "
-            "traffic_per_day"
+            "traffic_per_day",
+            param_hint="traffic_per_day",
         )
-    units = moments.n
     return (
         units / draft.duration_days,
-        f"history: {units:,.0f} units over the {draft.duration_days} days before the start",
+        f"history: {units:,} distinct units over the {draft.duration_days} days before the start",
     )
 
 
@@ -459,9 +511,15 @@ def plan_metric_candidates(
         }
     )
     experiment = build_draft_config(probe, project=project, metrics=metrics_by_name)
-    grid = _grid(experiment, project)
+    grid = _grid(experiment, project, limits)
     history = _HistoryBaselines(
-        experiment, metrics_by_name, project_root, manager, grid, f"{draft.duration_days}d"
+        experiment,
+        metrics_by_name,
+        project_root,
+        manager,
+        grid,
+        f"{draft.duration_days}d",
+        expose_errors=limits is None or limits.expose_errors,
     )
     from abkit.pipeline import effective_alphas
 
@@ -473,7 +531,11 @@ def plan_metric_candidates(
     for name in names:
         candidate = _rank_one(name, project, metrics_by_name, history, alpha, power)
         (ranked if candidate.rankable else unranked).append(candidate)
-    ranked.sort(key=lambda c: (c.achievable_mde if c.achievable_mde is not None else float("inf")))
+    # By MAGNITUDE: a negative baseline gives a negative relative MDE, and a
+    # signed sort would rank it first whatever its size.
+    ranked.sort(
+        key=lambda c: abs(c.achievable_mde) if c.achievable_mde is not None else float("inf")
+    )
     return CandidateRanking(
         candidates=tuple(ranked + unranked), alpha=alpha, power=power, caveats=RANKING_CAVEATS
     )
@@ -517,6 +579,11 @@ def _rank_one(
     result = size_comparison(
         moments, test_type="relative", alpha=alpha, power=power, target_mde=None, plan_ratio=1.0
     )
+    if moments.baseline < 0:
+        notes.append(
+            "the baseline is negative, so the relative MDE carries its sign — ranked by "
+            "magnitude"
+        )
     if moments.baseline == 0:
         notes.append(
             "the baseline is zero over the history window, so no RELATIVE effect is "
@@ -529,7 +596,7 @@ def _rank_one(
         rankable=True,
         reason=None,
         baseline=moments.baseline,
-        units=moments.n,
+        units=history.units.get(name),
         achievable_mde=result.achievable_mde,
         notes=tuple(notes),
     )

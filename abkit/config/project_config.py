@@ -143,9 +143,17 @@ class ProjectStatisticsConfig(BaseModel):
                 # `bind` is the registry build — instantiation IS validation
                 # (method_config.py), so an unknown name or a bad param is
                 # refused here, at load, not at the first plan.
-                MethodConfig.model_validate(spec).bind()
+                method = MethodConfig.model_validate(spec).bind()
             except Exception as exc:
                 raise ValueError(f"statistics.method_defaults.{metric_type}: {exc}") from exc
+            # The level-2 rule a comparison gets (validator.py), applied to the
+            # default: a `fraction` default that takes `sample` input would
+            # load here and fail every draft that inherits it.
+            if method.input_kind != metric_type:
+                raise ValueError(
+                    f"statistics.method_defaults.{metric_type}: '{method.name}' takes "
+                    f"{method.input_kind} input, not {metric_type}"
+                )
         return v
 
     def method_for(self, metric_type: str) -> dict[str, Any]:

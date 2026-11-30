@@ -42,6 +42,7 @@ from abkit.planning.plan import (
     plan_comparison,
     plan_experiment,
     plan_warnings,
+    preflight,
     resolve_arrival_rate,
     resolved_correction,
     validate_plan_inputs,
@@ -128,6 +129,11 @@ def run_plan(
         try:
             plan = _plan_with_own_manager(experiment, context, profile, options)
         except PlanningError as exc:
+            if as_json:
+                # Still ONE document: the plans already made, and the refusal
+                # that stopped the run where text mode would print its error.
+                _emit_json(context.root, plans, failures, selection_warnings, refused=exc)
+                raise SystemExit(2) from exc
             raise _click_error(exc) from exc
         except Exception as exc:  # a warehouse/read failure on one experiment
             if not as_json:
@@ -139,17 +145,7 @@ def run_plan(
             _print_plan(plan, context.project)
 
     if as_json:
-        click.echo(
-            json.dumps(
-                {
-                    "project_root": str(context.root),
-                    "plans": [plan.to_dict() for plan in plans],
-                    "failed": failures,
-                    "warnings": list(selection_warnings),
-                },
-                ensure_ascii=False,
-            )
-        )
+        _emit_json(context.root, plans, failures, selection_warnings)
     else:
         failed = len(failures)
         echo_done(
@@ -159,6 +155,26 @@ def run_plan(
         raise SystemExit(1)
 
 
+def _emit_json(
+    root: Any,
+    plans: list[ExperimentPlan],
+    failures: list[dict[str, str]],
+    warnings: list[str],
+    *,
+    refused: PlanningError | None = None,
+) -> None:
+    document: dict[str, Any] = {
+        "project_root": str(root),
+        "plans": [plan.to_dict() for plan in plans],
+        "failed": failures,
+        "warnings": list(warnings),
+        "refused": None,
+    }
+    if refused is not None:
+        document["refused"] = {"message": str(refused), "option": refused.param_hint}
+    click.echo(json.dumps(document, ensure_ascii=False))
+
+
 def _plan_with_own_manager(
     experiment: Any, context: Any, profile: str | None, options: PlanOptions
 ) -> ExperimentPlan:
@@ -166,7 +182,11 @@ def _plan_with_own_manager(
 
     Opened inside the caller's per-experiment ``try``, as it always was: a
     connection failure is that experiment's ``plan failed``, not the command's.
+    The request's own refusals (an unknown ``--metric``, a grid over
+    ``max_looks``) run FIRST, without a connection — as they did before APP-2 —
+    so a down warehouse cannot turn a typo into "plan failed".
     """
+    preflight(experiment, project=context.project, options=options)
     manager = context.profiles.create_manager(profile)
     try:
         return plan_experiment(
@@ -191,6 +211,7 @@ def _print_plan(plan: ExperimentPlan, project: Any) -> None:
         None,
         plan.rows_per_refresh,
         list(plan.comparisons),
+        warnings=list(plan.warnings),
     )
 
 
@@ -266,11 +287,15 @@ def _correction_note(experiment, alphas, correction: str) -> str:
     return note
 
 
-def _emit_plan(experiment, project, alphas, power, looks, grid, rows_per_refresh, plans) -> None:
+def _emit_plan(
+    experiment, project, alphas, power, looks, grid, rows_per_refresh, plans, *, warnings=None
+) -> None:
     """Print one experiment's plan tree.
 
     ``grid`` is unused and kept positional: callers (and tests) have always
     passed it, and the look count they also pass is what the tree prints.
+    ``warnings`` is the plan's own (``ExperimentPlan.warnings``); a caller with
+    loose parts gets them recomputed by the same function.
     """
     correction_note = _correction_note(
         experiment, alphas, _resolved_correction(experiment, project)
@@ -290,7 +315,8 @@ def _emit_plan(experiment, project, alphas, power, looks, grid, rows_per_refresh
     if experiment.is_sub_day():
         children.append("  sub-day: each look ≤ one day of fact rows (day-grained state, §6.4)")
 
-    warnings = plan_warnings(experiment, project, looks)
+    if warnings is None:
+        warnings = plan_warnings(experiment, project, looks)
     echo_tree(header, children, warnings=warnings or None)
 
 
