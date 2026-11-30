@@ -327,8 +327,13 @@ Exits non-zero on any cell/harness failure. Full reference: `validate.md`.
 
 ```bash
 abk plan [--select <exp>] [--metric <m>] [--mde PCT] [--power 0.8] [--alpha 0.05] \
-         [--baseline '<metric>:mean=..,std=..,n=..']... [--profile NAME]
+         [--baseline '<metric>:mean=..,std=..,n=..']... [--profile NAME] [--json]
 ```
+
+`--json` prints one JSON document instead of the tree. Read `fits_horizon` (does
+the arrival rate collect the needed units before the horizon) and
+`required_n_total` (all arms) from it; `powered_at_baseline_n` is the tree's ✓/✗
+and answers a different question (is the measured sample already enough).
 
 **Read-only** pre-launch sizing — no lock, no `_ab_*` writes. Reports required
 sample size, achievable MDE, and achieved power **at the effective two-tier alpha**,

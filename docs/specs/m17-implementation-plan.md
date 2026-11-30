@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1 merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1 and APP-2 merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -723,6 +723,38 @@ There is no visible change.
   `--baseline` and `--arrival-rate` overrides**, returns that experiment's plan
   field for field (review #16).
 - An over-limit history or candidate request is refused.
+
+**As built (APP-2).** Deltas from the scope above, each deliberate:
+- **`plan_experiment` takes plain inputs, not a handle**: `(experiment,
+  project, project_root, metrics_by_name, manager, options, limits)`.
+  `planning/` is library code and must not import the control layer (whose
+  readers include the CLI). APP-3's control query wraps it with a pool
+  checkout.
+- **`preflight(...)` holds every refusal that needs no warehouse.** That covers
+  option ranges, the metric filter, `max_looks`, and the door's `PlanLimits`.
+  `abk plan` runs it before opening a connection, as it did before the move.
+- **`PlanLimits`**: `max_history_days`, `max_candidates`, `max_looks` (which
+  also bounds the ASN's `20 000 × looks` arrays) and `max_comparisons`, plus
+  `expose_errors`. A hosted door sets `expose_errors=False`, so a driver's SQL
+  excerpt or a server path never reaches a reply; the reply names the error's
+  type. **Deferred to APP-4:** `--max-units-per-call`. The cohort snapshot and
+  the population render load whole result sets, and a cap needs a hook in the
+  loaders, next to the pool's statement timeout.
+- **The JSON names its two "powered" questions apart.**
+  `powered_at_baseline_n` is the tree's ✓/✗, which a draft reports as `null`.
+  `fits_horizon` answers "does the rate collect the binding required-N before
+  the horizon". `required_n_total` covers every arm at the declared split.
+- **A draft is level-2 validated** (`validate_experiment_level2(...,
+  render_smoke=False)`), so it cannot plan what `abk run` would refuse.
+  `data_lag` and `interval_anchor` are draft fields, so a sub-day draft plans.
+- **History traffic counts DISTINCT units** (`_HistoryBaselines.units`), never
+  a fraction metric's trials, which the moments' `n` is.
+- **Candidates rank by MAGNITUDE.** A negative baseline gives a negative
+  relative MDE.
+- **`method_defaults` must take its key's input kind.** A `fraction` default of
+  `t-test` fails at load.
+- **The golden was widened to every printer branch** (41 scenarios), and the
+  widening was captured on the pre-change commit, not on HEAD.
 
 ### APP-3 — `abk mcp` (stdio) + the declaration table
 

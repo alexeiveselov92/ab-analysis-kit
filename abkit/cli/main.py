@@ -418,6 +418,14 @@ def validate(
     "SQL; without either, runtime is skipped)",
 )
 @click.option("--profile", help="Profile name (default: profiles.yml default_profile)")
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    default=False,
+    help="Print the plan as one JSON document on stdout instead of the tree "
+    "(the shape the MCP plan tools return)",
+)
 def plan(
     select: tuple[str, ...],
     metric: str | None,
@@ -428,6 +436,7 @@ def plan(
     from_history: str | None,
     arrival_rate: float | None,
     profile: str | None,
+    as_json: bool,
 ) -> None:
     """Pre-launch power / sizing planner (read-only — no lock, no writes).
 
@@ -440,7 +449,18 @@ def plan(
     """
     from abkit.cli.commands.plan import run_plan
 
-    run_plan(select, metric, mde, power, alpha, baseline, from_history, arrival_rate, profile)
+    run_plan(
+        select,
+        metric,
+        mde,
+        power,
+        alpha,
+        baseline,
+        from_history,
+        arrival_rate,
+        profile,
+        as_json=as_json,
+    )
 
 
 @cli.command(name="verify-incremental")

@@ -21,7 +21,14 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from abkit.config.method_config import MethodConfig
 from abkit.config.signals import SignalKind
@@ -242,6 +249,20 @@ class CohortCopyConfig(BaseModel):
         return Interval(self.maturity_delay).seconds
 
 
+#: The assignment SQL a DRAFT experiment carries (m17 APP-2, D6). A plan made
+#: before anyone wrote the assignment has nothing to put there, and a guessed
+#: query would be a cohort nobody declared. So the draft's YAML carries this
+#: marker, the plan never renders it, and an ordinary load refuses it.
+UNFILLED_ASSIGNMENT = (
+    "-- abkit draft: replace with the assignment query "
+    "(one row per unit: unit_key, variant, exposure_ts)"
+)
+
+#: The pydantic validation-context key that admits :data:`UNFILLED_ASSIGNMENT`.
+#: Set only by the draft planner, which never renders the assignment.
+ALLOW_UNFILLED_ASSIGNMENT = "allow_unfilled_assignment"
+
+
 class AssignmentConfig(BaseModel):
     """The READ-ONLY exposure source — abkit does not randomize."""
 
@@ -303,12 +324,25 @@ class AssignmentConfig(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def validate_query_source(self) -> AssignmentConfig:
+    def validate_query_source(self, info: ValidationInfo) -> AssignmentConfig:
         if self.query is None and self.query_file is None:
             raise ValueError("assignment needs either 'query' or 'query_file'")
         if self.query is not None and self.query_file is not None:
             raise ValueError("assignment: only one of 'query' or 'query_file', not both")
+        if self.query is not None and self.query.strip() == UNFILLED_ASSIGNMENT:
+            context = info.context if isinstance(info.context, dict) else {}
+            if not context.get(ALLOW_UNFILLED_ASSIGNMENT):
+                raise ValueError(
+                    "assignment.query is still the draft placeholder — write the "
+                    "assignment query (one row per unit: unit_key, variant, exposure_ts) "
+                    "before this experiment can be loaded"
+                )
         return self
+
+    @property
+    def is_unfilled(self) -> bool:
+        """Whether this is a draft's placeholder, which nothing may render."""
+        return self.query is not None and self.query.strip() == UNFILLED_ASSIGNMENT
 
     @model_validator(mode="after")
     def validate_expected_split(self) -> AssignmentConfig:

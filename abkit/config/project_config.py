@@ -78,6 +78,15 @@ class ProjectTimeoutsConfig(BaseModel):
         return v
 
 
+#: The method each metric type is planned with when neither an experiment nor
+#: ``statistics.method_defaults`` names one (m17 APP-2).
+BUILTIN_METHOD_DEFAULTS: dict[str, dict[str, Any]] = {
+    "sample": {"name": "t-test"},
+    "fraction": {"name": "z-test"},
+    "ratio": {"name": "ratio-delta"},
+}
+
+
 class ProjectStatisticsConfig(BaseModel):
     """Project-wide statistical defaults (experiment fields override).
 
@@ -106,10 +115,57 @@ class ProjectStatisticsConfig(BaseModel):
         ),
     )
     power: float = Field(default=0.8, description="Default target power for MDE")
+    method_defaults: dict[Literal["fraction", "sample", "ratio"], dict[str, Any]] = Field(
+        default_factory=dict,
+        description=(
+            "m17 APP-2: the method a metric of each type is planned with when no "
+            "experiment names one (`{name, params}` per type). Read by the draft "
+            "planner and candidate ranking only — it touches no hash and no run"
+        ),
+    )
     aa_fpr_budget: float | None = Field(
         default=None,
         description="A/A false-positive budget the validate matrix colours against",
     )
+
+    @field_validator("method_defaults")
+    @classmethod
+    def validate_method_defaults(cls, v: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        """Each default must be a method the registry can build, as written.
+
+        Imported here, not at module scope: this module is loaded by every
+        command, and the stats core is not.
+        """
+        from abkit.config.method_config import MethodConfig
+
+        for metric_type, spec in v.items():
+            try:
+                # `bind` is the registry build — instantiation IS validation
+                # (method_config.py), so an unknown name or a bad param is
+                # refused here, at load, not at the first plan.
+                method = MethodConfig.model_validate(spec).bind()
+            except Exception as exc:
+                raise ValueError(f"statistics.method_defaults.{metric_type}: {exc}") from exc
+            # The level-2 rule a comparison gets (validator.py), applied to the
+            # default: a `fraction` default that takes `sample` input would
+            # load here and fail every draft that inherits it.
+            if method.input_kind != metric_type:
+                raise ValueError(
+                    f"statistics.method_defaults.{metric_type}: '{method.name}' takes "
+                    f"{method.input_kind} input, not {metric_type}"
+                )
+        return v
+
+    def method_for(self, metric_type: str) -> dict[str, Any]:
+        """The ``{name, params}`` a metric of *metric_type* is planned with.
+
+        The project's ``method_defaults`` entry, else the built-in default for
+        the type (the method ``abk init``'s examples use for it).
+        """
+        spec = self.method_defaults.get(metric_type)  # type: ignore[call-overload]
+        if spec is not None:
+            return dict(spec)
+        return dict(BUILTIN_METHOD_DEFAULTS[metric_type])
 
     @model_validator(mode="before")
     @classmethod

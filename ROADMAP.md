@@ -1056,8 +1056,11 @@ gone blind to its own class of defect, and the inherited `--full-refresh --to
 **Design session ran 2026-11-29** → [m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) (APP-1…APP-9; the text below is its input and is kept as written).
 
 **Progress:** ✅ **APP-1** — `abkit/control/` extracted and the dashboard
-rerouted through it, with no visible change (the as-built deltas are in the
-plan, under APP-1). Next: APP-2 (planning as an API) and APP-7a (the local
+rerouted through it, with no visible change. ✅ **APP-2** — planning as an API
+(`plan_experiment`, `plan_draft`, `plan_metric_candidates`,
+`statistics.method_defaults`, `abk plan --json`); the text output is pinned by a
+41-scenario golden captured from the pre-change code. The as-built deltas of both
+are in the plan, under each WP. Next: APP-3 (`abk mcp`) and APP-7a (the local
 library path), which can run in parallel.
 
 The most open-ended piece, fixed as a milestone contour: its design session

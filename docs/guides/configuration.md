@@ -60,6 +60,10 @@ statistics:                      # project-wide defaults; an experiment override
   correction: bonferroni         # none | bonferroni | benjamini_hochberg | holm (default bonferroni)
   power: 0.8                     # target power for MDE / `abk plan` (0,1) (default 0.8)
   aa_fpr_budget: null            # optional — fraction in (0,1] the `abk validate` matrix colours against
+  method_defaults:               # optional — the method a metric of each type is PLANNED with when
+    sample: {name: t-test}       #   no experiment names one (draft plans, candidate ranking);
+    fraction: {name: z-test}     #   these three are the built-in defaults. Touches no hash, no run
+    ratio: {name: ratio-delta}
 
 limits:                          # look-count & small-sample gates
   max_looks: 5000                # planned cutoffs above this = a config error (the one hard cadence gate)

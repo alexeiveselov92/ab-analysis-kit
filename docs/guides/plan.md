@@ -95,7 +95,9 @@ abk plan --select checkout_flow_v3 --metric arpu --mde 0.03 --power 0.9
 | `--alpha <a>` | Experiment-level significance *before* correction, in (0, 1). The two-tier scheme still divides it. Default: the experiment/project alpha. |
 | `--baseline <spec>` | Baseline moments for a metric with no persisted data. Repeatable. |
 | `--from-history <N d>` | Derive baselines from the N whole days before the start (population-wide; loses to `--baseline`, wins over persisted rows). |
+| `--arrival-rate <n>` | Total units/day across all arms, for the runtime and ASN estimates (default: derived from the cohort source). |
 | `--profile <name>` | Profile name (default: `profiles.yml` `default_profile`). |
+| `--json` | Print the plan as one JSON document on stdout instead of the tree (see below). |
 
 ### The `--baseline` grammar
 
@@ -274,6 +276,46 @@ resampling design reports `sequential ASN: n/a`.
 > runs essentially to the horizon. The always-valid design's *sample requirement* (the N
 > to reach a given power) is actually **larger** than the fixed required-N, because the
 > mixture CI is deliberately wider — that width is the price of unlimited peeking.
+
+## As JSON, and as a library
+
+`abk plan --json` prints ONE document: `{project_root, plans, failed, warnings,
+refused}`. Each entry of `plans` is what the library's
+`abkit.planning.plan_experiment(...)` returns (`ExperimentPlan.to_dict()`), the
+same shape the MCP plan tools return. Per comparison it carries:
+
+| Field | Meaning |
+|---|---|
+| `sizing.required_n` / `required_n_control` | Control-arm units the target needs (`required_n_control` is the binding contrast's, the max over every declared vs-control pair). |
+| `required_n_total` | Every arm together, at the declared split. |
+| `runtime.days_to_required_n` | `required_n / rate`. |
+| `fits_horizon` | Whether the arrival rate collects the binding required-N before the horizon — the question a PLAN asks. `null` without a rate or a target. |
+| `powered_at_baseline_n` | The tree's ✓/✗: whether the sample the baseline was measured on already reaches required-N — the question for a RUNNING experiment. |
+
+An unreachable target is the string `"inf"` (JSON has no infinity; `null`
+already means "not computed"). `start`/`horizon` are local times in `timezone`.
+A refusal of the request (an unknown `--metric`, a grid over `max_looks`) still
+prints one document, with `refused` set, and exits 2.
+
+The library has two more entries the CLI does not expose:
+
+- `plan_draft(draft, …)` plans an experiment that **does not exist yet** from a
+  `DraftExperiment` — metrics, arms and split, timezone, intended start,
+  duration, and EITHER `traffic_per_day` OR `from_history: true`. It is
+  validated as `abk run --steps validate` would validate it (minus the SQL
+  render), and it returns the experiment YAML with the assignment query left as
+  a marked placeholder that every load refuses until someone writes it. With
+  `from_history`, traffic is the DISTINCT units in the main metric's population
+  over a window equal to the planned duration, divided by that duration — an
+  upper bound on exposure.
+- `plan_metric_candidates(draft, metrics, …)` ranks metrics by the relative
+  effect the planned duration could detect, to help choose the primary metric.
+  A CUPED metric is ranked as a plain t-test (history carries no covariate);
+  ratio and resampling methods are listed as not rankable; guardrails are chosen
+  for harm, not sensitivity, so the ranking says nothing about them.
+
+A method a draft does not name comes from `statistics.method_defaults` (see
+[Configuration](configuration.md)).
 
 ## Exit codes
 
