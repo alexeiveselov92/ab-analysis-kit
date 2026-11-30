@@ -1,4 +1,20 @@
 {
+ "asymmetric_sequential": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ seq_score: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.1 · n=10,000/10,000 trials (--baseline override)\n  │     target MDE 5.00% → required 57,756/arm ✗ underpowered · power@MDE 0.21 · achievable MDE 12.20%\n  │     runtime ≈ 28.9d to required-N @ 2,000 units/day/arm (--arrival-rate 4000/day → 50% control) · horizon 14.0d\n  │     sequential ASN: n/a — fixed-horizon (asymmetric interval — the always-valid mode is refused)\n  │     ⚠ sizing uses the normal (Wald) power formula while this comparison's interval inverts a score-type statistic — the two half-widths differ by O(z²/N), so read the MDE as the planning figure rather than as the interval the readout will print\n  │   example_arpu [secondary · t-test · relative] — baseline mean=12.5 std=30 · n=8,000/8,000 (--baseline override)\n  │     target MDE 5.00% → required 36,169/arm ✗ underpowered · power@MDE 0.26 · achievable MDE 10.63%\n  │     runtime ≈ 18.1d to required-N @ 2,000 units/day/arm (--arrival-rate 4000/day → 50% control) · horizon 14.0d\n  │     sequential ASN ≈ 24,828/arm (≈ 12.4d) at target effect · P(win by horizon) 29% · null ASN ≈ 27,805/arm · horizon-capped expected-stop, not a lower requirement\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
+ "cuped_huge_reduction": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ example_signup_test: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_arpu [secondary · cuped-t-test · relative] — baseline mean=12.5 std=30 · n=8,000/8,000 (--baseline override)\n  │     target MDE 5.00% → required 73/arm ✓ powered · power@MDE 1.00 · achievable MDE 0.48%\n  │     runtime: n/a — arrival rate underivable (exposures span ~one instant) — pass --arrival-rate\n  │     ⚠ sized on CUPED-deflated variance (ρ = 0.999) — required-N is 0.002× the raw-variance bound — that is a 500× reduction; check that the covariate is not derived from the metric\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
+ "cuped_without_corr": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ example_signup_test: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_arpu [secondary · cuped-t-test · relative] — baseline mean=12.5 std=30 · n=8,000/8,000 (--baseline override)\n  │     target MDE 5.00% → required 36,169/arm ✗ underpowered · power@MDE 0.26 · achievable MDE 10.63%\n  │     runtime: n/a — arrival rate underivable (exposures span ~one instant) — pass --arrival-rate\n  │     ⚠ sized on RAW variance — the --baseline override carries no 'corr', so required-N is an upper bound (add corr=<ρ> to size on CUPED)\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
+ "cuped_zero_corr": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ example_signup_test: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_arpu [secondary · cuped-t-test · relative] — baseline mean=12.5 std=30 · n=8,000/8,000 (--baseline override)\n  │     target MDE 5.00% → required 36,169/arm ✗ underpowered · power@MDE 0.26 · achievable MDE 10.63%\n  │     runtime: n/a — arrival rate underivable (exposures span ~one instant) — pass --arrival-rate\n  │     ⚠ sized on RAW variance — the baseline's covariate correlation is ρ = 0, so CUPED reduces no variance here (this is a measurement, not a missing value)\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
  "err_bad_alpha": {
   "exit_code": 2,
   "output": "Project root: <ROOT>\nUsage: cli plan [OPTIONS]\nTry 'cli plan --help' for help.\n\nError: Invalid value for --alpha: --alpha must be in (0, 1), got 1.5\n"
@@ -30,6 +46,10 @@
  "err_history_not_interval": {
   "exit_code": 2,
   "output": "Project root: <ROOT>\nUsage: cli plan [OPTIONS]\nTry 'cli plan --help' for help.\n\nError: Invalid value for --from-history: --from-history 'soon' is not an interval (e.g. 14d, 2w)\n"
+ },
+ "err_max_looks": {
+  "exit_code": 1,
+  "output": "Project root: <ROOT>\nError: maxlooks: planned looks exceed max_looks=100 — coarsen the cadence or raise the limit (the cadence grid exceeds 100 looks (the max_looks gate — coarsen the cadence or raise limits.max_looks))\n"
  },
  "err_unknown_metric": {
   "exit_code": 1,
@@ -63,6 +83,14 @@
   "exit_code": 0,
   "output": "Project root: <ROOT>\n  ┌─ example_signup_test: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.1 · n=10,000/10,000 trials (--baseline override)\n  │     target MDE 5.00% → required 57,756/arm ✗ underpowered · power@MDE 0.21 · achievable MDE 12.20%\n  │     runtime ≈ 57.8d to required-N @ 1,000 units/day/arm (--arrival-rate 2000/day → 50% control) · horizon 14.0d\n  │     sequential ASN: n/a — fixed-horizon design (set sequential.enabled for anytime ASN)\n  │   example_arpu [secondary · cuped-t-test · relative] — baseline mean=12.5 std=30 · n=8,000/8,000 (--baseline override)\n  │     target MDE 5.00% → required 23,148/arm ✗ underpowered · power@MDE 0.38 · achievable MDE 8.51%\n  │     runtime ≈ 23.1d to required-N @ 1,000 units/day/arm (--arrival-rate 2000/day → 50% control) · horizon 14.0d\n  │     sequential ASN: n/a — fixed-horizon design (set sequential.enabled for anytime ASN)\n  │     ⚠ sized on CUPED-deflated variance (ρ = 0.6) — required-N is 0.64× the raw-variance bound\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
  },
+ "holm_header": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ holm: plan · α raw=0.05 → per-comparison 0.05 — holm is applied read-time, so the level above is the raw alpha this plan sizes at; the decision threshold depends on the family's p-values · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.1 · n=10,000/10,000 trials (--baseline override)\n  │     no target MDE (pass --mde or set comparison.min_effect for required-N) · achievable MDE 12.20%\n  │     runtime ≈ — to required-N @ 500 units/day/arm (--arrival-rate 1000/day → 50% control) · horizon 14.0d\n  │     sequential ASN: n/a — fixed-horizon design (set sequential.enabled for anytime ASN)\n  │   example_arpu [secondary · t-test · relative] — SKIPPED: no baseline — run `abk run` first, or pass --baseline example_arpu:..., or pass --from-history <N d>\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
+ "multisegment_warn_looks": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ multiseg: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   ⚠ 60 looks > warn_looks=30 without sequential.enabled — peeking inflates the false-positive rate (enable sequential or coarsen cadence)\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.1 · n=10,000/10,000 trials (--baseline override)\n  │     no target MDE (pass --mde or set comparison.min_effect for required-N) · achievable MDE 12.20%\n  │     runtime ≈ — to required-N @ 50 units/day/arm (--arrival-rate 100/day → 50% control) · horizon 14.0d\n  │     sequential ASN: n/a — fixed-horizon design (set sequential.enabled for anytime ASN)\n  │   looks: 60 planned · cadence 1h/until 2d → 1d · horizon 2024-07-15 · ~60 _ab_results rows/full-refresh\n  └─   sub-day: each look ≤ one day of fact rows (day-grained state, §6.4)\n\nDone. 1 experiment(s) planned\n"
+ },
  "nothing_selected": {
   "exit_code": 0,
   "output": "Project root: <ROOT>\n  ⚠ selector 'nope' matched no experiments (--select resolves the experiment namespace; use --metric for metrics)\n\nDone. Nothing selected.\n"
@@ -87,9 +115,25 @@
   "exit_code": 0,
   "output": "Project root: <ROOT>\n  ┌─ example_signup_test: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.2 · n=300/300 trials (persisted @ 2024-07-15T00:00:00)\n  │     no target MDE (pass --mde or set comparison.min_effect for required-N) · achievable MDE 49.26%\n  │     runtime: n/a — arrival rate underivable (exposures span ~one instant) — pass --arrival-rate\n  │   example_arpu [secondary · cuped-t-test · relative] — baseline mean=62.86 std=42 · n=300/300 (persisted @ 2024-07-15T00:00:00)\n  │     no target MDE (pass --mde or set comparison.min_effect for required-N) · achievable MDE 15.31%\n  │     runtime: n/a — arrival rate underivable (exposures span ~one instant) — pass --arrival-rate\n  │     ⚠ sized on RAW variance — ρ = 1 leaves no usable residual variance (the covariate reproduces the metric), so a deflated required-N would be rounding noise\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
  },
+ "refusal_reasons": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ refusals: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_signup_cr [main · z-test · relative] — SKIPPED: method params rejected (z-test: param 'interval' must be one of ['pooled', 'score'], got 'bogus') — run `abk run --steps validate`\n  │   example_arpu [secondary · bootstrap] — SKIPPED: resampling method — no closed-form power (measure it with `abk validate --inject-effect`)\n  │   aov [secondary · ratio-delta] — SKIPPED: ratio metric — no versioned power formula\n  │   cr_copy [secondary · z-test · relative] — baseline prop=0 · n=600/600 trials (history 7d @ refusals)\n  │     no target MDE (pass --mde or set comparison.min_effect for required-N) · achievable MDE ∞\n  │     runtime ≈ — to required-N @ 0.25 units/day/arm (--arrival-rate 0.5/day → 50% control) · horizon 14.0d\n  │     sequential ASN: n/a — fixed-horizon design (set sequential.enabled for anytime ASN)\n  │     ⚠ baseline from the 7d before the start — POPULATION-wide (the experiment has no cohort to read yet), so `n` counts everyone the metric SQL yields, not the units this experiment will enroll\n  │   broken [secondary · t-test · relative] — SKIPPED: no baseline — the history 7d render failed: Query file not found: <ROOT>/sql/missing.sql\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~70 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
  "sequential_asn": {
   "exit_code": 0,
   "output": "Project root: <ROOT>\n  ┌─ example_signup_test: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.2 · n=10,000/10,000 trials (--baseline override)\n  │     target MDE 5.00% → required 25,580/arm ✗ underpowered · power@MDE 0.42 · achievable MDE 8.04%\n  │     runtime ≈ 12.8d to required-N @ 2,000 units/day/arm (--arrival-rate 4000/day → 50% control) · horizon 14.0d\n  │     sequential ASN ≈ 22,872/arm (≈ 11.4d) at target effect · P(win by horizon) 46% · null ASN ≈ 27,805/arm · horizon-capped expected-stop, not a lower requirement\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
+ "sequential_no_target": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ example_signup_test: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.1 · n=10,000/10,000 trials (--baseline override)\n  │     no target MDE (pass --mde or set comparison.min_effect for required-N) · achievable MDE 12.20%\n  │     runtime ≈ — to required-N @ 2,000 units/day/arm (--arrival-rate 4000/day → 50% control) · horizon 14.0d\n  │     sequential ASN: n/a — no target MDE (pass --mde for a sequential ASN)\n  │   example_arpu [secondary · cuped-t-test · relative] — SKIPPED: no baseline — run `abk run` first, or pass --baseline example_arpu:..., or pass --from-history <N d>\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
+ "sequential_powered_asn": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ example_signup_test: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.3 · n=10,000,000/10,000,000 trials (--baseline override)\n  │     target MDE 5.00% → required 14,855/arm ✓ powered · power@MDE 1.00 · achievable MDE 0.19%\n  │     runtime ≈ 0.4h to required-N @ 1,000,000 units/day/arm (--arrival-rate 2e+06/day → 50% control) · horizon 14.0d\n  │     sequential ASN ≈ 1,000,000/arm (≈ 1.0d) at target effect · P(win by horizon) 100% · null ASN ≈ 13,902,650/arm\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~28 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
+ "subday_timed_horizon": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ subday: plan · α raw=0.05 → per-comparison 0.05 · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.1 · n=10,000/10,000 trials (--baseline override)\n  │     no target MDE (pass --mde or set comparison.min_effect for required-N) · achievable MDE 12.20%\n  │     runtime ≈ — to required-N @ 50 units/day/arm (--arrival-rate 100/day → 50% control) · horizon 2.5d\n  │     sequential ASN: n/a — fixed-horizon design (set sequential.enabled for anytime ASN)\n  │   looks: 10 planned · cadence 6h · horizon 2024-07-03 12:00:00 · ~10 _ab_results rows/full-refresh\n  └─   sub-day: each look ≤ one day of fact rows (day-grained state, §6.4)\n\nDone. 1 experiment(s) planned\n"
  },
  "three_arm_cohort_failure": {
   "exit_code": 1,
@@ -102,5 +146,13 @@
  "three_arm_no_mde": {
   "exit_code": 0,
   "output": "Project root: <ROOT>\n  ┌─ three_arm: plan · α raw=0.05 → per-comparison 0.01667 · power 0.80\n  │   ⚠ 1 treatment-vs-treatment contrast shares the same α but is not sized — a pre-launch baseline exists for the control arm only (set contrasts: vs_control to drop them)\n  │   example_arpu [guardrail · t-test · absolute] — baseline mean=12.5 std=30 · n=8,000/8,000 (--baseline override)\n  │     no target MDE (pass --mde or set comparison.min_effect for required-N) · achievable MDE 1.535\n  │     2 declared vs-control contrasts at DIFFERENT allocation ratios (c 0.167) — pass --mde for their required-N\n  │     runtime ≈ — to required-N @ 1,800 units/day/arm (--arrival-rate 3000/day → 60% control) · horizon 28.0d\n  │     sequential ASN: n/a — fixed-horizon design (set sequential.enabled for anytime ASN)\n  └─ looks: 28 planned · cadence 1d · horizon 2024-07-29 · ~168 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
+ "tiers_header": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ tiers: plan · α raw=0.05 → main 0.05 / secondary 0.025 / guardrail 0.05 (uncorrected) · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.1 · n=10,000/10,000 trials (--baseline override)\n  │     no target MDE (pass --mde or set comparison.min_effect for required-N) · achievable MDE 12.20%\n  │     runtime ≈ — to required-N @ 500 units/day/arm (--arrival-rate 1000/day → 50% control) · horizon 14.0d\n  │     sequential ASN: n/a — fixed-horizon design (set sequential.enabled for anytime ASN)\n  │   example_arpu [secondary · t-test · relative] — SKIPPED: no baseline — run `abk run` first, or pass --baseline example_arpu:..., or pass --from-history <N d>\n  │   cr_copy [secondary · z-test · relative] — SKIPPED: no baseline — run `abk run` first, or pass --baseline cr_copy:..., or pass --from-history <N d>\n  │   arpu_copy [guardrail · t-test · relative] — SKIPPED: no baseline — run `abk run` first, or pass --baseline arpu_copy:..., or pass --from-history <N d>\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~56 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
+ },
+ "vs_control_family_powered": {
+  "exit_code": 0,
+  "output": "Project root: <ROOT>\n  ┌─ vsc: plan · α raw=0.05 → per-comparison 0.025 (vs_control family) · power 0.80\n  │   example_signup_cr [main · z-test · relative] — baseline prop=0.3 · n=10,000,000/10,000,000 trials (--baseline override)\n  │     target MDE 5.00% → required 18,262/arm ✓ powered · power@MDE 1.00 · achievable MDE 0.21%\n  │     all 2 declared vs-control contrasts share this allocation ratio, so they size the same\n  │     runtime ≈ 2.6h to required-N @ 170,000 units/day/arm (--arrival-rate 500000/day → 34% control) · horizon 14.0d\n  │     sequential ASN: n/a — fixed-horizon design (set sequential.enabled for anytime ASN)\n  │   example_arpu [secondary · t-test · relative] — SKIPPED: no baseline — run `abk run` first, or pass --baseline example_arpu:..., or pass --from-history <N d>\n  └─ looks: 14 planned · cadence 1d · horizon 2024-07-15 · ~56 _ab_results rows/full-refresh\n\nDone. 1 experiment(s) planned\n"
  }
 }

@@ -61,8 +61,123 @@ comparisons:
     method: {name: t-test, params: {test_type: absolute}}
 """
 
+#: Extra files, by setup name: experiments (and the metrics they need) that
+#: reach the printer's remaining branches — the alpha header's tiers, the
+#: refusal reasons, the sub-day and multi-segment cadences, the ASN notes.
+_HEAD = """\
+start_ts: 2024-07-01
+horizon_ts: 2024-07-15
+unit_key: user_id
+cadence: 1d
+timezone: UTC
+assignment:
+  query_file: sql/example_assignment.sql
+  variants: [control, treatment]
+  expected_split: {control: 0.5, treatment: 0.5}
+alpha: 0.05
+"""
+_COPY_CR = ("metrics/cr_copy.yml", "example_signup_cr.yml", "cr_copy")
+_COPY_ARPU = ("metrics/arpu_copy.yml", "example_arpu.yml", "arpu_copy")
+EXTRA: dict[str, dict[str, str]] = {
+    "tiers": {
+        "experiments/tiers.yml": "name: tiers\n"
+        + _HEAD
+        + """\
+correction: bonferroni
+guardrail_correction: none
+comparisons:
+  - {metric: example_signup_cr, is_main_metric: true, method: {name: z-test}}
+  - {metric: example_arpu, method: {name: t-test}}
+  - {metric: cr_copy, method: {name: z-test}}
+  - {metric: arpu_copy, is_guardrail: true, method: {name: t-test}}
+""",
+    },
+    "holm": {
+        "experiments/holm.yml": "name: holm\n"
+        + _HEAD
+        + """\
+correction: holm
+comparisons:
+  - {metric: example_signup_cr, is_main_metric: true, method: {name: z-test}}
+  - {metric: example_arpu, method: {name: t-test}}
+""",
+    },
+    "vsc": {
+        "experiments/vsc.yml": "name: vsc\n"
+        + _HEAD.replace("[control, treatment]", "[control, b, c]").replace(
+            "{control: 0.5, treatment: 0.5}", "{control: 0.34, b: 0.33, c: 0.33}"
+        )
+        + """\
+correction: bonferroni
+contrasts: vs_control
+comparisons:
+  - {metric: example_signup_cr, is_main_metric: true, method: {name: z-test}}
+  - {metric: example_arpu, method: {name: t-test}}
+""",
+    },
+    "refusals": {
+        "metrics/aov.yml": "name: aov\ntype: ratio\nunit_key: user_id\ncolumns: {variant: variant, numerator: n, denominator: d}\nsql: SELECT 1\n",
+        "metrics/broken.yml": "name: broken\ntype: sample\nunit_key: user_id\ncolumns: {variant: variant, value: v}\nquery_file: sql/missing.sql\n",
+        "experiments/refusals.yml": "name: refusals\n"
+        + _HEAD
+        + """\
+correction: none
+comparisons:
+  - {metric: example_signup_cr, is_main_metric: true, method: {name: z-test, params: {interval: bogus}}}
+  - {metric: example_arpu, method: {name: bootstrap}}
+  - {metric: aov, method: {name: ratio-delta}}
+  - {metric: cr_copy, method: {name: z-test}}
+  - {metric: broken, method: {name: t-test}}
+""",
+    },
+    "subday": {
+        "experiments/subday.yml": "name: subday\n"
+        + _HEAD.replace("horizon_ts: 2024-07-15", "horizon_ts: 2024-07-03 12:00:00").replace(
+            "cadence: 1d", "cadence: 6h\ndata_lag: 1h"
+        )
+        + """\
+comparisons:
+  - {metric: example_signup_cr, is_main_metric: true, method: {name: z-test}}
+""",
+    },
+    "multiseg": {
+        "experiments/multiseg.yml": "name: multiseg\n"
+        + _HEAD.replace(
+            "cadence: 1d", "cadence: [{every: 1h, until: 48h}, {every: 1d}]\ndata_lag: 1h"
+        )
+        + """\
+comparisons:
+  - {metric: example_signup_cr, is_main_metric: true, method: {name: z-test}}
+""",
+    },
+    "seq_score": {
+        "experiments/seq_score.yml": "name: seq_score\n"
+        + _HEAD
+        + """\
+sequential: {enabled: true, scheme: always_valid}
+comparisons:
+  - {metric: example_signup_cr, is_main_metric: true, method: {name: z-test, params: {interval: score}}}
+  - {metric: example_arpu, method: {name: t-test}}
+""",
+    },
+    "maxlooks": {
+        "experiments/maxlooks.yml": "name: maxlooks\n"
+        + _HEAD.replace("cadence: 1d", "cadence: 1h\ndata_lag: 1h")
+        + """\
+comparisons:
+  - {metric: example_signup_cr, is_main_metric: true, method: {name: z-test}}
+""",
+    },
+}
+COPIES = {"refusals": [_COPY_CR], "tiers": [_COPY_ARPU, _COPY_CR]}
+PROJECT_EDITS = {
+    "maxlooks": "\nlimits:\n  max_looks: 100\n",
+    "multiseg": "\nlimits:\n  warn_looks: 30\n",
+}
+
 #: (name, setup, argv). setup: "fresh" (scaffold only), "ran" (after one
-#: `abk run`), "sequential" (scaffold + sequential.enabled), "three_arm".
+#: `abk run`), "sequential" (scaffold + sequential.enabled), "three_arm", or a
+#: key of :data:`EXTRA`.
 SCENARIOS: list[tuple[str, str, list[str]]] = [
     ("ran_mde", "ran", ["plan", "--select", EXP, "--mde", "0.05"]),
     ("ran_no_mde", "ran", ["plan", "--select", EXP]),
@@ -191,12 +306,151 @@ SCENARIOS: list[tuple[str, str, list[str]]] = [
     ("err_bad_history", "fresh", ["plan", "--select", EXP, "--from-history", "36h"]),
     ("err_history_not_interval", "fresh", ["plan", "--select", EXP, "--from-history", "soon"]),
     ("nothing_selected", "fresh", ["plan", "--select", "nope"]),
+    # the printer's remaining branches (each scenario names what it reaches)
+    (
+        "tiers_header",
+        "tiers",
+        ["plan", "--select", "tiers", "--baseline", BASE_CR, "--arrival-rate", "1000"],
+    ),
+    (
+        "holm_header",
+        "holm",
+        ["plan", "--select", "holm", "--baseline", BASE_CR, "--arrival-rate", "1000"],
+    ),
+    (
+        "vs_control_family_powered",
+        "vsc",
+        [
+            "plan",
+            "--select",
+            "vsc",
+            "--mde",
+            "0.05",
+            "--baseline",
+            "example_signup_cr:prop=0.3,n=10000000",
+            "--arrival-rate",
+            "500000",
+        ],
+    ),
+    (
+        "refusal_reasons",
+        "refusals",
+        ["plan", "--select", "refusals", "--from-history", "7d", "--arrival-rate", "0.5"],
+    ),
+    (
+        "subday_timed_horizon",
+        "subday",
+        ["plan", "--select", "subday", "--baseline", BASE_CR, "--arrival-rate", "100"],
+    ),
+    (
+        "multisegment_warn_looks",
+        "multiseg",
+        ["plan", "--select", "multiseg", "--baseline", BASE_CR, "--arrival-rate", "100"],
+    ),
+    (
+        "asymmetric_sequential",
+        "seq_score",
+        [
+            "plan",
+            "--select",
+            "seq_score",
+            "--mde",
+            "0.05",
+            "--baseline",
+            BASE_CR,
+            "--baseline",
+            "example_arpu:mean=12.5,std=30,n=8000",
+            "--arrival-rate",
+            "4000",
+        ],
+    ),
+    (
+        "sequential_no_target",
+        "sequential",
+        ["plan", "--select", EXP, "--baseline", BASE_CR, "--arrival-rate", "4000"],
+    ),
+    (
+        "sequential_powered_asn",
+        "sequential",
+        [
+            "plan",
+            "--select",
+            EXP,
+            "--metric",
+            "example_signup_cr",
+            "--mde",
+            "0.05",
+            "--baseline",
+            "example_signup_cr:prop=0.3,n=10000000",
+            "--arrival-rate",
+            "2000000",
+        ],
+    ),
+    (
+        "cuped_without_corr",
+        "fresh",
+        [
+            "plan",
+            "--select",
+            EXP,
+            "--metric",
+            "example_arpu",
+            "--mde",
+            "0.05",
+            "--baseline",
+            "example_arpu:mean=12.5,std=30,n=8000",
+        ],
+    ),
+    (
+        "cuped_zero_corr",
+        "fresh",
+        [
+            "plan",
+            "--select",
+            EXP,
+            "--metric",
+            "example_arpu",
+            "--mde",
+            "0.05",
+            "--baseline",
+            "example_arpu:mean=12.5,std=30,n=8000,corr=0",
+        ],
+    ),
+    (
+        "cuped_huge_reduction",
+        "fresh",
+        [
+            "plan",
+            "--select",
+            EXP,
+            "--metric",
+            "example_arpu",
+            "--mde",
+            "0.05",
+            "--baseline",
+            "example_arpu:mean=12.5,std=30,n=8000,corr=0.999",
+        ],
+    ),
+    ("err_max_looks", "maxlooks", ["plan", "--select", "maxlooks"]),
 ]
 
 runner = CliRunner()
 
 
 def _prepare(setup: str, root: Path) -> None:
+    for target, source, name in COPIES.get(setup, []):
+        text = (root / "metrics" / source).read_text(encoding="utf-8")
+        original = source.removesuffix(".yml")
+        (root / target).write_text(
+            text.replace(f"name: {original}", f"name: {name}"), encoding="utf-8"
+        )
+    for relative, text in EXTRA.get(setup, {}).items():
+        (root / relative).write_text(text, encoding="utf-8")
+    if setup in PROJECT_EDITS:
+        project = root / "abkit_project.yml"
+        project.write_text(
+            project.read_text(encoding="utf-8") + PROJECT_EDITS[setup], encoding="utf-8"
+        )
     if setup == "ran":
         result = runner.invoke(cli, ["run", "--select", EXP])
         assert result.exit_code == 0, result.output
@@ -273,7 +527,32 @@ def test_the_scenarios_exercise_what_they_claim():
         "three_arm_mde": ["ratio", "binding contrast", "treatment-vs-treatment", "guardrail"],
         "three_arm_no_mde": ["DIFFERENT allocation ratios"],
         "err_unknown_metric": ["not a comparison"],
+        "tiers_header": ["main 0.05 / secondary 0.025", "guardrail 0.05 (uncorrected)"],
+        "holm_header": ["applied read-time"],
+        "vs_control_family_powered": [
+            "(vs_control family)",
+            "✓ powered",
+            "share this allocation ratio",
+            "h to required-N",
+        ],
+        "refusal_reasons": [
+            "method params rejected",
+            "resampling method",
+            "ratio metric",
+            "render failed",
+            "0.25 units/day",
+        ],
+        "subday_timed_horizon": ["sub-day:", "horizon 2024-07-03 12:00:00"],
+        "multisegment_warn_looks": ["1h/until 2d → 1d", "warn_looks=30"],
+        "asymmetric_sequential": ["asymmetric interval", "Wald", "horizon-capped"],
+        "sequential_no_target": ["no target MDE (pass --mde for a sequential ASN)"],
+        "sequential_powered_asn": ["sequential ASN ≈", "null ASN"],
+        "cuped_without_corr": ["carries no 'corr'"],
+        "cuped_zero_corr": ["ρ = 0,"],
+        "cuped_huge_reduction": ["500× reduction"],
+        "err_max_looks": ["max_looks=100"],
     }
+    assert "horizon-capped" not in golden["sequential_powered_asn"]["output"]
     for name, needles in must.items():
         for needle in needles:
             assert needle in golden[name]["output"], (name, needle)
