@@ -788,6 +788,20 @@ There is no visible change.
 - **No per-identity budget yet.** `warehouse_cost` is declared on the three
   `plan_*` tools, and the hosted door's rate limit (D4) reads it in APP-4.
   Over stdio there is one identity, the operator.
+- **The review round fixed the door's safety, and each fix is pinned in
+  `tests/mcp/test_review_pins.py`:**
+  - **A read-only connection.** Managers take `ensure_locations=False`: the
+    door issued `CREATE DATABASE/SCHEMA IF NOT EXISTS` on its first call.
+  - **A stdout guard.** A large stray print mid-call hung the client.
+  - **`expose_sql` governs every SQL-bearing text**, including errors and a
+    connection failure.
+  - **Tools run off the event loop.**
+  - **One time frame**, UTC with `Z`, in every reply.
+  - **Argument names in refusals**, not CLI flags.
+  - **`list_projects` carries `backend` and `tables_ready`**, the last from a
+    non-blocking probe.
+  - **Fixtures moved to three arms with a declared non-first control**, where
+    the default pair, the effective alpha and the raw alpha all differ.
 - **Two e2e layers.** One is an in-process client session calling every tool
   over the scaffold after a run. The other is a real `abk mcp` subprocess over
   a stdio pipe, which is the only one that can catch a stray `print` to stdout

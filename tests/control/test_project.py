@@ -73,7 +73,7 @@ def fake_warehouse(monkeypatch):
     """Every manager the profile creates is a fresh in-memory fake; count them."""
     created: list[FakeDatabaseManager] = []
 
-    def create(_self):
+    def create(_self, **_kw):
         manager = FakeDatabaseManager()
         created.append(manager)
         return manager
@@ -169,7 +169,7 @@ class TestLoadProject:
         assert len(fake_warehouse) == 2
 
     def test_an_unreachable_database_costs_the_call_not_the_load(self, tmp_path, monkeypatch):
-        def refuse(_self):
+        def refuse(_self, **_kw):
             raise ConnectionError("connection refused")
 
         monkeypatch.setattr(profile_mod.ProfileConfig, "create_manager", refuse)

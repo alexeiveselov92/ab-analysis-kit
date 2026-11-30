@@ -141,11 +141,13 @@ class ProfileConfig(BaseModel):
         else:
             raise ValueError(f"Unsupported database type: {self.type}")
 
-    def create_manager(self) -> "BaseDatabaseManager":
+    def create_manager(self, *, ensure_locations: bool = True) -> "BaseDatabaseManager":
         """
         Create database manager from profile configuration.
 
         Imports the backend lazily so config parsing never requires a driver.
+        ``ensure_locations=False`` is the READ-ONLY open (m17 APP-3): no
+        ``CREATE DATABASE/SCHEMA IF NOT EXISTS`` — what a door uses.
 
         Returns:
             Database manager instance
@@ -166,6 +168,7 @@ class ProfileConfig(BaseModel):
                 internal_database=self.get_internal_location(),
                 data_database=self.get_data_location(),
                 settings=self.settings,
+                ensure_locations=ensure_locations,
             )
         elif self.type == "postgres":
             if not self.database:
@@ -184,6 +187,7 @@ class ProfileConfig(BaseModel):
                 internal_schema=self.get_internal_location(),
                 data_schema=self.get_data_location(),
                 settings=self.settings,
+                ensure_locations=ensure_locations,
             )
         elif self.type == "mysql":
             from abkit.database.mysql_manager import MySQLDatabaseManager
@@ -197,6 +201,7 @@ class ProfileConfig(BaseModel):
                 internal_database=self.get_internal_location(),
                 data_database=self.get_data_location(),
                 settings=self.settings,
+                ensure_locations=ensure_locations,
             )
         else:
             raise ValueError(f"Unsupported database type: {self.type}")
@@ -322,15 +327,22 @@ class ProfilesConfig(BaseModel):
 
         return self.profiles[name]
 
-    def create_manager(self, profile_name: str | None = None) -> "BaseDatabaseManager":
+    def create_manager(
+        self, profile_name: str | None = None, *, ensure_locations: bool = True
+    ) -> "BaseDatabaseManager":
         """
         Create database manager for a profile.
 
         Args:
             profile_name: Profile name (if None, use default)
+            ensure_locations: ``False`` for a read-only open (no DDL)
 
         Returns:
             Database manager instance
         """
         profile = self.get_profile(profile_name)
-        return profile.create_manager()
+        if ensure_locations:
+            # The ordinary call, unchanged — every existing caller and test
+            # double reaches exactly the signature it always did.
+            return profile.create_manager()
+        return profile.create_manager(ensure_locations=False)

@@ -38,7 +38,7 @@ def served(tmp_path, monkeypatch):
     root = tmp_path / "demo"
     monkeypatch.chdir(root)
     warehouse = SeedMirrorWarehouse()
-    monkeypatch.setattr(profile_mod.ProfileConfig, "create_manager", lambda self: warehouse)
+    monkeypatch.setattr(profile_mod.ProfileConfig, "create_manager", lambda self, **_kw: warehouse)
     import abkit.pipeline.driver as driver_mod
 
     monkeypatch.setattr(driver_mod, "now_utc_naive", lambda: datetime(2024, 8, 1))
@@ -186,7 +186,7 @@ def test_drafts_and_candidates_plan_over_the_protocol(served):
         ),
         ("get_metric", {"name": "nope"}, "unknown metric"),
         ("plan_experiment", {"name": EXP, "metric": "nope"}, "not a comparison"),
-        ("plan_experiment", {"name": EXP, "power": 2}, "argument: --power"),
+        ("plan_experiment", {"name": EXP, "power": 2}, "argument: power"),
         ("plan_draft", {"draft": {"variants": ["a"]}}, "invalid draft"),
         ("list_experiments", {"project": "other"}, "unknown project 'other'"),
     ],

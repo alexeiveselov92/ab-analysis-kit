@@ -29,6 +29,9 @@ roles in APP-5/APP-6.
 
 from __future__ import annotations
 
+import functools
+import io
+import os
 import sys
 import traceback
 from collections.abc import Callable
@@ -68,6 +71,7 @@ def fastmcp_class() -> type[FastMCP]:
 
 def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
     """A FastMCP server serving exactly the tools *door* is declared for."""
+    import anyio  # noqa: PLC0415 - an SDK dependency, imported with it
     from mcp.server.fastmcp.exceptions import ToolError  # noqa: PLC0415
     from mcp.types import ToolAnnotations  # noqa: PLC0415
 
@@ -86,40 +90,51 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
                 f"internal error ({type(exc).__name__}) — the server log has the details"
             ) from exc
 
+    async def run(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        # Off the event loop: FastMCP runs a SYNC tool inline, so a slow plan
+        # would stall pings and cancellation for the whole session. The hosted
+        # door wraps this same call in its timeout (APP-4, D12).
+        return await anyio.to_thread.run_sync(functools.partial(call, fn, *args, **kwargs))
+
     def handle(project: str | None) -> Any:
-        return call(registry.get, project)
+        # Called INSIDE `run`'s `call`, so an unknown project's NotFoundError
+        # is mapped there, once — wrapping it here too would turn it into an
+        # "internal error (ToolError)".
+        return registry.get(project)
 
-    def list_projects() -> dict[str, Any]:
-        return registry.list_projects()
+    async def list_projects() -> dict[str, Any]:
+        return await run(registry.list_projects)
 
-    def list_experiments(project: str | None = None) -> dict[str, Any]:
-        return call(reads.list_experiments, handle(project))
+    async def list_experiments(project: str | None = None) -> dict[str, Any]:
+        return await run(lambda: reads.list_experiments(handle(project)))
 
-    def get_experiment(name: str, project: str | None = None) -> dict[str, Any]:
-        return call(reads.get_experiment, handle(project), name)
+    async def get_experiment(name: str, project: str | None = None) -> dict[str, Any]:
+        return await run(lambda: reads.get_experiment(handle(project), name))
 
-    def get_readout(name: str, project: str | None = None) -> dict[str, Any]:
-        return call(reads.get_readout, handle(project), name)
+    async def get_readout(name: str, project: str | None = None) -> dict[str, Any]:
+        return await run(lambda: reads.get_readout(handle(project), name))
 
-    def query_series(
+    async def query_series(
         name: str,
         metric: str,
         pair: list[str] | None = None,
         limit: int = 100,
         project: str | None = None,
     ) -> dict[str, Any]:
-        return call(reads.query_series, handle(project), name, metric, pair=pair, limit=limit)
+        return await run(
+            lambda: reads.query_series(handle(project), name, metric, pair=pair, limit=limit)
+        )
 
-    def get_calibration(name: str, project: str | None = None) -> dict[str, Any]:
-        return call(reads.get_calibration, handle(project), name)
+    async def get_calibration(name: str, project: str | None = None) -> dict[str, Any]:
+        return await run(lambda: reads.get_calibration(handle(project), name))
 
-    def list_metrics(project: str | None = None) -> dict[str, Any]:
-        return call(reads.list_metrics, handle(project))
+    async def list_metrics(project: str | None = None) -> dict[str, Any]:
+        return await run(lambda: reads.list_metrics(handle(project)))
 
-    def get_metric(name: str, project: str | None = None) -> dict[str, Any]:
-        return call(reads.get_metric, handle(project), name)
+    async def get_metric(name: str, project: str | None = None) -> dict[str, Any]:
+        return await run(lambda: reads.get_metric(handle(project), name))
 
-    def plan_experiment(
+    async def plan_experiment(
         name: str,
         metric: str | None = None,
         mde: float | None = None,
@@ -130,44 +145,52 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
         arrival_rate: float | None = None,
         project: str | None = None,
     ) -> dict[str, Any]:
-        return call(
-            reads.plan_experiment,
-            handle(project),
-            name,
-            metric=metric,
-            mde=mde,
-            power=power,
-            alpha=alpha,
-            baselines=baselines or {},
-            from_history=from_history,
-            arrival_rate=arrival_rate,
+        return await run(
+            lambda: reads.plan_experiment(
+                handle(project),
+                name,
+                metric=metric,
+                mde=mde,
+                power=power,
+                alpha=alpha,
+                baselines=baselines or {},
+                from_history=from_history,
+                arrival_rate=arrival_rate,
+            )
         )
 
-    def plan_draft(
+    async def plan_draft(
         draft: dict[str, Any],
+        metric: str | None = None,
         mde: float | None = None,
         power: float | None = None,
         alpha: float | None = None,
         baselines: dict[str, dict[str, float]] | None = None,
+        arrival_rate: float | None = None,
         project: str | None = None,
     ) -> dict[str, Any]:
-        return call(
-            reads.plan_draft,
-            handle(project),
-            draft,
-            mde=mde,
-            power=power,
-            alpha=alpha,
-            baselines=baselines or {},
+        return await run(
+            lambda: reads.plan_draft(
+                handle(project),
+                draft,
+                metric=metric,
+                mde=mde,
+                power=power,
+                alpha=alpha,
+                baselines=baselines or {},
+                arrival_rate=arrival_rate,
+            )
         )
 
-    def plan_metric_candidates(
+    async def plan_metric_candidates(
         draft: dict[str, Any],
         metrics: list[str],
         power: float | None = None,
         project: str | None = None,
     ) -> dict[str, Any]:
-        return call(reads.plan_metric_candidates, handle(project), draft, metrics, power=power)
+        return await run(
+            lambda: reads.plan_metric_candidates(handle(project), draft, metrics, power=power)
+        )
 
     implementations: dict[str, Callable[..., Any]] = {
         fn.__name__: fn
@@ -207,13 +230,36 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
 def run_stdio(registry: ProjectRegistry, *, banner: Callable[[str], None] | None = None) -> None:
     """Serve *registry* over stdio until the client closes the pipe.
 
-    stdout IS the protocol once this starts, so the one startup line goes to
-    stderr.
+    **stdout is the protocol, and nothing else may reach it.** A stray
+    ``print`` from library code during a tool call — a warning dump, a
+    debugging line — would be glued onto the next JSON-RPC message (a large one
+    flushes without its newline), and the client would drop that response and
+    hang. So the protocol gets its OWN duplicate of file descriptor 1, then fd
+    1 and ``sys.stdout`` are pointed at stderr: anything else that writes "to
+    stdout" — Python or C — lands in the server's log instead.
     """
+    import anyio  # noqa: PLC0415
+    from mcp.server.stdio import stdio_server  # noqa: PLC0415
+
     server = build_server(registry, door="stdio")
     line = (
         f"abk MCP server (stdio, read-only): projects={registry.names} "
         f"tools={len(for_door('stdio'))}"
     )
     (banner or (lambda text: print(text, file=sys.stderr, flush=True)))(line)
-    server.run()
+
+    sys.stdout.flush()
+    protocol_fd = os.dup(1)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    protocol_out = io.TextIOWrapper(os.fdopen(protocol_fd, "wb"), encoding="utf-8")
+    protocol_in = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace")
+
+    async def serve() -> None:
+        async with stdio_server(
+            stdin=anyio.wrap_file(protocol_in), stdout=anyio.wrap_file(protocol_out)
+        ) as (read_stream, write_stream):
+            lowlevel = server._mcp_server  # noqa: SLF001 — FastMCP's own run_stdio_async, re-wired
+            await lowlevel.run(read_stream, write_stream, lowlevel.create_initialization_options())
+
+    anyio.run(serve)

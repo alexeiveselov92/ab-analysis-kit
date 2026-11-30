@@ -60,6 +60,7 @@ class PostgresDatabaseManager(SQLDatabaseManager):
         internal_schema: str = "abkit",
         data_schema: str = "public",
         settings: dict[str, Any] | None = None,
+        ensure_locations: bool = True,
     ) -> None:
         if not PSYCOPG2_AVAILABLE:
             raise ImportError(
@@ -74,6 +75,7 @@ class PostgresDatabaseManager(SQLDatabaseManager):
             data_location=data_schema,
             database=database,
             settings=settings,
+            ensure_locations=ensure_locations,
         )
 
     def _catalog_name(self, identifier: str) -> str:

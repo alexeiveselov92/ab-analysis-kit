@@ -18,6 +18,31 @@ from abkit.control.errors import InvalidRequestError, NotFoundError
 from abkit.control.project import ProjectHandle
 
 
+def _backend(handle: ProjectHandle) -> str | None:
+    """The profile's database type, read off the config (no connection)."""
+    if handle.profiles is None:
+        return None
+    try:
+        return str(handle.profiles.get_profile(handle.profile_name).type)
+    except Exception:  # noqa: BLE001 — a listing must not fail on one profile
+        return None
+
+
+def _tables_ready(handle: ProjectHandle) -> bool | None:
+    """Whether results exist yet (``False`` before the first ``abk run``).
+
+    One cheap probe through the pool, never DDL; ``None`` when there is no
+    database or it cannot be reached — a listing reports, it does not fail.
+    """
+    if handle.pool is None:
+        return None
+    try:
+        with handle.pool.checkout(wait=False) as slot:
+            return bool(slot.tables.results_table_exists())
+    except Exception:  # noqa: BLE001 — unreachable or busy reads as unknown
+        return None
+
+
 class ProjectRegistry:
     """An ordered, name-unique set of project handles."""
 
@@ -66,7 +91,8 @@ class ProjectRegistry:
                 "name": handle.name,
                 "experiments": len(handle.served_experiments()),
                 "metrics": len(handle.metrics),
-                "database": handle.pool is not None,
+                "backend": _backend(handle),
+                "tables_ready": _tables_ready(handle),
                 "selectors": list(handle.selectors) or ["*"],
             }
             for handle in self._by_name.values()

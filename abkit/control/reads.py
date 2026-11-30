@@ -61,6 +61,10 @@ def list_experiments(handle: ProjectHandle) -> dict[str, Any]:
         row = dict(experiment_row(handle, experiment.name, "all"))
         row.pop("spark", None)
         row.pop("dir", None)
+        if row.get("error") and not handle.expose_sql:
+            # The row builder records "<Type>: <message>", and a warehouse
+            # message can quote the metric SQL — withheld unless SQL is exposed.
+            row["error"] = f"{str(row['error']).split(':', 1)[0]} (details withheld by this server)"
         for key in _ROW_MS_FIELDS:
             row[key] = ms_to_iso(row.get(key))
         rows.append(row)
@@ -171,7 +175,7 @@ def query_series(
     out.
     """
     experiment = _experiment(handle, name)
-    if limit < 1 or limit > MAX_SERIES_POINTS:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_SERIES_POINTS:
         raise InvalidRequestError(f"limit must be in 1..{MAX_SERIES_POINTS}, got {limit}")
     comparison = next((c for c in experiment.comparisons if c.metric == metric), None)
     if comparison is None:
@@ -252,7 +256,7 @@ def get_calibration(handle: ProjectHandle, name: str) -> dict[str, Any]:
         )
         comparisons.append({"metric": comparison.metric, **vars(status)})
     caveats = []
-    if len(experiment.assignment.variants) > 2:
+    if len(experiment.assignment.variants) > 2 and aa_rows:
         caveats.append(
             "the calibration lookup does not know WHICH contrast a row calibrated: a "
             "multi-arm row written before abkit 0.9.0 pooled every arm, so its power and "
@@ -317,6 +321,16 @@ def plan_experiment(handle: ProjectHandle, name: str, **options: Any) -> dict[st
     from abkit.planning import plan_experiment as plan
 
     experiment = _experiment(handle, name)
+    unknown = sorted(
+        set(options.get("baselines") or {}) - {c.metric for c in experiment.comparisons}
+    )
+    if unknown:
+        # The CLI ignores a --baseline for a metric the experiment does not
+        # compare; an agent's typo would then silently fall back to the
+        # persisted baseline, so this door refuses it.
+        raise InvalidRequestError(
+            f"baselines name metrics {name!r} does not compare: {', '.join(unknown)}"
+        )
     with handle.require_pool().checkout() as slot, _planning_refusals():
         result = plan(
             experiment,
@@ -325,7 +339,7 @@ def plan_experiment(handle: ProjectHandle, name: str, **options: Any) -> dict[st
             metrics_by_name=handle.metrics,
             manager=_manager(slot),
             options=PlanOptions(**options),
-            limits=handle.plan_limits,
+            limits=_limits(handle),
         )
     return to_jsonable(result.to_dict())
 
@@ -344,7 +358,7 @@ def plan_draft(handle: ProjectHandle, draft: dict[str, Any], **options: Any) -> 
             metrics_by_name=handle.metrics,
             manager=_manager(slot),
             options=PlanOptions(**options),
-            limits=handle.plan_limits,
+            limits=_limits(handle),
         )
     return to_jsonable(result.to_dict())
 
@@ -369,9 +383,37 @@ def plan_metric_candidates(
             metrics_by_name=handle.metrics,
             manager=_manager(slot),
             power=power,
-            limits=handle.plan_limits,
+            limits=_limits(handle),
         )
     return to_jsonable(result.to_dict())
+
+
+def _limits(handle: ProjectHandle) -> Any:
+    """The door's planning bounds, with error text governed by ``expose_sql``.
+
+    One switch for every SQL-bearing text: a history render's failure can quote
+    the metric query and a server path, so it is withheld exactly when the SQL
+    itself would be.
+    """
+    from dataclasses import replace
+
+    from abkit.planning import PlanLimits
+
+    return replace(handle.plan_limits or PlanLimits(), expose_errors=handle.expose_sql)
+
+
+#: The library names a refused option by its CLI flag; an agent knows the
+#: tool's argument.
+_ARGUMENT_NAMES = {
+    "--power": "power",
+    "--alpha": "alpha",
+    "--mde": "mde",
+    "--arrival-rate": "arrival_rate",
+    "--baseline": "baselines",
+    "--from-history": "from_history",
+    "--metric": "metric",
+    "candidates": "metrics",
+}
 
 
 @contextmanager
@@ -386,7 +428,8 @@ def _planning_refusals() -> Iterator[None]:
     try:
         yield
     except PlanningError as exc:
-        hint = f" (argument: {exc.param_hint})" if exc.param_hint else ""
+        argument = _ARGUMENT_NAMES.get(exc.param_hint or "", exc.param_hint)
+        hint = f" (argument: {argument})" if argument else ""
         raise InvalidRequestError(f"{exc}{hint}") from exc
 
 

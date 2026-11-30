@@ -293,7 +293,7 @@ same shape the MCP plan tools return. Per comparison it carries:
 | `powered_at_baseline_n` | The tree's ✓/✗: whether the sample the baseline was measured on already reaches required-N — the question for a RUNNING experiment. |
 
 An unreachable target is the string `"inf"` (JSON has no infinity; `null`
-already means "not computed"). `start`/`horizon` are local times in `timezone`.
+already means "not computed"). `start`/`horizon` are UTC instants (`Z`), the window being `[start, horizon)`.
 A refusal of the request (an unknown `--metric`, a grid over `max_looks`) still
 prints one document, with `refused` set, and exits 2.
 

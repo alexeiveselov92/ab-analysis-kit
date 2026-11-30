@@ -6,8 +6,10 @@ read experiments, verdicts and the series behind them, check A/A calibration,
 browse the metric library, and **plan** — size an existing experiment, plan one
 that does not exist yet, or rank candidate primary metrics.
 
-It is **read-only**. Nothing it serves writes to the warehouse or to a file: to
-run, validate or edit an experiment, use the `abk` CLI (or `abk dashboard`).
+It is **read-only**. Nothing it serves writes to the warehouse or to a file — it
+even opens its connection without the `CREATE DATABASE/SCHEMA IF NOT EXISTS`
+other commands issue, so it runs under a read-only warehouse user. To run,
+validate or edit an experiment, use the `abk` CLI (or `abk dashboard`).
 
 ## Install and register
 
@@ -39,7 +41,7 @@ Or in a project's `.mcp.json`:
 | `--project <path>` | A project root to serve (repeatable). Default: the project the current directory is in. |
 | `--select` / `--exclude` | Which experiments to serve, as for every command. |
 | `--profile <name>` | The connection profile (default: `profiles.yml` `default_profile`). |
-| `--expose-sql` | Include metric SQL in `get_metric` replies. Off by default. |
+| `--expose-sql` | Include metric SQL in `get_metric` replies, and the full text of a failed history read or experiment row. Off by default: that text can quote SQL and server paths, so without the flag a reply names only the error's type. |
 
 Without the extra, `abk mcp` stops before opening anything and prints the
 install command.
@@ -74,4 +76,7 @@ How to read what comes back:
   the string `"inf"`.
 
 A refusal (an unknown experiment, an argument out of range, a draft `abk run`
-would refuse) comes back as a tool error whose text says what to fix.
+would refuse) comes back as a tool error whose text says what to fix, naming the
+tool's own argument. Anything unexpected comes back as `internal error (<type>)`;
+the details go to the server's stderr, never to the agent. So does a failed
+database connection: a driver's message quotes host and user.

@@ -128,7 +128,7 @@ class TestPlanExperiment:
         assert cr["required_n_total"] == 2 * cr["required_n_control"]  # 50/50, two arms
         days = cr["runtime"]["days_to_required_n"]
         assert cr["fits_horizon"] is (days <= payload["horizon_days"])
-        assert (payload["timezone"], payload["start"]) == ("UTC", "2024-07-01T00:00:00")
+        assert (payload["timezone"], payload["start"]) == ("UTC", "2024-07-01T00:00:00Z")
         assert payload["cadence"] == [{"every_seconds": 86400, "until_seconds": None}]
         assert payload["alpha"]["read_time"] is False
         assert cr["runtime"]["rate_control_per_day"] == 1000.0

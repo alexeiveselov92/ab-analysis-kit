@@ -35,7 +35,22 @@ number change).
   - **Isolation:** nothing in the library imports the MCP layer or its SDK,
     checked in a fresh interpreter. stdout carries only the protocol, checked
     over a real stdio pipe.
-  - **Metric SQL** is served only under `--expose-sql`.
+  - **SQL-bearing text is withheld unless `--expose-sql` is set.** That covers
+    metric SQL, a failed history read's error, a failed experiment row's error,
+    and a connection error, which never quotes the driver.
+  - **The connection is opened read-only.** The ClickHouse/PostgreSQL/MySQL
+    managers gained `ensure_locations=False`, also reachable as
+    `ProfilesConfig.create_manager(..., ensure_locations=False)`. The door never
+    issues `CREATE DATABASE/SCHEMA IF NOT EXISTS`, so it runs under a read-only
+    warehouse user.
+  - **stdout is guarded.** The protocol writes to its own duplicate of fd 1,
+    and fd 1 and `sys.stdout` point at stderr, so a stray print during a tool
+    call cannot corrupt the JSON-RPC stream. Before this guard, a large print
+    hung the client.
+  - **Tools run off the event loop** (`anyio.to_thread`), so a slow plan does
+    not stall pings.
+  - **`plan_experiment` JSON `start`/`horizon` are now UTC instants with `Z`**,
+    as are all of the door's replies.
 - **M17 APP-2: planning as an API.**
   - **`abkit.planning.plan_experiment(...)`** returns an `ExperimentPlan` with
     `to_dict()`. `abk plan` is now a printer over it, and its text is pinned

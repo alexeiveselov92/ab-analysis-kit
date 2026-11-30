@@ -42,7 +42,7 @@ from typing import Any
 
 from abkit.config.experiment_config import ExperimentConfig
 from abkit.config.project_config import ProjectConfig
-from abkit.core.period_planner import GridLimitExceeded, as_local_datetime
+from abkit.core.period_planner import GridLimitExceeded
 from abkit.pipeline import comparison_alpha, effective_alphas
 from abkit.planning.sizing import (
     FRACTION,
@@ -233,8 +233,10 @@ class ExperimentPlan:
 
         Units: ``required_n`` is per CONTROL arm (the solve's own unit, as the
         tree prints "/arm"); ``required_n_total`` is every arm together at the
-        declared split; ``horizon`` and ``start`` are LOCAL wall-clock times in
-        ``timezone``.
+        declared split; ``start`` and ``horizon`` are UTC instants (``Z``), the
+        window being ``[start, horizon)``; ``timezone`` says how the experiment
+        reads its calendar days. A baseline's ``source`` is a human label, not a
+        timestamp field.
         """
         experiment = self.experiment
         alphas = self.alphas
@@ -255,8 +257,8 @@ class ExperimentPlan:
             "variants": list(experiment.assignment.variants),
             "expected_split": dict(experiment.assignment.expected_split),
             "timezone": experiment.timezone,
-            "start": _instant_iso(experiment.start_ts),
-            "horizon": _instant_iso(experiment.horizon_ts),
+            "start": _utc_iso(experiment.start_instant()),
+            "horizon": _utc_iso(experiment.horizon_instant()),
             "horizon_days": _json_num(self.horizon_days),
             "cadence": [
                 {"every_seconds": every, "until_seconds": until}
@@ -390,8 +392,9 @@ def _json_num(value: Any) -> Any:
     return number
 
 
-def _instant_iso(value: Any) -> str:
-    return as_local_datetime(value).isoformat()
+def _utc_iso(value: Any) -> str:
+    """A naive-UTC instant as ISO-8601 with ``Z`` — every door's time frame."""
+    return value.isoformat() + "Z"
 
 
 def contrast_powered(plan: ComparisonPlan, contrast: ContrastSizing) -> bool | None:

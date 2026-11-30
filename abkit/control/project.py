@@ -34,6 +34,7 @@ it is the FIRST abkit import (an ``abk serve`` process).
 
 from __future__ import annotations
 
+import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -575,11 +576,21 @@ def _slot_factory(
         from abkit.database.internal_tables import InternalTablesManager
 
         try:
-            manager = profiles.create_manager(profile)
+            # Read-only open: a door never issues DDL (no CREATE DATABASE/SCHEMA
+            # IF NOT EXISTS), and on a read-only user that statement would fail
+            # on privileges before IF NOT EXISTS is even consulted.
+            manager = profiles.create_manager(profile, ensure_locations=False)
         except Exception as exc:
+            # A driver's connection error quotes host, port, user — sometimes
+            # more. The caller gets the type; the operator's stderr the rest.
+            print(
+                f"abkit: project {project_name!r}: could not open the database: "
+                f"{type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
             raise NotReadyError(
                 f"project {project_name!r}: could not open the database "
-                f"({type(exc).__name__}: {exc})"
+                f"({type(exc).__name__}) — the server log has the details"
             ) from exc
         return DbSlot(tables=InternalTablesManager(manager), manager=manager)
 

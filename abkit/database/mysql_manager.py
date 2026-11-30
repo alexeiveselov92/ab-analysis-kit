@@ -74,6 +74,7 @@ class MySQLDatabaseManager(SQLDatabaseManager):
         data_database: str = "analytics",
         database: str | None = None,
         settings: dict[str, Any] | None = None,
+        ensure_locations: bool = True,
     ) -> None:
         if not PYMYSQL_AVAILABLE:
             raise ImportError(
@@ -88,6 +89,7 @@ class MySQLDatabaseManager(SQLDatabaseManager):
             data_location=data_database,
             database=database,
             settings=settings,
+            ensure_locations=ensure_locations,
         )
 
     def _connect(self) -> Any:

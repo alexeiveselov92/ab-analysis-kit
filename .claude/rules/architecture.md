@@ -2058,6 +2058,24 @@ two-process lock race) is deferred to a Docker-equipped environment.
   (`tests/mcp/test_isolation.py`, with a positive control), and stdout
   cleanliness over a REAL stdio pipe — an in-process session cannot see a
   stray `print` corrupt the protocol.
+- **A door's connection is opened READ-ONLY**: `load_project`'s pool calls
+  `create_manager(profile, ensure_locations=False)`, so no `CREATE
+  DATABASE/SCHEMA IF NOT EXISTS` — the review caught a `readOnlyHint` tool
+  issuing DDL on its first call, which on a read-only warehouse user fails on
+  privileges before `IF NOT EXISTS` is consulted. The ordinary call path is
+  untouched (`ProfilesConfig.create_manager` passes the flag only when False,
+  so every existing test double keeps its signature).
+- **stdout is guarded, not trusted**: `run_stdio` gives the protocol its own
+  duplicate of fd 1, then points fd 1 and `sys.stdout` at stderr. A stray
+  print > 8 KB flushes WITHOUT a newline, glues onto the next JSON-RPC message,
+  and the SDK client drops it and hangs; a REAL stdio client also silently
+  skips small non-JSON lines, so only a subprocess that prints a LARGE block
+  mid-call can test this (`tests/mcp/test_review_pins.py`).
+- **`expose_sql` governs every SQL-bearing text**, not just `get_metric`:
+  `reads._limits` sets `PlanLimits.expose_errors` from it, a failed row's
+  `error` is reduced to its type, and a connection failure never quotes the
+  driver (host, user). The library default (`PlanLimits()`) still exposes —
+  the CLI is the operator's own terminal.
 - **`ProjectHandle.plan_limits` / `expose_sql` are the door's policy.** stdio
   sets neither: a local agent plans against the operator's own warehouse.
   `warehouse_cost` is declared on the `plan_*` tools for APP-4's per-identity

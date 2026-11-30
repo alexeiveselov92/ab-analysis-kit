@@ -50,8 +50,15 @@ class ClickHouseDatabaseManager(BaseDatabaseManager):
         internal_database: str = "abkit_internal",
         data_database: str = "default",
         settings: dict[str, Any] | None = None,
+        ensure_locations: bool = True,
     ):
-        """Initialize ClickHouse manager."""
+        """Initialize ClickHouse manager.
+
+        ``ensure_locations=False`` opens WITHOUT the ``CREATE DATABASE IF NOT
+        EXISTS`` (m17 APP-3): a read-only door must not issue DDL, and on a
+        read-only warehouse user the statement fails on privileges before
+        ``IF NOT EXISTS`` is ever consulted.
+        """
         if not CLICKHOUSE_AVAILABLE:
             raise ImportError(
                 "clickhouse-driver is not installed. "
@@ -70,8 +77,9 @@ class ClickHouseDatabaseManager(BaseDatabaseManager):
             settings=settings or {},
         )
 
-        # Ensure databases exist
-        self._ensure_databases()
+        # Ensure databases exist (skipped by a read-only open)
+        if ensure_locations:
+            self._ensure_databases()
 
     def _ensure_databases(self) -> None:
         """Create internal and data databases if they don't exist."""
