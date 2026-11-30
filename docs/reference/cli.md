@@ -445,6 +445,25 @@ the pipeline lock and cleared by `abk unlock`. `--report` defaults to
 **Exit behavior:** exits non-zero on any failed cell or harness error; an empty
 selection is a clean no-op (exit 0). Full guide: [validate](../guides/validate.md).
 
+## `abk mcp`
+
+Serve projects to an AI agent over MCP (stdio, **read-only**). Needs the
+`serve` extra (`pip install 'ab-analysis-kit[serve]'`). See
+[Agents over MCP](../guides/mcp.md).
+
+```bash
+abk mcp [--project <path>]... [--select <exp>]... [--exclude <exp>]... [--profile NAME] [--expose-sql]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--project` | the project the cwd is in | A project root to serve (repeatable) |
+| `--select`, `-s` / `--exclude` | all experiments | Which experiments to serve |
+| `--profile` | `default_profile` | Connection profile |
+| `--expose-sql` | off | Include metric SQL in `get_metric` replies |
+
+stdout is the protocol; the startup line and any selection warning go to stderr.
+
 ## `abk plan`
 
 Read-only pre-launch power / sample-size planner (cli-and-dx §1). No lock, no writes.

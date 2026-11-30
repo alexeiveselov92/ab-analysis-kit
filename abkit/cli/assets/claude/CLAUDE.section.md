@@ -42,6 +42,7 @@ files are installed by `abk init-claude` and track the installed abkit version �
 | The interactive explore cockpit — live knob tuning, the calibration chip, write-back (`abk explore`) | `.claude/rules/ab-analysis-kit/explore.md` |
 | The A/A false-positive + power matrix — is a method calibrated on this data? (`abk validate`) | `.claude/rules/ab-analysis-kit/validate.md` |
 | Pre-launch sizing — required N / achievable MDE / power (`abk plan`) | `.claude/rules/ab-analysis-kit/plan.md` |
+| Give an agent read access over MCP (`abk mcp`) | `.claude/rules/ab-analysis-kit/cli.md` |
 
 ### Skills
 

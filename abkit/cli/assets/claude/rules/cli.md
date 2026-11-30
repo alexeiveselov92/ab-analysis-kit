@@ -17,6 +17,7 @@ task = one `abk` invocation), so a broken run fails the job instead of exiting 0
 | `abk ui` | Alias for `abk dashboard` — the same command object, so the options can never drift |
 | `abk validate --select <exp>` | The A/A false-positive + power matrix — is a method calibrated on this data? (see `validate.md`) |
 | `abk plan --select <exp>` | Read-only pre-launch sizing: required-N / achievable-MDE / power (see `plan.md`) |
+| `abk mcp` | Serve this project to an agent over MCP (stdio, read-only; needs the `serve` extra) |
 | `abk unlock --select <exp>` | Clear a stuck pipeline / validate lock |
 | `abk clean --select <exp>` | Prune internal rows that no longer match the config |
 | `abk verify-incremental --select <exp>` | Reconcile the incremental read path against full recompute across the whole computed series — the gate for `compute.incremental_reads`; read-only, no lock, non-zero exit on any divergence |
@@ -322,6 +323,24 @@ calibration chip.
 This is **NOT a config lint** (that is `abk run --steps validate`) and it has its
 OWN out-of-band lock (`process_type='validate'`), separate from the pipeline lock.
 Exits non-zero on any cell/harness failure. Full reference: `validate.md`.
+
+## `abk mcp` — give an agent read access
+
+`abk mcp` serves this project to an MCP client over stdio, **read-only**:
+experiments, verdicts (`get_readout`), the cumulative series (`query_series`),
+A/A calibration, the metric library, and planning (`plan_experiment`,
+`plan_draft`, `plan_metric_candidates`). It needs `pip install
+'ab-analysis-kit[serve]'`. Register it once:
+
+```bash
+claude mcp add abkit -- abk mcp
+```
+
+or in `.mcp.json`: `{"mcpServers": {"abkit": {"command": "abk", "args": ["mcp"]}}}`
+(add `"--project", "<abs path>"` when the client does not start in the project).
+A verdict is a ship decision only for a `vs_control` pair; planning numbers are
+per CONTROL arm unless a field says total. Nothing it serves writes — runs,
+validation and edits stay with the CLI.
 
 ## `abk plan`
 

@@ -12,9 +12,35 @@ row shape: abkit's ``list_projects`` arrives with the read tools (APP-3).
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from abkit.control.errors import InvalidRequestError, NotFoundError
 from abkit.control.project import ProjectHandle
+
+
+def _backend(handle: ProjectHandle) -> str | None:
+    """The profile's database type, read off the config (no connection)."""
+    if handle.profiles is None:
+        return None
+    try:
+        return str(handle.profiles.get_profile(handle.profile_name).type)
+    except Exception:  # noqa: BLE001 — a listing must not fail on one profile
+        return None
+
+
+def _tables_ready(handle: ProjectHandle) -> bool | None:
+    """Whether results exist yet (``False`` before the first ``abk run``).
+
+    One cheap probe through the pool, never DDL; ``None`` when there is no
+    database or it cannot be reached — a listing reports, it does not fail.
+    """
+    if handle.pool is None:
+        return None
+    try:
+        with handle.pool.checkout(wait=False) as slot:
+            return bool(slot.tables.results_table_exists())
+    except Exception:  # noqa: BLE001 — unreachable or busy reads as unknown
+        return None
 
 
 class ProjectRegistry:
@@ -55,6 +81,28 @@ class ProjectRegistry:
         if handle is None:
             raise NotFoundError(f"unknown project {name!r} (known: {', '.join(self.names)})")
         return handle
+
+    def list_projects(self) -> dict[str, Any]:
+        """The agent-facing project list: what each project is and whether it has data."""
+        from abkit import __version__
+
+        rows = [
+            {
+                "name": handle.name,
+                "experiments": len(handle.served_experiments()),
+                "metrics": len(handle.metrics),
+                "backend": _backend(handle),
+                "tables_ready": _tables_ready(handle),
+                "selectors": list(handle.selectors) or ["*"],
+            }
+            for handle in self._by_name.values()
+        ]
+        return {
+            "abkit_version": __version__,
+            "count": len(rows),
+            "default_project": rows[0]["name"] if len(rows) == 1 else None,
+            "projects": rows,
+        }
 
     def close(self) -> None:
         """Close every handle's pool and stop its jobs (best effort)."""

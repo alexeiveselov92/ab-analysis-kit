@@ -1,0 +1,83 @@
+"""The declaration table and the read-verb rule (m17 D4, APP-3 DoD).
+
+A gateway's regex tool selector is the read-only ceiling. It is only reliable
+if every read tool starts with a read verb, every write tool does not, and
+what a door REGISTERS equals what the table DECLARES. detectkit's naming test
+missed its proposal tools because it checked a hand-written list.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("mcp")
+
+from abkit.control import ProjectRegistry, load_project  # noqa: E402
+from abkit.mcp.declarations import (  # noqa: E402
+    BOTH,
+    READ_VERB_RE,
+    TOOLS,
+    ToolDecl,
+    for_door,
+    naming_violations,
+)
+from abkit.mcp.server import build_server  # noqa: E402
+
+
+def test_the_table_obeys_the_read_verb_rule():
+    assert naming_violations(TOOLS) == []
+
+
+@pytest.mark.parametrize(
+    ("tool", "needle"),
+    [
+        (ToolDecl("experiments", "x", True, "reader", BOTH), "must start with"),
+        (ToolDecl("get_and_run", "x", False, "analyst", BOTH), "must not start with a read verb"),
+        (ToolDecl("run_experiment", "x", False, "reader", BOTH), "role above reader"),
+        (ToolDecl("get_x", "x", True, "reader", frozenset()), "no door"),
+    ],
+)
+def test_the_rule_bites(tool, needle):
+    [problem] = naming_violations((tool,))
+    assert needle in problem
+
+
+def test_a_duplicate_name_bites():
+    tool = TOOLS[0]
+    assert any("twice" in p for p in naming_violations((tool, tool)))
+
+
+@pytest.fixture
+def registry(tmp_path):
+    root = tmp_path / "p"
+    (root / "experiments").mkdir(parents=True)
+    (root / "abkit_project.yml").write_text("name: demo\ndefault_profile: d\n", encoding="utf-8")
+    return ProjectRegistry([load_project(root)])
+
+
+def _registered(server) -> dict:
+    import anyio
+
+    async def listing():
+        return await server.list_tools()
+
+    return {tool.name: tool for tool in anyio.run(listing)}
+
+
+@pytest.mark.parametrize("door", ["stdio"])
+def test_a_door_registers_exactly_what_the_table_declares(registry, door):
+    registered = _registered(build_server(registry, door=door))
+    assert set(registered) == {tool.name for tool in for_door(door)}
+    for name, tool in registered.items():
+        declared = next(t for t in TOOLS if t.name == name)
+        assert tool.annotations.readOnlyHint is declared.read, name
+        assert tool.description == declared.description
+        if READ_VERB_RE.match(name):
+            assert tool.annotations.readOnlyHint is True, name
+
+
+def test_every_tool_is_served_by_some_door():
+    assert all(tool.doors for tool in TOOLS)
+    assert {t.name for t in for_door("stdio")} | {t.name for t in for_door("hosted")} == {
+        t.name for t in TOOLS
+    }

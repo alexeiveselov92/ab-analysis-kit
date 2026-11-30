@@ -49,12 +49,19 @@ all-db = ["clickhouse-driver>=0.2.0", "psycopg2-binary>=2.9.0", "pymysql>=1.0.0"
 # Prefect 3 — the scaffolded runners/prefect.yaml uses the Prefect 3 project-deploy syntax.
 orchestration = ["prefect>=3.0"]
 
+# The MCP doors (m17): stdio `abk mcp` now, the hosted `abk serve` from APP-4.
+# Optional and lazily imported — the library, the pipeline and every other
+# command run without it. SDK v2 renames FastMCP, so the pin stops before it.
+serve = ["mcp>=1.27,<2", "uvicorn>=0.31.1"]
+
 # All runtime extras
 all = [
     "clickhouse-driver>=0.2.0",
     "psycopg2-binary>=2.9.0",
     "pymysql>=1.0.0",
     "prefect>=3.0",
+    "mcp>=1.27,<2",
+    "uvicorn>=0.31.1",
 ]
 
 # Development dependencies
@@ -63,6 +70,8 @@ dev = [
     "pytest-cov>=4.0",
     "pytest-mock>=3.0",
     "requests-mock>=1.12",
+    # the MCP doors' tests (`[serve]`'s SDK; the doors import it lazily)
+    "mcp>=1.27,<2",
     # Pinned to the exact pre-commit versions so local pre-commit and CI never
     # diverge on formatting/type-check results (ROADMAP tooling debt; M6 WP1).
     "black==24.4.2",   # == .pre-commit-config.yaml psf/black rev

@@ -70,6 +70,7 @@ class SQLDatabaseManager(BaseDatabaseManager):
         data_location: str = "public",
         database: str | None = None,
         settings: dict[str, Any] | None = None,
+        ensure_locations: bool = True,
     ) -> None:
         self._host = host
         self._port = port
@@ -84,7 +85,9 @@ class SQLDatabaseManager(BaseDatabaseManager):
         self._table_meta: dict[str, tuple[list[str], str | None]] = {}
 
         self._conn: Any = self._connect()
-        self._ensure_locations()
+        # A read-only open (a door, m17 APP-3) skips the CREATE SCHEMA/DATABASE.
+        if ensure_locations:
+            self._ensure_locations()
 
     # ── dialect hooks (subclasses override) ─────────────────────────────────
 

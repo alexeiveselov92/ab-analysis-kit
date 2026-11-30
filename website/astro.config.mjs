@@ -59,6 +59,7 @@ export default defineConfig({
             { label: 'Validate — A/A matrix', link: '/guides/validate/' },
             { label: 'Sequential analysis', link: '/guides/sequential/' },
             { label: 'Planning', link: '/guides/plan/' },
+            { label: 'Agents over MCP', link: '/guides/mcp/' },
             { label: 'Visualizing results', link: '/guides/visualizing-results/' },
             { label: 'Notification channels', link: '/guides/notification-channels/' },
           ],

@@ -1,0 +1,454 @@
+"""The agent-facing reads (m17 APP-3, §3 "Read set"): what an MCP tool answers.
+
+``queries.py`` keeps the dashboard's shapes (ms-epoch timestamps, the row the
+page renders). This module answers an AGENT. Every timestamp is ISO-8601,
+every number is plain JSON (``serialize.to_jsonable``), and every reply says
+what its numbers mean.
+
+Each function wraps one existing library seam and computes nothing itself
+(m17 §0.2 point 2):
+- the overview row is ``build_experiment_row_safe``;
+- the readout is ``readout.evaluate()`` through ``load_experiment_readout``;
+- the series is the persisted rows;
+- calibration is ``find_calibration``;
+- plans are ``abkit.planning``.
+
+Every database read runs inside one pooled connection
+(``handle.require_pool().checkout()``). A planning call takes the handle's
+``plan_limits``. Over a limit it is refused, never clamped (D12).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
+
+from abkit.control.errors import InvalidRequestError, NotFoundError, NotReadyError
+from abkit.control.serialize import ms_to_iso, to_jsonable
+
+if TYPE_CHECKING:
+    from abkit.config.experiment_config import ExperimentConfig
+    from abkit.control.project import ProjectHandle
+
+#: The most persisted looks one ``query_series`` reply carries. A series is a
+#: page, not a dataset (m17 §0.2 point 3); the reply says when it was cut.
+MAX_SERIES_POINTS = 500
+
+#: The overview row's ms-epoch fields, re-stamped as ISO for an agent.
+_ROW_MS_FIELDS = ("start_ts", "horizon_ts", "last_end_ts")
+
+
+def _experiment(handle: ProjectHandle, name: str) -> ExperimentConfig:
+    entry = handle.experiment_entry(name)
+    if entry is None:
+        known = ", ".join(sorted(c.name for _p, c in handle.served_experiments())[:20])
+        raise NotFoundError(f"unknown experiment {name!r} (served: {known or 'none'})")
+    return entry[1]
+
+
+def list_experiments(handle: ProjectHandle) -> dict[str, Any]:
+    """One row per served experiment: status, headline verdict, effect + CI, SRM.
+
+    The headline is the dashboard row's — ``readout.evaluate()``'s over the FULL
+    cumulative series (m11). The sparkline is dropped: an agent reads numbers,
+    and the series is ``query_series``.
+    """
+    from abkit.control.queries import experiment_row
+
+    rows = []
+    for _path, experiment in handle.served_experiments():
+        row = dict(experiment_row(handle, experiment.name, "all"))
+        row.pop("spark", None)
+        row.pop("dir", None)
+        if row.get("error") and not handle.expose_sql:
+            # The row builder records "<Type>: <message>", and a warehouse
+            # message can quote the metric SQL — withheld unless SQL is exposed.
+            row["error"] = f"{str(row['error']).split(':', 1)[0]} (details withheld by this server)"
+        for key in _ROW_MS_FIELDS:
+            row[key] = ms_to_iso(row.get(key))
+        rows.append(row)
+    return to_jsonable({"project": handle.name, "count": len(rows), "experiments": rows})
+
+
+def get_experiment(handle: ProjectHandle, name: str) -> dict[str, Any]:
+    """The experiment's declaration: arms, control, contrasts, window, comparisons."""
+    experiment = _experiment(handle, name)
+    from abkit.pipeline import comparison_alpha, effective_alphas
+
+    alphas = effective_alphas(experiment, handle.project)
+    return to_jsonable(
+        {
+            "name": experiment.name,
+            "status": experiment.status,
+            "description": experiment.description,
+            "tags": experiment.tags or [],
+            "unit_key": experiment.unit_key,
+            "variants": list(experiment.assignment.variants),
+            "control": experiment.control,
+            "treatments": list(experiment.treatments),
+            "expected_split": dict(experiment.assignment.expected_split),
+            "contrasts": experiment.contrasts,
+            "declared_pairs": [list(pair) for pair in experiment.contrast_pairs()],
+            "timezone": experiment.timezone,
+            "start": experiment.start_instant(),
+            "horizon": experiment.horizon_instant(),
+            "cadence": [
+                {"every_seconds": every, "until_seconds": until}
+                for every, until in experiment.cadence_segments()
+            ],
+            "sequential": bool(experiment.sequential.enabled),
+            "alpha": alphas.alpha,
+            "correction": (
+                experiment.correction
+                if experiment.correction is not None
+                else handle.project.statistics.correction
+            ),
+            "comparisons": [
+                {
+                    "metric": comparison.metric,
+                    "role": (
+                        "main"
+                        if comparison.is_main_metric
+                        else "guardrail" if comparison.is_guardrail else "secondary"
+                    ),
+                    "method": comparison.method.name,
+                    "params": dict(comparison.method.params),
+                    "method_config_id": comparison.method.method_config_id,
+                    "effective_alpha": comparison_alpha(comparison, alphas),
+                    "min_effect": comparison.min_effect,
+                    "desired_direction": comparison.desired_direction,
+                }
+                for comparison in experiment.comparisons
+            ],
+            "note": "start/horizon are UTC instants; the window is [start, horizon)",
+        }
+    )
+
+
+def get_readout(handle: ProjectHandle, name: str) -> dict[str, Any]:
+    """The decision layer: every declared pair's verdict, the rollups, SRM.
+
+    ``readout`` is ``null`` when nothing was computed for this experiment yet —
+    a verdict over zero rows would be a claim about data that does not exist
+    (the m11 DASH-7 rule).
+    """
+    experiment = _experiment(handle, name)
+    from abkit.notify.dispatch import load_experiment_readout
+
+    with handle.require_pool().checkout() as slot:
+        loaded = load_experiment_readout(experiment, slot.tables, project=handle.project)
+    if loaded is None:
+        return {
+            "experiment": experiment.name,
+            "readout": None,
+            "reason": "no computed results for this experiment yet — run `abk run`",
+        }
+    readout, rows = loaded
+    return to_jsonable(
+        {
+            "experiment": experiment.name,
+            "readout": readout.to_dict(),
+            "rows_read": len(rows),
+            "note": (
+                "verdicts are over the FULL cumulative series; a treatment_pair verdict "
+                "is evidence between two treatments, never a ship decision"
+            ),
+        }
+    )
+
+
+def query_series(
+    handle: ProjectHandle,
+    name: str,
+    metric: str,
+    *,
+    pair: Sequence[str] | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """One comparison's cumulative looks for one declared pair, newest last.
+
+    ``pair`` defaults to the control against the first treatment. Each look is
+    cumulative from the start, NOT a daily point: the last one is the series'
+    current estimate. At most ``limit`` (≤ :data:`MAX_SERIES_POINTS`) of the
+    MOST RECENT looks are returned; ``truncated`` says when older ones were left
+    out.
+    """
+    experiment = _experiment(handle, name)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_SERIES_POINTS:
+        raise InvalidRequestError(f"limit must be in 1..{MAX_SERIES_POINTS}, got {limit}")
+    comparison = next((c for c in experiment.comparisons if c.metric == metric), None)
+    if comparison is None:
+        have = ", ".join(c.metric for c in experiment.comparisons)
+        raise NotFoundError(f"{metric!r} is not a comparison of {name!r} (have: {have})")
+    wanted = (
+        (experiment.control, experiment.treatments[0])
+        if pair is None
+        else (str(pair[0]), str(pair[1])) if len(pair) == 2 else None
+    )
+    if wanted is None or wanted not in set(experiment.contrast_pairs()):
+        declared = [list(p) for p in experiment.contrast_pairs()]
+        raise InvalidRequestError(f"pair must be one of the declared pairs {declared}")
+    with handle.require_pool().checkout() as slot:
+        if not slot.tables.results_table_exists():
+            rows: list[dict] = []
+        else:
+            rows = slot.tables.load_results(
+                experiment.name, metric, method_config_id=comparison.method.method_config_id
+            )
+    series = [
+        row
+        for row in rows
+        if (str(row["name_1"]), str(row["name_2"])) == wanted and row.get("end_ts") is not None
+    ]
+    series.sort(key=lambda row: row["end_ts"])
+    kept = series[-limit:]
+    fields = (
+        "end_ts",
+        "effect",
+        "left_bound",
+        "right_bound",
+        "pvalue",
+        "alpha",
+        "reject",
+        "ci_kind",
+        "value_1",
+        "value_2",
+        "size_1",
+        "size_2",
+        "insufficient_data",
+        "srm_flag",
+    )
+    return to_jsonable(
+        {
+            "experiment": experiment.name,
+            "metric": metric,
+            "pair": list(wanted),
+            "method": comparison.method.name,
+            "points": [{field: row.get(field) for field in fields} for row in kept],
+            "total_looks": len(series),
+            "truncated": len(series) > len(kept),
+            "note": "each look is cumulative from the start; end_ts is the look's exclusive edge",
+        }
+    )
+
+
+def get_calibration(handle: ProjectHandle, name: str) -> dict[str, Any]:
+    """The A/A calibration state of every comparison — the explore chip's lookup."""
+    experiment = _experiment(handle, name)
+    from abkit.pipeline import comparison_alpha, effective_alphas
+    from abkit.tuning.recompute import find_calibration, resolve_fpr_budget
+
+    alphas = effective_alphas(experiment, handle.project)
+    with handle.require_pool().checkout() as slot:
+        aa_rows = (
+            slot.tables.get_aa_runs(experiment.name) if slot.tables.aa_runs_table_exists() else []
+        )
+    comparisons = []
+    for comparison in experiment.comparisons:
+        alpha = comparison_alpha(comparison, alphas)
+        status = find_calibration(
+            aa_rows,
+            comparison.metric,
+            comparison.method.method_config_id,
+            alpha,
+            budget=resolve_fpr_budget(handle.project, alpha, handle.metrics.get(comparison.metric)),
+        )
+        comparisons.append({"metric": comparison.metric, **vars(status)})
+    caveats = []
+    if len(experiment.assignment.variants) > 2 and aa_rows:
+        caveats.append(
+            "the calibration lookup does not know WHICH contrast a row calibrated: a "
+            "multi-arm row written before abkit 0.9.0 pooled every arm, so its power and "
+            "achieved MDE describe a design nobody runs — re-run `abk validate` after "
+            "upgrading"
+        )
+    return to_jsonable(
+        {
+            "experiment": experiment.name,
+            "comparisons": comparisons,
+            "runs_read": len(aa_rows),
+            "caveats": caveats,
+        }
+    )
+
+
+def list_metrics(handle: ProjectHandle) -> dict[str, Any]:
+    """Every metric in the project's library: type, columns, description, tags."""
+    metrics = [_metric_summary(handle, metric) for metric in handle.metrics.values()]
+    metrics.sort(key=lambda m: m["name"])
+    return to_jsonable({"count": len(metrics), "metrics": metrics})
+
+
+def get_metric(handle: ProjectHandle, name: str) -> dict[str, Any]:
+    """One metric. Its SQL is included only when the door exposes SQL."""
+    metric = handle.metrics.get(name)
+    if metric is None:
+        raise NotFoundError(f"unknown metric {name!r}")
+    summary = _metric_summary(handle, metric)
+    if handle.expose_sql:
+        try:
+            summary["sql"] = metric.get_query_text(handle.project_root)
+        except Exception as exc:  # noqa: BLE001 — a missing file is the metric's, not the call's
+            summary["sql"] = None
+            summary["sql_error"] = type(exc).__name__
+    return to_jsonable(summary)
+
+
+def _metric_summary(handle: ProjectHandle, metric: Any) -> dict[str, Any]:
+    columns = {
+        role: getattr(metric.columns, role, None)
+        for role in ("variant", "value", "covariate", "count", "nobs", "numerator", "denominator")
+        if getattr(metric.columns, role, None) is not None
+    }
+    return {
+        "name": metric.name,
+        "type": metric.type,
+        "description": getattr(metric, "description", None),
+        "tags": list(getattr(metric, "tags", None) or []),
+        "unit_key": getattr(metric, "unit_key", None),
+        "columns": columns,
+        "planned_with": handle.project.statistics.method_for(str(metric.type)),
+    }
+
+
+# ── planning ────────────────────────────────────────────────────────────────
+
+
+def plan_experiment(handle: ProjectHandle, name: str, **options: Any) -> dict[str, Any]:
+    """``abk plan`` for one served experiment, as data (m17 APP-2)."""
+    from abkit.planning import PlanOptions
+    from abkit.planning import plan_experiment as plan
+
+    experiment = _experiment(handle, name)
+    unknown = sorted(
+        set(options.get("baselines") or {}) - {c.metric for c in experiment.comparisons}
+    )
+    if unknown:
+        # The CLI ignores a --baseline for a metric the experiment does not
+        # compare; an agent's typo would then silently fall back to the
+        # persisted baseline, so this door refuses it.
+        raise InvalidRequestError(
+            f"baselines name metrics {name!r} does not compare: {', '.join(unknown)}"
+        )
+    with handle.require_pool().checkout() as slot, _planning_refusals():
+        result = plan(
+            experiment,
+            project=handle.project,
+            project_root=handle.project_root,
+            metrics_by_name=handle.metrics,
+            manager=_manager(slot),
+            options=PlanOptions(**options),
+            limits=_limits(handle),
+        )
+    return to_jsonable(result.to_dict())
+
+
+def plan_draft(handle: ProjectHandle, draft: dict[str, Any], **options: Any) -> dict[str, Any]:
+    """Plan an experiment that does not exist yet (m17 APP-2)."""
+    from abkit.planning import PlanOptions
+    from abkit.planning import plan_draft as plan
+
+    parsed = _draft(draft)
+    with handle.require_pool().checkout() as slot, _planning_refusals():
+        result = plan(
+            parsed,
+            project=handle.project,
+            project_root=handle.project_root,
+            metrics_by_name=handle.metrics,
+            manager=_manager(slot),
+            options=PlanOptions(**options),
+            limits=_limits(handle),
+        )
+    return to_jsonable(result.to_dict())
+
+
+def plan_metric_candidates(
+    handle: ProjectHandle,
+    draft: dict[str, Any],
+    metrics: Sequence[str],
+    *,
+    power: float | None = None,
+) -> dict[str, Any]:
+    """Rank candidate primary metrics by the relative effect the draft could detect."""
+    from abkit.planning import plan_metric_candidates as rank
+
+    parsed = _draft(draft)
+    with handle.require_pool().checkout() as slot, _planning_refusals():
+        result = rank(
+            parsed,
+            list(metrics),
+            project=handle.project,
+            project_root=handle.project_root,
+            metrics_by_name=handle.metrics,
+            manager=_manager(slot),
+            power=power,
+            limits=_limits(handle),
+        )
+    return to_jsonable(result.to_dict())
+
+
+def _limits(handle: ProjectHandle) -> Any:
+    """The door's planning bounds, with error text governed by ``expose_sql``.
+
+    One switch for every SQL-bearing text: a history render's failure can quote
+    the metric query and a server path, so it is withheld exactly when the SQL
+    itself would be.
+    """
+    from dataclasses import replace
+
+    from abkit.planning import PlanLimits
+
+    return replace(handle.plan_limits or PlanLimits(), expose_errors=handle.expose_sql)
+
+
+#: The library names a refused option by its CLI flag; an agent knows the
+#: tool's argument.
+_ARGUMENT_NAMES = {
+    "--power": "power",
+    "--alpha": "alpha",
+    "--mde": "mde",
+    "--arrival-rate": "arrival_rate",
+    "--baseline": "baselines",
+    "--from-history": "from_history",
+    "--metric": "metric",
+    "candidates": "metrics",
+}
+
+
+@contextmanager
+def _planning_refusals() -> Iterator[None]:
+    """A ``PlanningError`` is an expected refusal: re-raise it as the layer's own.
+
+    The option it names rides in the message, so an agent learns WHICH argument
+    to fix without a second error type to handle.
+    """
+    from abkit.planning import PlanningError
+
+    try:
+        yield
+    except PlanningError as exc:
+        argument = _ARGUMENT_NAMES.get(exc.param_hint or "", exc.param_hint)
+        hint = f" (argument: {argument})" if argument else ""
+        raise InvalidRequestError(f"{exc}{hint}") from exc
+
+
+def _draft(draft: dict[str, Any]) -> Any:
+    from pydantic import ValidationError
+
+    from abkit.planning import DraftExperiment
+
+    try:
+        return DraftExperiment.model_validate(draft)
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc']) or 'draft'}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise InvalidRequestError(f"invalid draft: {problems}") from exc
+
+
+def _manager(slot: Any) -> Any:
+    if slot.manager is None:
+        raise NotReadyError("this project's connection has no raw manager to plan with")
+    return slot.manager

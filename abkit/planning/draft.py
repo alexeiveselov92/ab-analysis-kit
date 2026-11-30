@@ -51,6 +51,7 @@ from abkit.planning.plan import (
     PlanLimits,
     PlanningError,
     PlanOptions,
+    _check_ranges,
     _HistoryBaselines,
     plan_experiment,
     preflight,
@@ -485,6 +486,7 @@ def plan_metric_candidates(
     the reason, never dropped. The draft's own ``comparisons`` are ignored:
     the candidates ARE the comparisons being chosen.
     """
+    _check_ranges(alpha=None, power=power, mde=None, arrival_rate=None)
     names = list(dict.fromkeys(candidates))
     if not names:
         raise PlanningError("no candidate metrics given", param_hint="candidates")

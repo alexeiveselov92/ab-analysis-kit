@@ -98,7 +98,7 @@ def project(tmp_path, monkeypatch) -> Path:
         EXPERIMENT_YML.format(name="alpha"), encoding="utf-8"
     )
 
-    def create(_self):
+    def create(_self, **_kw):
         manager = FakeDatabaseManager()
         InternalTablesManager(manager).ensure_tables()
         return manager

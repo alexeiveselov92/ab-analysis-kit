@@ -14,6 +14,43 @@ number change).
 ## [Unreleased]
 
 ### Added
+- **M17 APP-3: `abk mcp`, the stdio MCP door.** It serves abkit projects to an
+  AI agent, **read-only**, behind the new optional `serve` extra
+  (`pip install 'ab-analysis-kit[serve]'`: `mcp>=1.27,<2`, `uvicorn`).
+  - **Eleven tools:** `list_projects`, `list_experiments`, `get_experiment`,
+    `get_readout`, `query_series`, `get_calibration`, `list_metrics`,
+    `get_metric`, `plan_experiment`, `plan_draft` and `plan_metric_candidates`.
+    Each one wraps a library seam through `abkit.control.reads` (ISO
+    timestamps, plain JSON) and computes nothing itself.
+  - **One declaration table** (`abkit.mcp.declarations`) defines every tool for
+    both doors. Every read tool starts with a read verb
+    (`^(list|get|query|plan)_`) and carries `readOnlyHint`, so a gateway's regex
+    selector is a reliable read-only ceiling. A test asserts the registered set
+    EQUALS the declared one.
+  - **One error path:** a refusal reaches the agent as a tool error with its
+    message. Any other exception reaches it only as "internal error (<type>)",
+    with the traceback on the server's stderr, because its text is unvetted.
+  - **The SDK is probed first:** without the extra, `abk mcp` prints the
+    install command before opening any project.
+  - **Isolation:** nothing in the library imports the MCP layer or its SDK,
+    checked in a fresh interpreter. stdout carries only the protocol, checked
+    over a real stdio pipe.
+  - **SQL-bearing text is withheld unless `--expose-sql` is set.** That covers
+    metric SQL, a failed history read's error, a failed experiment row's error,
+    and a connection error, which never quotes the driver.
+  - **The connection is opened read-only.** The ClickHouse/PostgreSQL/MySQL
+    managers gained `ensure_locations=False`, also reachable as
+    `ProfilesConfig.create_manager(..., ensure_locations=False)`. The door never
+    issues `CREATE DATABASE/SCHEMA IF NOT EXISTS`, so it runs under a read-only
+    warehouse user.
+  - **stdout is guarded.** The protocol writes to its own duplicate of fd 1,
+    and fd 1 and `sys.stdout` point at stderr, so a stray print during a tool
+    call cannot corrupt the JSON-RPC stream. Before this guard, a large print
+    hung the client.
+  - **Tools run off the event loop** (`anyio.to_thread`), so a slow plan does
+    not stall pings.
+  - **`plan_experiment` JSON `start`/`horizon` are now UTC instants with `Z`**,
+    as are all of the door's replies.
 - **M17 APP-2: planning as an API.**
   - **`abkit.planning.plan_experiment(...)`** returns an `ExperimentPlan` with
     `to_dict()`. `abk plan` is now a printer over it, and its text is pinned
