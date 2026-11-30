@@ -1,15 +1,36 @@
-"""Pre-launch sizing for ``abk plan`` (m5-implementation-plan.md WP6).
+"""Pre-launch planning (m5 WP6; m17 APP-2 as an API).
 
-A pure sizing engine (``sizing.py``) over :mod:`abkit.stats.power`, plus the CLI
-command (``abkit.cli.commands.plan``) that reads baseline moments from the persisted
-``_ab_results`` and translates config → primitives. Strictly read-only (D11): no lock,
-no ``_ab_*`` writes. Runtime (days-to-N from a cohort-source arrival rate) and ASN
-(the always-valid sequential design's average sample number) shipped in M6 WP-A
-(``runtime_for`` / ``asn_for``).
+- ``sizing.py`` — the pure sizing engine over :mod:`abkit.stats.power`.
+- ``plan.py`` — :func:`plan_experiment`, one experiment's plan as data
+  (:class:`ExperimentPlan`, with ``to_dict()``); ``abk plan`` prints it.
+- ``draft.py`` — :func:`plan_draft` (an experiment that does not exist yet,
+  its assignment left as a marked placeholder) and
+  :func:`plan_metric_candidates` (rank metrics by detectable effect).
+
+Strictly read-only (D11): no lock, no ``_ab_*`` writes, and no ``click``.
 """
 
 from __future__ import annotations
 
+from abkit.planning.draft import (
+    CandidateRanking,
+    DraftComparison,
+    DraftExperiment,
+    DraftPlan,
+    MetricCandidate,
+    build_draft_config,
+    draft_yaml,
+    plan_draft,
+    plan_metric_candidates,
+)
+from abkit.planning.plan import (
+    ExperimentPlan,
+    PlanLimits,
+    PlanningError,
+    PlanOptions,
+    plan_experiment,
+    validate_plan_inputs,
+)
 from abkit.planning.sizing import (
     AsnResult,
     BaselineMoments,
@@ -25,11 +46,26 @@ from abkit.planning.sizing import (
 __all__ = [
     "AsnResult",
     "BaselineMoments",
+    "CandidateRanking",
     "ComparisonPlan",
+    "DraftComparison",
+    "DraftExperiment",
+    "DraftPlan",
+    "ExperimentPlan",
+    "MetricCandidate",
+    "PlanLimits",
+    "PlanOptions",
+    "PlanningError",
     "RuntimePlan",
     "SizingResult",
     "asn_for",
+    "build_draft_config",
+    "draft_yaml",
     "parse_baseline_overrides",
+    "plan_draft",
+    "plan_experiment",
+    "plan_metric_candidates",
     "runtime_for",
     "size_comparison",
+    "validate_plan_inputs",
 ]
