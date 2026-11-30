@@ -92,6 +92,8 @@ class MySQLDatabaseManager(SQLDatabaseManager):
             ensure_locations=ensure_locations,
         )
 
+    _STATEMENT_TIMEOUT_SQL = "SET SESSION max_execution_time = {ms}"
+
     def _connect(self) -> Any:
         return pymysql.connect(
             host=self._host,

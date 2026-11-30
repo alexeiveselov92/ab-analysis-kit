@@ -487,6 +487,18 @@ class SQLDatabaseManager(BaseDatabaseManager):
     def data_location(self) -> str:
         return self._data_location
 
+    #: The dialect's per-session statement timeout, in milliseconds (``None``:
+    #: unsupported). PostgreSQL: ``statement_timeout``; MySQL:
+    #: ``max_execution_time`` (it bounds SELECTs, which is every read a door
+    #: makes).
+    _STATEMENT_TIMEOUT_SQL: str | None = None
+
+    def set_statement_timeout(self, seconds: float) -> bool:
+        if self._STATEMENT_TIMEOUT_SQL is None:
+            return False
+        self.execute_query(self._STATEMENT_TIMEOUT_SQL.format(ms=max(1, int(seconds * 1000))))
+        return True
+
     def close(self) -> None:
         conn = getattr(self, "_conn", None)
         if conn is not None:

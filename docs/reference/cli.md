@@ -464,6 +464,23 @@ abk mcp [--project <path>]... [--select <exp>]... [--exclude <exp>]... [--profil
 
 stdout is the protocol; the startup line and any selection warning go to stderr.
 
+## `abk serve`
+
+Serve projects behind a gateway: `/mcp` (agents) and `/api/v1` (web, scripts),
+**read-only**, with `/health`. Each door needs its own token from the environment
+(`ABK_SERVE_MCP_TOKEN`, `ABK_SERVE_WEB_TOKEN`). The identity headers are TRUSTED,
+so the service must be reachable only through the gateway. Needs the `serve`
+extra. See [Hosting](../guides/serve.md).
+
+```bash
+abk serve [--project <path>]... [--host H] [--port P] [--profile NAME] \
+          [--mcp-identity-header H] [--web-identity-header H] [--tool-timeout S] \
+          [--db-pool N] [--plan-budget N] [--anon-plan-budget N] [--insecure-no-auth]
+```
+
+Every option also reads `ABK_SERVE_<OPTION>` from the environment
+(`ABK_SERVE_PROJECTS` takes space-separated paths).
+
 ## `abk plan`
 
 Read-only pre-launch power / sample-size planner (cli-and-dx §1). No lock, no writes.

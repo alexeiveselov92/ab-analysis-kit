@@ -60,6 +60,7 @@ export default defineConfig({
             { label: 'Sequential analysis', link: '/guides/sequential/' },
             { label: 'Planning', link: '/guides/plan/' },
             { label: 'Agents over MCP', link: '/guides/mcp/' },
+            { label: 'Hosting (abk serve)', link: '/guides/serve/' },
             { label: 'Visualizing results', link: '/guides/visualizing-results/' },
             { label: 'Notification channels', link: '/guides/notification-channels/' },
           ],

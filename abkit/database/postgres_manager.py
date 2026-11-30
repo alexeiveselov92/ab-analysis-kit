@@ -78,6 +78,8 @@ class PostgresDatabaseManager(SQLDatabaseManager):
             ensure_locations=ensure_locations,
         )
 
+    _STATEMENT_TIMEOUT_SQL = "SET statement_timeout = {ms}"
+
     def _catalog_name(self, identifier: str) -> str:
         """PostgreSQL folds unquoted identifiers to LOWER case.
 
