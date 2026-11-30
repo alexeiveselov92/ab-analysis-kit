@@ -14,6 +14,28 @@ number change).
 ## [Unreleased]
 
 ### Added
+- **M17 APP-3: `abk mcp`, the stdio MCP door.** It serves abkit projects to an
+  AI agent, **read-only**, behind the new optional `serve` extra
+  (`pip install 'ab-analysis-kit[serve]'`: `mcp>=1.27,<2`, `uvicorn`).
+  - **Eleven tools:** `list_projects`, `list_experiments`, `get_experiment`,
+    `get_readout`, `query_series`, `get_calibration`, `list_metrics`,
+    `get_metric`, `plan_experiment`, `plan_draft` and `plan_metric_candidates`.
+    Each one wraps a library seam through `abkit.control.reads` (ISO
+    timestamps, plain JSON) and computes nothing itself.
+  - **One declaration table** (`abkit.mcp.declarations`) defines every tool for
+    both doors. Every read tool starts with a read verb
+    (`^(list|get|query|plan)_`) and carries `readOnlyHint`, so a gateway's regex
+    selector is a reliable read-only ceiling. A test asserts the registered set
+    EQUALS the declared one.
+  - **One error path:** a refusal reaches the agent as a tool error with its
+    message. Any other exception reaches it only as "internal error (<type>)",
+    with the traceback on the server's stderr, because its text is unvetted.
+  - **The SDK is probed first:** without the extra, `abk mcp` prints the
+    install command before opening any project.
+  - **Isolation:** nothing in the library imports the MCP layer or its SDK,
+    checked in a fresh interpreter. stdout carries only the protocol, checked
+    over a real stdio pipe.
+  - **Metric SQL** is served only under `--expose-sql`.
 - **M17 APP-2: planning as an API.**
   - **`abkit.planning.plan_experiment(...)`** returns an `ExperimentPlan` with
     `to_dict()`. `abk plan` is now a printer over it, and its text is pinned

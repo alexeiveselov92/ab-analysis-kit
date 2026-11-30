@@ -1,0 +1,77 @@
+# Agents over MCP (abk mcp)
+
+`abk mcp` serves your abkit project to an AI agent (Claude Code, a desktop
+client, any MCP client) over the Model Context Protocol, on stdio. The agent can
+read experiments, verdicts and the series behind them, check A/A calibration,
+browse the metric library, and **plan** — size an existing experiment, plan one
+that does not exist yet, or rank candidate primary metrics.
+
+It is **read-only**. Nothing it serves writes to the warehouse or to a file: to
+run, validate or edit an experiment, use the `abk` CLI (or `abk dashboard`).
+
+## Install and register
+
+It needs the `serve` extra (the MCP SDK):
+
+```bash
+pip install 'ab-analysis-kit[serve]'
+```
+
+Register it with your agent as a stdio server. For Claude Code, from the project
+directory:
+
+```bash
+claude mcp add abkit -- abk mcp
+```
+
+Or in a project's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "abkit": {"command": "abk", "args": ["mcp", "--project", "/abs/path/to/project"]}
+  }
+}
+```
+
+| Option | Meaning |
+|---|---|
+| `--project <path>` | A project root to serve (repeatable). Default: the project the current directory is in. |
+| `--select` / `--exclude` | Which experiments to serve, as for every command. |
+| `--profile <name>` | The connection profile (default: `profiles.yml` `default_profile`). |
+| `--expose-sql` | Include metric SQL in `get_metric` replies. Off by default. |
+
+Without the extra, `abk mcp` stops before opening anything and prints the
+install command.
+
+## The tools
+
+Every tool's name starts with a read verb (`list_`, `get_`, `query_`, `plan_`)
+and carries the MCP `readOnlyHint`, so a gateway can admit "reads only" with one
+rule.
+
+| Tool | Answers |
+|---|---|
+| `list_projects` | Which projects are served. Call it first. |
+| `list_experiments` | One row per experiment: status, headline verdict, effect + CI + p at the effective alpha, SRM, lock. |
+| `get_experiment` | The declaration: arms, control, declared pairs, window, cadence, comparisons. |
+| `get_readout` | Every declared pair's verdict, the per-metric rollup (the leader), guardrails, SRM. |
+| `query_series` | One comparison's cumulative looks for one declared pair (≤500, newest kept). |
+| `get_calibration` | Whether each comparison is calibrated by an `abk validate` run at its alpha. |
+| `list_metrics` / `get_metric` | The metric library (SQL only with `--expose-sql`). |
+| `plan_experiment` | `abk plan --json` for one experiment ([Planning](plan.md)). |
+| `plan_draft` | Plan an experiment that does not exist yet; returns the YAML with the assignment to fill in. |
+| `plan_metric_candidates` | Rank candidate primary metrics by detectable effect. |
+
+How to read what comes back:
+- **A verdict is a ship decision only for a `vs_control` pair.** A
+  `treatment_pair` verdict is evidence between two treatments.
+- **Looks are cumulative.** Every point of `query_series` covers the window from
+  the start up to that look; the last one is the current estimate.
+- **Planning numbers are per CONTROL arm** unless a field says total
+  (`required_n_total`). For a plan, read `fits_horizon`.
+- **Timestamps are UTC**, ISO-8601 with `Z`. An unreachable planning target is
+  the string `"inf"`.
+
+A refusal (an unknown experiment, an argument out of range, a draft `abk run`
+would refuse) comes back as a tool error whose text says what to fix.

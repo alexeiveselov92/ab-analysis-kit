@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1 and APP-2 merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1, APP-2 and APP-3 merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -769,6 +769,29 @@ There is no visible change.
 - The naming/annotation test over the declared union, every switch on.
 - Subprocess isolation.
 - An in-process MCP client e2e over the scaffolded project.
+
+**As built (APP-3).** Deltas from the scope above, each deliberate:
+- **The agent-facing reads live in `control/reads.py`**, beside the
+  dashboard-shaped `control/queries.py`. A door that answers an agent wants ISO
+  timestamps and self-describing replies; the dashboard's tests pin its ms
+  shapes, and one module serving both would have to fork every reply.
+- **`list_projects` is declared in the table too**, as is every read tool. The
+  hosted door reuses the same `build_server(registry, door=...)`, so APP-4
+  adds a door, not a second tool set.
+- **`ProjectHandle` carries the door's policy**: `plan_limits` (a planning call
+  is bounded by them) and `expose_sql`. The stdio door sets no limits; a
+  local agent works over the operator's own warehouse.
+- **The MCP registration snippet ships in the packaged `rules/cli.md`**, which
+  the routing table now points to. It does not go in a new rule file, and
+  `init-claude` does not write the user's `.mcp.json`: that file is the user's
+  to compose.
+- **No per-identity budget yet.** `warehouse_cost` is declared on the three
+  `plan_*` tools, and the hosted door's rate limit (D4) reads it in APP-4.
+  Over stdio there is one identity, the operator.
+- **Two e2e layers.** One is an in-process client session calling every tool
+  over the scaffold after a run. The other is a real `abk mcp` subprocess over
+  a stdio pipe, which is the only one that can catch a stray `print` to stdout
+  corrupting the protocol.
 
 ### APP-4 — `abk serve` (hosted, read-only) + the image
 

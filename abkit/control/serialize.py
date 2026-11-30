@@ -59,3 +59,43 @@ def relative(path: Path, project_root: Path) -> str:
         return path.relative_to(project_root).as_posix()
     except ValueError:
         return path.as_posix()
+
+
+def to_jsonable(value: Any) -> Any:
+    """Recursively make *value* plain JSON for an agent-facing reply.
+
+    - a ``datetime`` (naive UTC, the engine's convention) → ISO-8601 with ``Z``;
+    - a ``date`` → ``YYYY-MM-DD``;
+    - a numpy scalar → its Python value;
+    - NaN → ``None``; ±inf → ``"inf"`` / ``"-inf"`` (the planning JSON's rule:
+      JSON has no infinity, and ``null`` already means "not computed");
+    - tuples and sets → lists, mappings recursed.
+    """
+    import math
+    from datetime import date
+
+    if value is None or isinstance(value, bool | str | int):
+        return value
+    if isinstance(value, float):
+        if math.isnan(value):
+            return None
+        if math.isinf(value):
+            return "inf" if value > 0 else "-inf"
+        return value
+    if isinstance(value, datetime):
+        stamp = (
+            value if value.tzinfo is None else value.astimezone(timezone.utc).replace(tzinfo=None)
+        )
+        return stamp.isoformat(timespec="milliseconds" if stamp.microsecond else "seconds") + "Z"
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(k): to_jsonable(v) for k, v in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [to_jsonable(v) for v in value]
+    if isinstance(value, Path):
+        return value.as_posix()
+    type_name = type(value).__module__
+    if type_name.startswith("numpy"):
+        return to_jsonable(value.item() if hasattr(value, "item") else value.tolist())
+    return str(value)

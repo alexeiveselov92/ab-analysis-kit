@@ -12,6 +12,7 @@ row shape: abkit's ``list_projects`` arrives with the read tools (APP-3).
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from abkit.control.errors import InvalidRequestError, NotFoundError
 from abkit.control.project import ProjectHandle
@@ -55,6 +56,27 @@ class ProjectRegistry:
         if handle is None:
             raise NotFoundError(f"unknown project {name!r} (known: {', '.join(self.names)})")
         return handle
+
+    def list_projects(self) -> dict[str, Any]:
+        """The agent-facing project list: what each project is and whether it has data."""
+        from abkit import __version__
+
+        rows = [
+            {
+                "name": handle.name,
+                "experiments": len(handle.served_experiments()),
+                "metrics": len(handle.metrics),
+                "database": handle.pool is not None,
+                "selectors": list(handle.selectors) or ["*"],
+            }
+            for handle in self._by_name.values()
+        ]
+        return {
+            "abkit_version": __version__,
+            "count": len(rows),
+            "default_project": rows[0]["name"] if len(rows) == 1 else None,
+            "projects": rows,
+        }
 
     def close(self) -> None:
         """Close every handle's pool and stop its jobs (best effort)."""

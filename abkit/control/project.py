@@ -39,7 +39,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from abkit.control.errors import ConflictError, InvalidRequestError, NotReadyError
 
@@ -294,6 +294,13 @@ class ProjectHandle:
     excludes: tuple[str, ...] = ()
     profiles: ProfilesConfig | None = None
     wording: DoorWording = GENERIC_WORDING
+    #: The door's bounds on a planning call (``abkit.planning.PlanLimits``);
+    #: ``None`` is unbounded — a local tool. A hosted door sets them (m17 D12).
+    plan_limits: Any = None
+    #: Whether metric SQL may appear in a reply (m17 §3 `--expose-sql`). Off by
+    #: default: a metric's query names tables and filters a reader may not
+    #: have been meant to see.
+    expose_sql: bool = False
     on_action: Callable[[ActionEvent], None] | None = None
     on_selection_installed: Callable[[], None] | None = None
     selection_lock: threading.RLock = field(default_factory=threading.RLock)

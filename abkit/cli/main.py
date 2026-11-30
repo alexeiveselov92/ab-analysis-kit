@@ -560,5 +560,45 @@ def clean(
     run_clean(select, orphaned_experiments, execute, yes, profile)
 
 
+@cli.command()
+@click.option(
+    "--project",
+    "projects",
+    multiple=True,
+    type=click.Path(file_okay=False, exists=True),
+    help="An abkit project root to serve (repeatable; default: the project the cwd is in)",
+)
+@click.option(
+    "--select",
+    "-s",
+    multiple=True,
+    help="Experiment selector, applied to every project (default all)",
+)
+@click.option("--exclude", multiple=True, help="Experiment selector to leave out (repeatable)")
+@click.option("--profile", help="Profile name (default: profiles.yml default_profile)")
+@click.option(
+    "--expose-sql",
+    is_flag=True,
+    default=False,
+    help="Include metric SQL in get_metric replies (off by default)",
+)
+def mcp(
+    projects: tuple[str, ...],
+    select: tuple[str, ...],
+    exclude: tuple[str, ...],
+    profile: str | None,
+    expose_sql: bool,
+) -> None:
+    """Serve abkit projects to an agent over MCP (stdio, read-only).
+
+    Register it with your agent as a stdio server running `abk mcp` (add
+    `--project <path>` to serve a project other than the cwd's). It needs the
+    serve extra: pip install 'ab-analysis-kit[serve]'.
+    """
+    from abkit.cli.commands.mcp import run_mcp
+
+    run_mcp(projects, select, exclude, profile, expose_sql)
+
+
 if __name__ == "__main__":
     cli()

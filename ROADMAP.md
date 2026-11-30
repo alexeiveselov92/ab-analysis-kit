@@ -1060,8 +1060,9 @@ rerouted through it, with no visible change. ✅ **APP-2** — planning as an AP
 (`plan_experiment`, `plan_draft`, `plan_metric_candidates`,
 `statistics.method_defaults`, `abk plan --json`); the text output is pinned by a
 41-scenario golden captured from the pre-change code. The as-built deltas of both
-are in the plan, under each WP. Next: APP-3 (`abk mcp`) and APP-7a (the local
-library path), which can run in parallel.
+are in the plan, under each WP. ✅ **APP-3** — `abk mcp`, the stdio MCP door (eleven
+read tools from one declaration table, the `serve` extra). Next: APP-4 (`abk serve`,
+hosted read-only) and APP-7a (the local library path), which can run in parallel.
 
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the

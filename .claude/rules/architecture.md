@@ -24,9 +24,9 @@
 > decision layer on every surface (the cut also pinned `statsmodels<0.15`:
 > `0.15.0` returns `nan` from a non-converged `solve_power`). Its record is
 > [m14-implementation-plan.md](../../docs/specs/m14-implementation-plan.md).
-> **M17 is in progress: APP-1 and APP-2 are merged** — `abkit/control/`, the
-> layer every door calls, and planning as an API (facts below); APP-3…APP-9
-> are not built yet.
+> **M17 is in progress: APP-1, APP-2 and APP-3 are merged** — `abkit/control/`,
+> the layer every door calls; planning as an API; and `abk mcp`, the stdio MCP
+> door (facts below). APP-4…APP-9 are not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -66,6 +66,9 @@ abkit/
                          #   takes an Actor; every attempt an ActionEvent),
                          #   commands (the job argv + selector), actor, errors,
                          #   serialize. Never imports stats/cli (AST-gated)
+  mcp/                   # ✅ M17 APP-3: declarations (THE tool table, both doors),
+                         #   server (the stdio door, FastMCP over control.reads),
+                         #   errors; the SDK is the optional `serve` extra
   core/                  # ✅ M2: interval (N{s,m,h,d,w}), models (TableModel +
                          #   version_column LWW), period_planner (THE grid — one
                          #   enumeration for validator gates AND the anti-join);
@@ -2022,6 +2025,44 @@ two-process lock race) is deferred to a Docker-equipped environment.
   the registry, or the project fails to load; it is imported lazily (the
   config module stays numpy-free) and touches no hash.
 
+### M17 APP-3 facts an assistant must know (the stdio MCP door)
+
+- **`abkit/mcp/declarations.py` is THE tool table** for both doors (stdio now,
+  hosted in APP-4). A door registers `for_door(door)` and nothing else;
+  `tests/mcp/test_declarations.py` asserts registered == declared, with the
+  annotations, through a real `list_tools`. Adding a tool is one row plus one
+  implementation in `build_server`; a declared-but-unimplemented tool fails at
+  build.
+- **Naming is the gateway's read ceiling**: a read tool starts with
+  `list_|get_|query_|plan_` and carries `readOnlyHint`; a write tool may not,
+  and needs a role above reader. `naming_violations` is a pure function with a
+  hostile table proving it bites.
+- **Agent replies come from `control/reads.py`**, never `queries.py` — ISO
+  timestamps with `Z`, NaN → null, ±inf → `"inf"` (`serialize.to_jsonable`),
+  and a `note` wherever a number is easy to misread (cumulative looks,
+  per-control-arm sizing, `treatment_pair` is not a ship decision).
+- **One error path**: `build_server`'s `call` turns a `ControlError` into a
+  `ToolError` carrying its message, and ANY other exception into "internal
+  error (<Type>)" with the traceback on stderr — an unexpected exception's text
+  is unvetted (a path, a warehouse value) and must not reach the agent. FastMCP
+  prefixes every tool error with "Error executing tool <name>:" and wraps ALL
+  exceptions, so an "is it an error" assertion cannot tell the mapping is
+  there; the tests pin the redaction instead. `reads` turns a `PlanningError`
+  into an `InvalidRequestError` naming the argument.
+- **A mutation probe needs a green baseline.** APP-3's first probe pass ran
+  over a test that was already failing, and reported every mutation "red" for
+  the wrong reason — two survived once the test was fixed. The probe script
+  now asserts the unmutated suite is green before mutating anything.
+- **The SDK is imported only when a server is built**; `abk mcp` probes it
+  BEFORE opening any project. Isolation is checked in a fresh interpreter
+  (`tests/mcp/test_isolation.py`, with a positive control), and stdout
+  cleanliness over a REAL stdio pipe — an in-process session cannot see a
+  stray `print` corrupt the protocol.
+- **`ProjectHandle.plan_limits` / `expose_sql` are the door's policy.** stdio
+  sets neither: a local agent plans against the operator's own warehouse.
+  `warehouse_cost` is declared on the `plan_*` tools for APP-4's per-identity
+  budget.
+
 ## The stats core (`abkit.stats`) — the implemented system
 
 **Purity invariant (hard):** numpy/scipy/statsmodels + stdlib only; never
@@ -2245,9 +2286,9 @@ M17 (next) has its design contract —
 [m17-implementation-plan.md](../../docs/specs/m17-implementation-plan.md)
 (APP-1…APP-9: `abkit/control/` extracted from the dashboard, planning as an
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
-exploratory path, writes + proposals, the web) — **APP-1 and APP-2 are
-merged** (the control layer and planning as an API, facts above); the rest is
-not built yet;
+exploratory path, writes + proposals, the web) — **APP-1, APP-2 and APP-3
+are merged** (the control layer, planning as an API, the stdio MCP door; facts
+above); the rest is not built yet;
 M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../docs/specs/cli-and-dx.md) "`abk plan` sizing
