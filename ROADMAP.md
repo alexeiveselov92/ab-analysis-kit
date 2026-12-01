@@ -197,7 +197,8 @@ affected milestone docs) **plus the entire post-baseline hardening backlog
 below** (maintainer decision), laid out as milestones M7–M17. **One minor
 release per milestone** (M7→`0.2.0` … M14→`0.9.0`), each published to PyPI
 (tag → `publish.yml`). **Reordered 2026-11-29 (maintainer):** M17 (app
-integration — the hosted backend + MCP) is pulled ahead and ships as `0.10.0`;
+integration — the hosted backend + MCP) is pulled ahead and ships as `0.10.x` (its
+first cut, `0.10.0`, is released: the read-only doors and the local path);
 M15 follows as `0.11.0` and M16 as `0.12.0`. The milestone NAMES are kept,
 because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
 polished library, 2.0 = the finished product; both come later. The plan itself
@@ -1052,7 +1053,7 @@ and two review-found repairs beyond the plan — the catalog-migration gate had
 gone blind to its own class of defect, and the inherited `--full-refresh --to
 <horizon>` advice was off by one look.
 
-### M17 — app integration (agentic) → `0.10.0` 📐 designed — **NEXT** (pulled ahead of M15/M16, 2026-11-29)
+### M17 — app integration (agentic) → `0.10.x` 🚧 IN PROGRESS — `0.10.0` released (APP-1…APP-4, APP-7a/7b); next `0.10.1` (APP-5/APP-6), then `0.10.2` (APP-8/APP-9)
 **Design session ran 2026-11-29** → [m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) (APP-1…APP-9; the text below is its input and is kept as written).
 
 **Progress:** ✅ **APP-1** — `abkit/control/` extracted and the dashboard
@@ -1069,7 +1070,7 @@ pool, budgets, the image). ✅ **APP-7a** — the local library path (`abkit.loc
 parity proven per family at rel 1e-9). ✅ **APP-7b** — the server half: `get_unit_query`
 (SQL, never rows, on a render-only cohort path), signed settings (`get_method_settings` /
 `get_settings_check`, project-bound, with `current`), the stdio local file tools under
-`--files-root`, and the `abk-explore-locally` skill. That completes the `0.10.0` cut.
+`--files-root`, and the `abk-explore-locally` skill. **Released as `0.10.0`.**
 
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the

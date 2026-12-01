@@ -1,7 +1,7 @@
 # abkit architecture — as built
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M14 shipped (latest `0.9.0`)** and
+> Reflects: **M1–M14 shipped, plus M17's first cut (latest `0.10.0`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -24,12 +24,13 @@
 > decision layer on every surface (the cut also pinned `statsmodels<0.15`:
 > `0.15.0` returns `nan` from a non-converged `solve_power`). Its record is
 > [m14-implementation-plan.md](../../docs/specs/m14-implementation-plan.md).
-> **M17 is in progress: APP-1…APP-4, APP-7a and APP-7b are merged** —
+> **M17 is in progress: APP-1…APP-4, APP-7a and APP-7b are merged and released
+> as `0.10.0`** —
 > `abkit/control/`, the layer every door calls; planning as an API; `abk mcp`,
 > the stdio MCP door; `abk serve`, the hosted read-only door; and the local
 > exploratory path (`abkit/local/`, `abk export`, `get_unit_query`, signed
-> settings, the local file tools — facts below). APP-5, APP-6, APP-8 and APP-9
-> are not built yet.
+> settings, the local file tools — facts below). APP-5, APP-6 (`0.10.1`) and
+> APP-8, APP-9 (`0.10.2`) are not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);

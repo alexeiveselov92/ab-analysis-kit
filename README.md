@@ -11,8 +11,14 @@ stabilization chart), writes them to a clean warehouse table any BI can read, an
 gives you a local cockpit to tune the analysis and a harness to prove your method is
 actually calibrated.
 
-> **Status: `0.9.0` (Alpha) — the latest on PyPI**
-> (milestones **M1–M14** shipped — M14 is the **multi-arm decision layer**: an
+> **Status: `0.10.0` (Alpha) — the latest on PyPI**
+> (milestones **M1–M14** shipped, plus the first cut of **M17, app integration**:
+> `abk mcp` serves your project to an AI agent over MCP, `abk serve` hosts it
+> read-only behind a gateway, and `abk export` + `abkit.local` let an analyst or an
+> agent break an experiment down on their own machine with the team's method —
+> every such number marked exploratory, never a verdict. Writes and proposals
+> follow in `0.10.1`, the web in `0.10.2`.
+> M14 is the **multi-arm decision layer**: an
 > experiment declares its baseline (`assignment.control`), every declared pair
 > gets a verdict labelled as a ship decision (vs control) or as evidence
 > (treatment vs treatment), and each main metric gets a rollup naming the leader
@@ -77,7 +83,9 @@ pip install ab-analysis-kit          # Python 3.10+; add a DB extra for real dat
 pip install "ab-analysis-kit[clickhouse]"   # or [postgres] / [mysql] / [all-db]
 ```
 
-(`pip install ab-analysis-kit` gets `0.9.0` — the multi-arm decision layer
+(`pip install ab-analysis-kit` gets `0.10.0` — the MCP and hosted read-only doors and
+the local exploratory path (`pip install 'ab-analysis-kit[serve]'` for the doors,
+`[parquet]` for Parquet files), the multi-arm decision layer
 (declared control, treatment-pair verdicts, per-metric leader), the opt-in M13 statistics (Holm,
 the declared contrast set, the score and Fieller intervals, the A/A sign
 column), opt-in notifications across nine channels, `abk dashboard` with its
