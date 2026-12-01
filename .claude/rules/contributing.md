@@ -156,7 +156,7 @@ the PR rather than silently diverging.
 - **The three single-source bodies tell one story**: (a) the user docs `docs/`
   (rendered to the site), (b) the contributor rules `.claude/rules/`, (c) the
   packaged `init-claude` operator assets `abkit/cli/assets/claude/` (the managed
-  block + 9 rules + 7 skills). The drift gate `tests/docs/test_docs_single_source.py`
+  block + 9 rules + 8 skills). The drift gate `tests/docs/test_docs_single_source.py`
   asserts every packaged operator rule has a published `docs/` home.
 - **Packaging DoD**: the built wheel ships `report.js` + `explore.js` +
   `dashboard.js` (M11) + every `abkit/cli/assets/claude/**` asset, and the

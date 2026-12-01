@@ -53,6 +53,16 @@ class ToolDecl:
 
 
 BOTH: frozenset[Door] = frozenset({"stdio", "hosted"})
+#: The local tools read the CALLER's files and compute on the caller's machine
+#: (D7) — the hosted server never computes a breakdown.
+STDIO: frozenset[Door] = frozenset({"stdio"})
+
+_EXPLORATORY = (
+    " Every result is EXPLORATORY: `decision_valid` is false, it is uncorrected for "
+    "multiplicity, and it must never be presented as the experiment's verdict "
+    "(that is get_readout's)."
+)
+_FILES = " `path` is relative to the server's files root (or absolute inside it)."
 
 TOOLS: tuple[ToolDecl, ...] = (
     ToolDecl(
@@ -158,6 +168,67 @@ TOOLS: tuple[ToolDecl, ...] = (
         "reader",
         BOTH,
         warehouse_cost=True,
+    ),
+    ToolDecl(
+        "get_method_settings",
+        "The team's resolved method for one comparison (`experiment` + `metric`): "
+        "method, params, method_config_id, the effective alpha, the arm pairs in "
+        "their orientation and min_units_per_arm — the settings a local computation "
+        "must use. Signed when the server holds a key; `signature` is null otherwise." + _PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
+        "get_settings_check",
+        "Whether a settings dict + signature are this server's, unaltered. "
+        "`verified` is null when the server holds no key. A valid signature proves "
+        "the settings, never that a number was computed with them." + _PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
+        "get_unit_query",
+        "The SQL that yields one cutoff's per-unit data for local exploration, "
+        "never the rows: `metric_sql` (and `preperiod_sql` for a CUPED pre-period, "
+        "joined by `join_rule`), plus a `sidecar` to save next to the result as "
+        "`<file>.abk.json`. Run the SQL with your own warehouse access, then call "
+        "query_file_comparison. `at` is a cutoff's UTC instant (default: the latest "
+        "computed). Refused unless the server exposes SQL." + _PROJECT,
+        True,
+        "reader",
+        BOTH,
+        warehouse_cost=True,
+    ),
+    ToolDecl(
+        "get_file_info",
+        "Describe a per-unit file (from `abk export` or get_unit_query's SQL): "
+        "columns, row count, rows per arm, empty cells, and its sidecar." + _FILES,
+        True,
+        "reader",
+        STDIO,
+    ),
+    ToolDecl(
+        "query_file_comparison",
+        "Compare every declared arm pair in a per-unit file with the TEAM'S method "
+        "(the pipeline's own code), on this machine. `settings` default to the "
+        "file's sidecar (or pass get_method_settings' dict and `signature`); "
+        "`columns` maps canonical names (unit, variant, value, …) to the file's; "
+        "`covariate_file` is get_unit_query's pre-period result. `reproduces_row` "
+        "is true/false only for an unchanged `abk export` file." + _EXPLORATORY + _FILES,
+        True,
+        "reader",
+        STDIO,
+    ),
+    ToolDecl(
+        "query_file_segments",
+        "query_file_comparison once per distinct value of `column` (a column of the "
+        "file — join your own attribute onto it by unit first). More than "
+        "`max_segments` (default 20) values is refused, never truncated." + _EXPLORATORY + _FILES,
+        True,
+        "reader",
+        STDIO,
     ),
     ToolDecl(
         "plan_metric_candidates",

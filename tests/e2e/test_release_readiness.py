@@ -41,7 +41,7 @@ runner = CliRunner()
 # The shipped operator-rule and skill sets (kept in lockstep with
 # tests/cli/test_init_claude.py and the CI install-smoke job).
 RULE_COUNT = 9
-SKILL_COUNT = 7
+SKILL_COUNT = 8
 
 
 @pytest.fixture

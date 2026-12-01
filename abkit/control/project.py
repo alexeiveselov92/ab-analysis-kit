@@ -323,6 +323,10 @@ class ProjectHandle:
     #: park its worker thread in the pool past its own timeout, then run a
     #: query nobody is waiting for.
     pool_wait: bool = True
+    #: The HMAC key the door signs method settings with (m17 D8). ``None``: this
+    #: door signs nothing and cannot verify — the stdio door, a laptop. Only a
+    #: server may hold it; ``repr`` never shows it.
+    settings_secret: bytes | None = field(default=None, repr=False)
     on_action: Callable[[ActionEvent], None] | None = None
     on_selection_installed: Callable[[], None] | None = None
     selection_lock: threading.RLock = field(default_factory=threading.RLock)

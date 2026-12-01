@@ -25,6 +25,7 @@ def run_mcp(
     exclude: tuple[str, ...],
     profile: str | None,
     expose_sql: bool,
+    files_root: str | None = None,
 ) -> None:
     from abkit.config import find_project_root
     from abkit.control import ControlError, ProjectRegistry, load_project
@@ -59,7 +60,12 @@ def run_mcp(
         handle.expose_sql = expose_sql
         for warning in handle.selection_warnings:
             print(f"  ⚠ {handle.name}: {warning}", file=sys.stderr)
+    # resolved HERE, against the operator's cwd — the one place a cwd means
+    # something (the --project rule above), and the confinement root must be
+    # absolute before the protocol starts
+    root = Path(files_root).resolve() if files_root else Path.cwd().resolve()
+    print(f"  local file tools read under {root}", file=sys.stderr)
     try:
-        run_stdio(registry)
+        run_stdio(registry, files_root=root)
     finally:
         registry.close()

@@ -54,6 +54,10 @@ class Sidecar:
     #: and nothing then claims to reproduce the row it describes
     file_sha256: str | None = None
     file_rows: int | None = None
+    #: when the CUPED covariate is a pre-period render the caller ran
+    #: separately (``get_unit_query``): that result's ``unit`` / ``variant`` /
+    #: ``value`` column names, for ``compare_file(covariate_file=...)``
+    covariate_from: dict[str, str] | None = None
     abkit_version: str | None = None
     #: reserved for the hosted door (m17 APP-7b): the signature it issues
     signature: str | None = None

@@ -314,8 +314,17 @@ def build_cohort_backend(
     grid: Grid,
     *,
     with_snapshot: bool = False,
+    render_only: bool = False,
 ) -> tuple[RecomputeBackend, ExposureSnapshot | None]:
     """The ONE copy-vs-direct switch every cohort reader goes through.
+
+    ``render_only=True`` (m17 APP-7b, review #11) is for a caller that wants
+    the SQL, not the data — ``get_unit_query`` hands the rendered metric query
+    to an agent who runs it elsewhere. Direct mode then skips
+    ``validate_and_snapshot`` (which pulls the whole cohort into memory) and
+    probes ``has_stratum`` with ONE ``LIMIT 1`` row; copy mode stays
+    query-free. The cross-variant validation is not run, which is the point:
+    whoever executes the SQL reads the live source, as ``abk run`` would.
 
     The binding inter-milestone contract (m8-implementation-plan.md §0.5(e)):
     no caller — present or future (M9's STATE writer/tail-scan included) —
@@ -342,6 +351,19 @@ def build_cohort_backend(
     from abkit.compute.recompute_backend import RecomputeBackend
 
     copy_enabled = experiment.assignment.cohort_copy.enabled
+    if render_only:
+        if with_snapshot:
+            raise ValueError("render_only and with_snapshot are mutually exclusive")
+        if copy_enabled:
+            return RecomputeBackend(manager, experiment, exposures_table=TABLE_EXPOSURES), None
+        rendered = render_assignment_sql(manager, experiment, project_root, grid)
+        backend = RecomputeBackend(
+            manager,
+            experiment,
+            direct_source_sql=rendered,
+            has_stratum=probe_has_stratum(manager, rendered),
+        )
+        return backend, None
     if copy_enabled and not with_snapshot:
         return RecomputeBackend(manager, experiment, exposures_table=TABLE_EXPOSURES), None
 

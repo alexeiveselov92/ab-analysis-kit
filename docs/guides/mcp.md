@@ -41,7 +41,8 @@ Or in a project's `.mcp.json`:
 | `--project <path>` | A project root to serve (repeatable). Default: the project the current directory is in. |
 | `--select` / `--exclude` | Which experiments to serve, as for every command. |
 | `--profile <name>` | The connection profile (default: `profiles.yml` `default_profile`). |
-| `--expose-sql` | Include metric SQL in `get_metric` replies, and the full text of a failed history read or experiment row. Off by default: that text can quote SQL and server paths, so without the flag a reply names only the error's type. |
+| `--expose-sql` | Include metric SQL in `get_metric` replies and answer `get_unit_query`, and give the full text of a failed history read or experiment row. Off by default: that text can quote SQL and server paths, so without the flag a reply names only the error's type. |
+| `--files-root <dir>` | The directory the local file tools may read under (default: the current directory). A path outside it, or a symlink pointing out of it, is refused. |
 
 Without the extra, `abk mcp` stops before opening anything and prints the
 install command.
@@ -64,6 +65,20 @@ rule.
 | `plan_experiment` | `abk plan --json` for one experiment ([Planning](plan.md)). |
 | `plan_draft` | Plan an experiment that does not exist yet; returns the YAML with the assignment to fill in. |
 | `plan_metric_candidates` | Rank candidate primary metrics by detectable effect. |
+| `get_method_settings` | The team's resolved method for one comparison (method, params, effective alpha, pairs, `min_units_per_arm`). Unsigned here: only a server with a key signs. |
+| `get_settings_check` | Whether settings + signature are the server's, unaltered (`null` with no key). |
+| `get_unit_query` | The SQL behind one cutoff's per-unit data, plus a sidecar to save beside its result. Needs `--expose-sql`. |
+
+**Local file tools** (stdio only, confined to `--files-root`, no warehouse).
+They compute with the team's method on this machine, and every result is
+**exploratory** (`decision_valid: false`), never the experiment's verdict. See
+[Exploring locally](local.md).
+
+| Tool | Answers |
+|---|---|
+| `get_file_info` | A per-unit file's columns, row count, rows per arm, empty cells, and its sidecar. |
+| `query_file_comparison` | Every declared arm pair compared, from the file (the pipeline's own code). |
+| `query_file_segments` | The same per distinct value of a column (over `max_segments` is refused). |
 
 How to read what comes back:
 - **A verdict is a ship decision only for a `vs_control` pair.** A

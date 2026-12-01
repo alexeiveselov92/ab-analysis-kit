@@ -416,9 +416,11 @@ def test_the_command_hands_every_option_to_the_settings(tmp_path, monkeypatch):
             "profile",
             "select",
             "exclude",
+            "settings_secret",  # env-only, like the tokens
         }:
             continue
         assert f"--{field.name.replace('_', '-')}" in documented, field.name
+    assert "ABK_SERVE_SETTINGS_SECRET" in documented
 
 
 # ── the review round, pinned ─────────────────────────────────────────────────

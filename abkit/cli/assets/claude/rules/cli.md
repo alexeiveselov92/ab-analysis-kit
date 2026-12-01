@@ -361,8 +361,14 @@ the experiment's verdict (that is `abk run`'s persisted readout).
 only for a certified, unchanged export under its own settings, `None` otherwise —
 it is evidence about this install, not about the warehouse. Paired methods are
 refused.
-The sequential (always-valid) mode is refused. Full guide: the docs'
-"Exploring locally".
+The sequential (always-valid) mode is refused. Without warehouse access, the
+server's `get_unit_query` (it needs `--expose-sql`) returns the SQL and a sidecar
+instead; `compare_file(..., covariate_file=<pre-period result>)` joins a CUPED
+pre-period. Through `abk mcp` the same computation is `get_file_info`,
+`query_file_comparison` and `query_file_segments`, confined to `--files-root`. A
+local result reports `settings_verified: None`; only the server's
+`get_settings_check` can verify a signature. Use the **`abk-explore-locally`**
+skill. Full guide: the docs' "Exploring locally".
 
 ## `abk plan`
 

@@ -35,6 +35,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from abkit.mcp.declarations import BY_NAME, Door, for_door
@@ -99,11 +100,13 @@ def build_server(
     *,
     door: Door = "stdio",
     policy: CallPolicy | None = None,
+    files_root: str | Path | None = None,
     **fastmcp_settings: Any,
 ) -> FastMCP:
     """A FastMCP server serving exactly the tools *door* is declared for.
 
-    *policy* bounds and attributes each call (the hosted door's).
+    *policy* bounds and attributes each call (the hosted door's). *files_root*
+    confines the stdio door's local file tools (default: the cwd at build).
     *fastmcp_settings* go to FastMCP itself (the hosted door's stateless HTTP
     transport).
     """
@@ -111,7 +114,7 @@ def build_server(
     from mcp.server.fastmcp.exceptions import ToolError  # noqa: PLC0415
     from mcp.types import ToolAnnotations  # noqa: PLC0415
 
-    from abkit.control import ControlError, reads  # noqa: PLC0415
+    from abkit.control import ControlError, local_files, reads  # noqa: PLC0415
 
     server = fastmcp_class()(
         name="abkit", instructions=INSTRUCTIONS, log_level="WARNING", **fastmcp_settings
@@ -269,6 +272,81 @@ def build_server(
             lambda: reads.plan_metric_candidates(handle(project), draft, metrics, power=power),
         )
 
+    async def get_method_settings(
+        name: str, metric: str, project: str | None = None
+    ) -> dict[str, Any]:
+        return await run(
+            "get_method_settings",
+            lambda: reads.get_method_settings(handle(project), name, metric),
+        )
+
+    async def get_settings_check(
+        settings: dict[str, Any], signature: str | None = None, project: str | None = None
+    ) -> dict[str, Any]:
+        return await run(
+            "get_settings_check",
+            lambda: reads.get_settings_check(handle(project), settings, signature),
+        )
+
+    async def get_unit_query(
+        name: str, metric: str, at: str | None = None, project: str | None = None
+    ) -> dict[str, Any]:
+        return await run(
+            "get_unit_query",
+            lambda: reads.get_unit_query(handle(project), name, metric, at=at),
+        )
+
+    root = Path(files_root) if files_root is not None else Path.cwd()
+
+    async def get_file_info(path: str) -> dict[str, Any]:
+        return await run("get_file_info", lambda: local_files.get_file_info(root, path))
+
+    async def query_file_comparison(
+        path: str,
+        settings: dict[str, Any] | None = None,
+        signature: str | None = None,
+        columns: dict[str, str] | None = None,
+        stratum_type: str | None = None,
+        covariate_file: str | None = None,
+    ) -> dict[str, Any]:
+        return await run(
+            "query_file_comparison",
+            lambda: local_files.query_file_comparison(
+                root,
+                path,
+                settings=settings,
+                signature=signature,
+                columns=columns,
+                stratum_type=stratum_type,
+                covariate_file=covariate_file,
+            ),
+        )
+
+    async def query_file_segments(
+        path: str,
+        column: str,
+        settings: dict[str, Any] | None = None,
+        signature: str | None = None,
+        columns: dict[str, str] | None = None,
+        stratum_type: str | None = None,
+        covariate_file: str | None = None,
+        max_segments: int = local_files.DEFAULT_MAX_SEGMENTS,
+    ) -> dict[str, Any]:
+        return await run(
+            "query_file_segments",
+            lambda: local_files.query_file_segments(
+                root,
+                path,
+                column,
+                settings=settings,
+                signature=signature,
+                columns=columns,
+                stratum_type=stratum_type,
+                covariate_file=covariate_file,
+                max_segments=max_segments,
+            ),
+        )
+
     implementations: dict[str, Callable[..., Any]] = {
         fn.__name__: fn
         for fn in (
@@ -283,6 +361,12 @@ def build_server(
             plan_experiment,
             plan_draft,
             plan_metric_candidates,
+            get_method_settings,
+            get_settings_check,
+            get_unit_query,
+            get_file_info,
+            query_file_comparison,
+            query_file_segments,
         )
     }
     for declaration in for_door(door):
@@ -304,7 +388,12 @@ def build_server(
     return server
 
 
-def run_stdio(registry: ProjectRegistry, *, banner: Callable[[str], None] | None = None) -> None:
+def run_stdio(
+    registry: ProjectRegistry,
+    *,
+    banner: Callable[[str], None] | None = None,
+    files_root: str | Path | None = None,
+) -> None:
     """Serve *registry* over stdio until the client closes the pipe.
 
     **stdout is the protocol, and nothing else may reach it.** A stray
@@ -318,7 +407,7 @@ def run_stdio(registry: ProjectRegistry, *, banner: Callable[[str], None] | None
     import anyio  # noqa: PLC0415
     from mcp.server.stdio import stdio_server  # noqa: PLC0415
 
-    server = build_server(registry, door="stdio")
+    server = build_server(registry, door="stdio", files_root=files_root)
     line = (
         f"abk MCP server (stdio, read-only): projects={registry.names} "
         f"tools={len(for_door('stdio'))}"

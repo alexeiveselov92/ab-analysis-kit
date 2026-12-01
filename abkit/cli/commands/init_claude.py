@@ -15,7 +15,7 @@ It writes three things into the target directory:
   validate, plan).
 - ``.claude/skills/`` — user-facing skills (``abk-setup-project``,
   ``abk-new-experiment``, ``abk-new-metric``, ``abk-explore``, ``abk-validate``,
-  ``abk-plan``, ``abk-feedback``).
+  ``abk-plan``, ``abk-feedback``, ``abk-explore-locally``).
 
 The source of truth for all of the above lives in ``abkit/cli/assets/claude``
 and ships with the package, so re-running this command after upgrading abkit

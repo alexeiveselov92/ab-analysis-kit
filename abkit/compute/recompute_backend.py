@@ -220,6 +220,39 @@ class RecomputeBackend:
             template=self._template,
         )
 
+    def render_cutoff(
+        self,
+        comparison: ComparisonConfig,
+        metric: MetricConfig,
+        metric_sql: str,
+        grid: Grid,
+        cutoff: Cutoff,
+    ) -> tuple[str, str | None]:
+        """The SQL :meth:`load_cutoff` would run, without running it (m17 APP-7b).
+
+        Returns ``(metric_sql, preperiod_sql)``: the cumulative window render
+        with the SAME builtins ``load_cutoff`` passes, and — when the CUPED
+        covariate comes from a pre-period render rather than a metric column —
+        that render, built exactly as :meth:`preperiod_covariate` builds it.
+        The covariate join stays a rule the caller applies (left join on the
+        unit, absent or NULL → 0.0), which is what ``attach_covariate`` does.
+        """
+        window = RenderWindow(start_ts=grid.start_ts, end_ts=cutoff.end_ts)
+        lookback = comparison.method.covariate_lookback
+        pre_window = (
+            self._preperiod_window(lookback, grid)
+            if lookback is not None and metric.columns.covariate is None
+            else None
+        )
+        rendered = self._template.render(metric_sql, self._builtins(window, cov_window=pre_window))
+        if pre_window is None:
+            return rendered, None
+        pre = self._template.render(
+            metric_sql,
+            self._builtins(pre_window, apply_exposure_filter=False, cov_window=pre_window),
+        )
+        return rendered, pre
+
     def load_cutoff(
         self,
         comparison: ComparisonConfig,

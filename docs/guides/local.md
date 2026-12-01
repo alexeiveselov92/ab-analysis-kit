@@ -105,6 +105,52 @@ result = compare_file(
 Without a sidecar there is no cutoff, so a bootstrap method is refused: its seed
 could not match the pipeline's.
 
+## Without warehouse access: the server's SQL
+
+When only an abkit server is reachable, `get_unit_query(experiment, metric)`
+returns the SQL behind one cutoff's per-unit data, never the rows. The server
+must run with `--expose-sql`. The reply carries:
+
+- `metric_sql`, the cumulative window exactly as `abk run` renders it. Run it
+  with your own warehouse access and save the result, e.g. `units.csv`.
+- `preperiod_sql`, present only for CUPED from a pre-period. Run it too and save
+  it, e.g. `pre.csv`. `join_rule` describes how it attaches: a left join on the
+  unit, with a missing unit or NULL value taking 0.0. `compare_file` applies
+  this rule for you.
+- `sidecar`: save it next to the result as `units.csv.abk.json`. It names the
+  file's columns, so the native column names need no mapping.
+- `signature`, present when the server holds a signing key.
+
+```python
+result = compare_file("units.csv", covariate_file="pre.csv")
+```
+
+A CSV turns a stratum into text. When the stratum is a number, pass
+`stratum_type="int"` (the reply's `stratum_note` says when), or save the
+result as Parquet. Nothing is certified on this route, so `reproduces_row` is
+`None`.
+
+**Through an agent.** The stdio `abk mcp` serves the same computation as tools,
+confined to its `--files-root`:
+- `get_file_info`;
+- `query_file_comparison`;
+- `query_file_segments`.
+
+The packaged `abk-explore-locally` skill (from `abk init-claude`) walks an agent
+through the whole flow, and keeps it from reporting an exploratory number as a
+verdict.
+
+## Signed settings
+
+A server started with `ABK_SERVE_SETTINGS_SECRET` signs the settings it hands
+out (`get_method_settings`, and the sidecar of `get_unit_query`). The key never
+leaves the server, so a local result always reports `settings_verified: None`.
+To check a result before publishing it, send its `settings` and `signature` to
+the server's `get_settings_check`.
+
+A valid signature proves the settings are the server's, unaltered. It does not
+prove a number was computed with them.
+
 ## What is refused
 
 - **The sequential (always-valid) mode.** Its interval width is anchored at the

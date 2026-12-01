@@ -243,6 +243,49 @@ def normalize_strata(values: Sequence[Any]) -> tuple[str, list[Any]]:
     return kinds.pop(), plain
 
 
+def join_covariate(
+    unit_file: UnitFile,
+    preperiod: UnitFile,
+    *,
+    unit_column: str,
+    covariate_column: str,
+    pre_unit: str,
+    pre_variant: str,
+    pre_value: str,
+) -> UnitFile:
+    """Join a pre-period render onto a per-unit file as the CUPED covariate.
+
+    The pipeline's rule, transcribed from ``load_covariate_from_preperiod`` and
+    ``attach_covariate``: a NULL pre-period value is "no signal" and dropped, a
+    unit with no pre-period row gets 0.0, and a unit seen under several arms
+    keeps the LAST one in arm-name order (the loader walks its arms sorted).
+    """
+    if covariate_column in unit_file.columns:
+        raise LocalError(
+            f"{unit_file.path.name} already has a {covariate_column!r} column — pass "
+            "either a covariate column or a covariate_file, not both"
+        )
+    units = [str(u) for u in preperiod.column(pre_unit)]
+    arms = [str(v) for v in preperiod.column(pre_variant)]
+    values = preperiod.column(pre_value)
+    order = sorted(range(len(units)), key=lambda i: arms[i])
+    seen: set[tuple[str, str]] = set()
+    covariate: dict[str, float] = {}
+    for i in order:
+        if (arms[i], units[i]) in seen:
+            raise LocalError(
+                f"{preperiod.path.name}: unit {units[i]!r} appears twice under arm "
+                f"{arms[i]!r} — the contract is one row per unit"
+            )
+        seen.add((arms[i], units[i]))
+        value = _float(values[i], pre_value, preperiod.path, i + 2)
+        if not math.isnan(value):
+            covariate[units[i]] = value
+    joined = dict(unit_file.columns)
+    joined[covariate_column] = [covariate.get(str(u), 0.0) for u in unit_file.column(unit_column)]
+    return UnitFile(path=unit_file.path, columns=joined)
+
+
 def to_loaded(
     unit_file: UnitFile,
     *,

@@ -5,7 +5,8 @@ Each root opens through ``control.load_project``:
 - a pool of ``--db-pool`` connections, each with a server-side statement timeout
   no longer than ``--tool-timeout`` (D12);
 - the door's planning limits;
-- error text withheld (``expose_sql`` stays off on a hosted door).
+- error text withheld unless ``--expose-sql`` (off by default on a hosted door);
+- the settings-signing key, when ``ABK_SERVE_SETTINGS_SECRET`` is set.
 
 Start-up fails on the first project that will not open, rather than serving
 half a platform.
@@ -44,7 +45,10 @@ def open_projects(settings: ServeSettings) -> ProjectRegistry:
             except ControlError as exc:
                 raise ServeError(f"project {root}: {exc}") from exc
             handle.plan_limits = limits
-            handle.expose_sql = False
+            handle.expose_sql = settings.expose_sql
+            handle.settings_secret = (
+                settings.settings_secret.encode("utf-8") if settings.settings_secret else None
+            )
             handle.pool_wait = False  # a full pool answers "busy" at once (D12)
             handles.append(handle)
         try:

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from abkit.local.errors import LocalError
-from abkit.local.files import UnitFile, read_unit_file, to_loaded
+from abkit.local.files import UnitFile, join_covariate, read_unit_file, to_loaded
 from abkit.local.settings import check_settings
 from abkit.local.sidecar import Sidecar, file_digest, read_sidecar, sidecar_path
 
@@ -283,17 +283,33 @@ def pairs_from_file(
     *,
     columns: dict[str, str] | None = None,
     stratum_type: str | None = None,
+    covariate_file: str | Path | None = None,
 ) -> tuple[PairResult, ...]:
     from abkit.pipeline.analyze import AnalyzeError, compare_pairs  # noqa: PLC0415
 
     pairs = [tuple(pair) for pair in settings["pairs"]]
     variants = list(dict.fromkeys(name for pair in pairs for name in pair))
+    names = columns if columns is not None else (sidecar.columns if sidecar else None)
+    if covariate_file is not None:
+        if not settings["uses_covariate"]:
+            raise LocalError("covariate_file given, but this comparison uses no covariate")
+        spec = (sidecar.covariate_from if sidecar else None) or {}
+        names = dict(names or {})
+        unit_file = join_covariate(
+            unit_file,
+            read_unit_file(covariate_file),
+            unit_column=names.get("unit", "unit"),
+            covariate_column=names.setdefault("covariate", "covariate"),
+            pre_unit=spec.get("unit", names.get("unit", "unit")),
+            pre_variant=spec.get("variant", names.get("variant", "variant")),
+            pre_value=spec.get("value", names.get("value", "value")),
+        )
     loaded = to_loaded(
         unit_file,
         metric=settings["metric"],
         metric_type=settings["metric_type"],
         variants=variants,
-        columns=columns if columns is not None else (sidecar.columns if sidecar else None),
+        columns=names,
         with_covariate=bool(settings["uses_covariate"]),
         with_stratum=bool(settings["has_stratum"]),
         stratum_type=stratum_type or (sidecar.stratum_type if sidecar else None) or "str",
@@ -362,6 +378,17 @@ def _reproduction(
     return True, None
 
 
+def _signature(given: str | None, settings: dict[str, Any], sidecar: Sidecar | None) -> str | None:
+    """The signature to carry: the caller's, else the sidecar's — but only when
+    the sidecar's signature is OVER these settings (an altered dict must not
+    keep a signature it was never issued with)."""
+    if given is not None:
+        return given
+    if sidecar is not None and sidecar.signature and sidecar.settings == settings:
+        return sidecar.signature
+    return None
+
+
 def compare_file(
     path: str | Path,
     settings: dict[str, Any] | None = None,
@@ -370,6 +397,7 @@ def compare_file(
     signature: str | None = None,
     columns: dict[str, str] | None = None,
     stratum_type: str | None = None,
+    covariate_file: str | Path | None = None,
 ) -> ExploratoryResult:
     """Compare every declared arm pair in a per-unit file.
 
@@ -380,7 +408,9 @@ def compare_file(
     maps a canonical name (``unit``, ``variant``, a role, ``covariate``,
     ``stratum``) to a file column of another name; *stratum_type* (``int``,
     ``float``, ``str``, ``bool``) says how to read a CSV's strata — both
-    default to the sidecar's.
+    default to the sidecar's. *covariate_file* is a pre-period render's result
+    (``get_unit_query``'s ``preperiod_sql``), joined on as the CUPED covariate
+    by the pipeline's rule. *signature* defaults to the sidecar's.
     """
     path = Path(path)
     resolved_sidecar = _resolve_sidecar(path, sidecar)
@@ -391,6 +421,7 @@ def compare_file(
         resolved_sidecar,
         columns=columns,
         stratum_type=stratum_type,
+        covariate_file=covariate_file,
     )
     reproduces, note = _reproduction(path, pairs, resolved, resolved_sidecar, columns)
     return ExploratoryResult(
@@ -398,7 +429,7 @@ def compare_file(
         pairs=pairs,
         reproduces_row=reproduces,
         reproduces_note=note,
-        signature=signature,
+        signature=_signature(signature, resolved, resolved_sidecar),
     )
 
 
@@ -412,6 +443,7 @@ def compare_segments(
     max_segments: int = DEFAULT_MAX_SEGMENTS,
     columns: dict[str, str] | None = None,
     stratum_type: str | None = None,
+    covariate_file: str | Path | None = None,
 ) -> list[ExploratoryResult]:
     """:func:`compare_file` once per distinct value of *column*.
 
@@ -441,6 +473,7 @@ def compare_segments(
             seed_extra=(f"segment:{column}={segment}",),
             columns=columns,
             stratum_type=stratum_type,
+            covariate_file=covariate_file,
         )
         results.append(
             ExploratoryResult(
@@ -448,7 +481,7 @@ def compare_segments(
                 pairs=pairs,
                 reproduces_row=None,
                 reproduces_note="a segment is not a confirmatory row",
-                signature=signature,
+                signature=_signature(signature, resolved, resolved_sidecar),
                 segment={"column": column, "value": segment, "rows": subset.row_count},
             )
         )

@@ -452,7 +452,8 @@ Serve projects to an AI agent over MCP (stdio, **read-only**). Needs the
 [Agents over MCP](../guides/mcp.md).
 
 ```bash
-abk mcp [--project <path>]... [--select <exp>]... [--exclude <exp>]... [--profile NAME] [--expose-sql]
+abk mcp [--project <path>]... [--select <exp>]... [--exclude <exp>]... [--profile NAME] \
+        [--expose-sql] [--files-root <dir>]
 ```
 
 | Option | Default | Meaning |
@@ -460,7 +461,8 @@ abk mcp [--project <path>]... [--select <exp>]... [--exclude <exp>]... [--profil
 | `--project` | the project the cwd is in | A project root to serve (repeatable) |
 | `--select`, `-s` / `--exclude` | all experiments | Which experiments to serve |
 | `--profile` | `default_profile` | Connection profile |
-| `--expose-sql` | off | Include metric SQL in `get_metric` replies |
+| `--expose-sql` | off | Include metric SQL in `get_metric` replies and answer `get_unit_query` |
+| `--files-root` | the cwd | Where the local file tools (`get_file_info`, `query_file_comparison`, `query_file_segments`) may read |
 
 stdout is the protocol; the startup line and any selection warning go to stderr.
 
@@ -477,11 +479,12 @@ abk serve [--project <path>]... [--host H] [--port P] [--profile NAME] \
           [--mcp-identity-header H] [--web-identity-header H] [--tool-timeout S] \
           [--db-pool N] [--plan-budget N] [--anon-plan-budget N] [--max-inflight N] \
           [--max-body BYTES] [--max-history-days N] [--max-candidates N] \
-          [--max-looks N] [--max-comparisons N] [--insecure-no-auth]
+          [--max-looks N] [--max-comparisons N] [--expose-sql] [--insecure-no-auth]
 ```
 
 Every option also reads `ABK_SERVE_<OPTION>` from the environment
-(`ABK_SERVE_PROJECTS` takes space-separated paths).
+(`ABK_SERVE_PROJECTS` takes space-separated paths). `ABK_SERVE_SETTINGS_SECRET`
+(environment only) is the key method settings are signed with.
 
 ## `abk export`
 
