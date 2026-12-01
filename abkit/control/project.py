@@ -36,13 +36,14 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from abkit.control.errors import ConflictError, InvalidRequestError, NotReadyError
+from abkit.control.errors import BusyError, InvalidRequestError, NotReadyError
 
 if TYPE_CHECKING:
     from abkit.config.experiment_config import ExperimentConfig
@@ -171,6 +172,7 @@ class DbPool:
         self._open_lock = threading.Lock()
         self._freed = threading.Condition()
         self._closed = False
+        self._evict_after: float | None = None
 
     @classmethod
     def single(
@@ -183,11 +185,21 @@ class DbPool:
         return cls([_Slot(lock, opened=DbSlot(tables=tables, manager=manager))])
 
     @classmethod
-    def lazy(cls, factory: Callable[[], DbSlot], size: int) -> DbPool:
-        """*size* pairs, each opened by *factory* on its first checkout."""
+    def lazy(
+        cls, factory: Callable[[], DbSlot], size: int, *, evict_after: float | None = None
+    ) -> DbPool:
+        """*size* pairs, each opened by *factory* on its first checkout.
+
+        *evict_after* (seconds): a pair held longer than this is closed when it
+        comes back, and reopened on its next checkout. A call that outlived its
+        timeout that much left the connection in a state nobody should inherit
+        — a half-read result, a session the server may be about to kill (D12).
+        """
         if size < 1:
             raise ValueError(f"pool size must be at least 1, got {size}")
-        return cls([_Slot(threading.Lock(), factory=factory) for _ in range(size)])
+        pool = cls([_Slot(threading.Lock(), factory=factory) for _ in range(size)])
+        pool._evict_after = evict_after
+        return pool
 
     @property
     def size(self) -> int:
@@ -197,9 +209,13 @@ class DbPool:
     def checkout(self, *, wait: bool = True) -> Iterator[DbSlot]:
         """Hold one pair for the duration of the ``with`` block."""
         slot = self._acquire(wait=wait)
+        started = time.monotonic()
         try:
             yield self._open(slot)
         finally:
+            held = time.monotonic() - started
+            if self._evict_after is not None and held > self._evict_after:
+                self._close_slot(slot)
             if self._closed:
                 # Closed while this call held it: close it now, on the way out,
                 # rather than under a thread that is still using it.
@@ -220,7 +236,7 @@ class DbPool:
                     return slot
             else:
                 if not wait:
-                    raise ConflictError(
+                    raise BusyError(
                         f"every database connection of this project is busy "
                         f"({self.size} in use) — retry shortly"
                     )
@@ -302,6 +318,11 @@ class ProjectHandle:
     #: default: a metric's query names tables and filters a reader may not
     #: have been meant to see.
     expose_sql: bool = False
+    #: Whether a read WAITS for a free connection (a local tool) or answers
+    #: "busy" at once (the hosted door, D12). A hosted call that waited would
+    #: park its worker thread in the pool past its own timeout, then run a
+    #: query nobody is waiting for.
+    pool_wait: bool = True
     on_action: Callable[[ActionEvent], None] | None = None
     on_selection_installed: Callable[[], None] | None = None
     selection_lock: threading.RLock = field(default_factory=threading.RLock)
@@ -476,6 +497,7 @@ def load_project(
     profile: str | None = None,
     pool_size: int = 1,
     wording: DoorWording = GENERIC_WORDING,
+    statement_timeout: float | None = None,
 ) -> ProjectHandle:
     """Open the project at *root* as a :class:`ProjectHandle` (m17 APP-1).
 
@@ -537,7 +559,11 @@ def load_project(
             profiles.get_profile(profile)
         except Exception as exc:
             raise InvalidRequestError(f"profiles.yml: {exc}") from exc
-        pool = DbPool.lazy(_slot_factory(profiles, profile, project.name), pool_size)
+        pool = DbPool.lazy(
+            _slot_factory(profiles, profile, project.name, statement_timeout),
+            pool_size,
+            evict_after=None if statement_timeout is None else 2 * statement_timeout,
+        )
     elif profile is not None:
         raise InvalidRequestError(
             f"--profile {profile!r} was given, but {project_root} has no profiles.yml"
@@ -569,8 +595,16 @@ def load_project(
     return handle
 
 
+#: Projects already warned about an unbounded backend — once per process, not
+#: once per connection (a pool reopens connections after every eviction).
+_UNBOUNDED_WARNED: set[str] = set()
+
+
 def _slot_factory(
-    profiles: ProfilesConfig, profile: str | None, project_name: str
+    profiles: ProfilesConfig,
+    profile: str | None,
+    project_name: str,
+    statement_timeout: float | None = None,
 ) -> Callable[[], DbSlot]:
     def factory() -> DbSlot:
         from abkit.database.internal_tables import InternalTablesManager
@@ -592,6 +626,22 @@ def _slot_factory(
                 f"project {project_name!r}: could not open the database "
                 f"({type(exc).__name__}) — the server log has the details"
             ) from exc
+        if statement_timeout is not None:
+            try:
+                bounded = manager.set_statement_timeout(statement_timeout)
+            except Exception as exc:  # noqa: BLE001 — MariaDB / old MySQL reject the variable
+                bounded = False
+                reason = f" ({type(exc).__name__})"
+            else:
+                reason = ""
+            if not bounded and project_name not in _UNBOUNDED_WARNED:
+                _UNBOUNDED_WARNED.add(project_name)
+                print(
+                    f"abkit: project {project_name!r}: no server-side statement timeout on "
+                    f"this backend{reason}; a timed-out call's query runs until the database "
+                    "finishes it",
+                    file=sys.stderr,
+                )
         return DbSlot(tables=InternalTablesManager(manager), manager=manager)
 
     return factory

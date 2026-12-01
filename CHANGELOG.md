@@ -14,6 +14,43 @@ number change).
 ## [Unreleased]
 
 ### Added
+- **M17 APP-4: `abk serve`, the hosted door.** It serves one or more projects
+  behind a company gateway, **read-only**: `/mcp` (Streamable HTTP, stateless,
+  JSON responses, the same tools as `abk mcp`), `/api/v1` (GET-only JSON over
+  the same reads, with strict query strings) and `/health` (`{status, version}`,
+  no auth, no database).
+  - **One bearer per door.** `ABK_SERVE_MCP_TOKEN` opens `/mcp` only and
+    `ABK_SERVE_WEB_TOKEN` opens `/api/v1` only; they must differ. A door without
+    a token is closed, and the scheme is matched case-insensitively.
+  - **Only the `lifespan` scope bypasses the gate**: a websocket is refused
+    before it reaches a door.
+  - **Bounds:**
+    - `--tool-timeout` answers a 504 or a tool error, and the abandoned query
+      ends server-side through a per-connection statement timeout (the new
+      `set_statement_timeout` on the managers);
+    - `--db-pool` connections per project; a connection held past twice the
+      timeout is reopened;
+    - a per-identity planning budget, counted per replica (429 with
+      `Retry-After`);
+    - planning limits that refuse a request instead of clamping it;
+    - a full pool answers **503 at once** instead of parking a thread until
+      the timeout, and `--max-inflight` caps the threads a timed-out call
+      leaves running (each releases its permit when it really ends);
+    - `--max-body` caps an MCP request body (413, chunked included);
+    - `GET`/`DELETE /mcp` answer 405 (the door is stateless), a doubled
+      identity header is a 400, and a non-finite number (`nan`, `inf`) is
+      refused on both doors and by the planner itself.
+  - **A 504 means the door's own deadline.** A `TimeoutError` raised inside the
+    work (a driver's socket timeout) is that call's failure and answers 500 /
+    an internal tool error. A backend that rejects the statement-timeout
+    variable still serves, with one warning per project.
+  - **Error text** that can carry SQL or paths is withheld.
+  - **A `Dockerfile`** (non-root, the `serve` extra) with its own
+    `Dockerfile.dockerignore`, and a tag-triggered **image workflow** that
+    publishes `ghcr.io/<owner>/ab-analysis-kit:<version>`.
+  - **A deployment guide** (`docs/guides/serve.md`) whose first paragraph
+    states that the identity header is trusted, so the service must be
+    reachable only through the gateway.
 - **M17 APP-3: `abk mcp`, the stdio MCP door.** It serves abkit projects to an
   AI agent, **read-only**, behind the new optional `serve` extra
   (`pip install 'ab-analysis-kit[serve]'`: `mcp>=1.27,<2`, `uvicorn`).

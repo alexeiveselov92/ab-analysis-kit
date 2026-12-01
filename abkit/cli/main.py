@@ -600,5 +600,167 @@ def mcp(
     run_mcp(projects, select, exclude, profile, expose_sql)
 
 
+@cli.command()
+@click.option(
+    "--project",
+    "projects",
+    multiple=True,
+    envvar="ABK_SERVE_PROJECTS",
+    type=click.Path(file_okay=False),
+    help="A project root to serve (repeatable; env ABK_SERVE_PROJECTS, space-separated)",
+)
+@click.option("--host", default="127.0.0.1", envvar="ABK_SERVE_HOST", show_default=True)
+@click.option("--port", default=8000, type=int, envvar="ABK_SERVE_PORT", show_default=True)
+@click.option("--profile", envvar="ABK_SERVE_PROFILE", help="Profile name for every project")
+@click.option("--select", "-s", multiple=True, help="Experiment selector (default all)")
+@click.option("--exclude", multiple=True, help="Experiment selector to leave out")
+@click.option(
+    "--mcp-identity-header",
+    envvar="ABK_SERVE_MCP_IDENTITY_HEADER",
+    help="Header the gateway puts the person's identity in, on /mcp",
+)
+@click.option(
+    "--web-identity-header",
+    envvar="ABK_SERVE_WEB_IDENTITY_HEADER",
+    help="Header the web's proxy puts the person's identity in, on /api/v1",
+)
+@click.option(
+    "--tool-timeout",
+    default=60.0,
+    type=float,
+    envvar="ABK_SERVE_TOOL_TIMEOUT",
+    show_default=True,
+    help="Seconds before a call answers 'did not finish' (also each connection's statement timeout)",
+)
+@click.option(
+    "--db-pool",
+    default=4,
+    type=int,
+    envvar="ABK_SERVE_DB_POOL",
+    show_default=True,
+    help="Database connections per project",
+)
+@click.option(
+    "--plan-budget",
+    default=30,
+    type=int,
+    envvar="ABK_SERVE_PLAN_BUDGET",
+    show_default=True,
+    help="Planning calls per identity per minute (per replica)",
+)
+@click.option(
+    "--anon-plan-budget",
+    default=5,
+    type=int,
+    envvar="ABK_SERVE_ANON_PLAN_BUDGET",
+    show_default=True,
+    help="Planning calls per minute shared by anonymous callers",
+)
+@click.option(
+    "--max-history-days",
+    default=90,
+    type=int,
+    envvar="ABK_SERVE_MAX_HISTORY_DAYS",
+    show_default=True,
+    help="Longest planning history window (refused over, never shortened)",
+)
+@click.option(
+    "--max-candidates",
+    default=20,
+    type=int,
+    envvar="ABK_SERVE_MAX_CANDIDATES",
+    show_default=True,
+    help="Most metrics one candidate ranking may take",
+)
+@click.option(
+    "--max-looks",
+    default=1000,
+    type=int,
+    envvar="ABK_SERVE_MAX_LOOKS",
+    show_default=True,
+    help="Most planned looks one plan may enumerate",
+)
+@click.option(
+    "--max-comparisons",
+    default=20,
+    type=int,
+    envvar="ABK_SERVE_MAX_COMPARISONS",
+    show_default=True,
+    help="Most comparisons one plan may size",
+)
+@click.option(
+    "--max-inflight",
+    default=32,
+    type=int,
+    envvar="ABK_SERVE_MAX_INFLIGHT",
+    show_default=True,
+    help="Worker threads still running (timed-out ones included); over it a call is 'busy'",
+)
+@click.option(
+    "--max-body",
+    default=1_000_000,
+    type=int,
+    envvar="ABK_SERVE_MAX_BODY",
+    show_default=True,
+    help="Largest request body /mcp accepts, in bytes",
+)
+@click.option(
+    "--insecure-no-auth",
+    is_flag=True,
+    help="Open every door without a token — loopback only, for a local trial",
+)
+def serve(
+    projects: tuple[str, ...],
+    host: str,
+    port: int,
+    profile: str | None,
+    select: tuple[str, ...],
+    exclude: tuple[str, ...],
+    mcp_identity_header: str | None,
+    web_identity_header: str | None,
+    tool_timeout: float,
+    db_pool: int,
+    plan_budget: int,
+    anon_plan_budget: int,
+    max_history_days: int,
+    max_candidates: int,
+    max_looks: int,
+    max_comparisons: int,
+    max_inflight: int,
+    max_body: int,
+    insecure_no_auth: bool,
+) -> None:
+    """Serve projects behind a gateway: /mcp and /api/v1, read-only (m17).
+
+    Each door needs its own bearer token from the environment:
+    ABK_SERVE_MCP_TOKEN for /mcp, ABK_SERVE_WEB_TOKEN for /api/v1. The
+    identity headers are trusted, so the service must be reachable ONLY through
+    the gateway. Needs the serve extra: pip install 'ab-analysis-kit[serve]'.
+    """
+    from abkit.cli.commands.serve import run_serve_command
+
+    run_serve_command(
+        projects=projects,
+        host=host,
+        port=port,
+        profile=profile,
+        select=select,
+        exclude=exclude,
+        mcp_identity_header=mcp_identity_header,
+        web_identity_header=web_identity_header,
+        tool_timeout=tool_timeout,
+        db_pool=db_pool,
+        plan_budget=plan_budget,
+        anon_plan_budget=anon_plan_budget,
+        max_history_days=max_history_days,
+        max_candidates=max_candidates,
+        max_looks=max_looks,
+        max_comparisons=max_comparisons,
+        max_inflight=max_inflight,
+        max_body=max_body,
+        insecure_no_auth=insecure_no_auth,
+    )
+
+
 if __name__ == "__main__":
     cli()

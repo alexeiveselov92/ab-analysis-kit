@@ -1,0 +1,107 @@
+"""``abk serve`` settings: flags and ``ABK_SERVE_*`` environment, never project YAML.
+
+12-factor by design: an image is the deployment unit, so nothing here reads or
+changes ``abkit_project.yml``. The secrets — one bearer token PER DOOR — come only
+from the environment (``ABK_SERVE_MCP_TOKEN``, ``ABK_SERVE_WEB_TOKEN``). A flag
+would land in process listings and shell history (m17 D3).
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from abkit.serve.errors import ServeError
+
+MCP_TOKEN_ENV = "ABK_SERVE_MCP_TOKEN"
+WEB_TOKEN_ENV = "ABK_SERVE_WEB_TOKEN"
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+@dataclass(frozen=True)
+class ServeSettings:
+    """Everything ``abk serve`` needs to start, resolved and validated."""
+
+    projects: tuple[Path, ...]
+    host: str = "127.0.0.1"
+    port: int = 8000
+    profile: str | None = None
+    select: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+    mcp_token: str | None = field(default=None, repr=False)
+    web_token: str | None = field(default=None, repr=False)
+    #: The header each door reads the person from (the gateway's claim-to-
+    #: header email). It may differ per door; ``None`` means "anonymous".
+    mcp_identity_header: str | None = None
+    web_identity_header: str | None = None
+    insecure_no_auth: bool = False
+    #: Seconds a call may run before the door answers "did not finish" (504
+    #: on /api/v1). Every pooled connection gets a server-side statement
+    #: timeout no longer than this, so an abandoned query ends too.
+    tool_timeout: float = 60.0
+    #: Connections per project (D12): calls on one project run in parallel
+    #: up to this many; one more answers "busy" at once.
+    db_pool: int = 4
+    #: Warehouse-cost calls (the ``plan_*`` tools) per identity per minute;
+    #: an anonymous caller shares the smaller budget (D4).
+    plan_budget: int = 30
+    anon_plan_budget: int = 5
+    #: Worker threads still running, abandoned ones included, across the
+    #: server; over it a call answers "busy" at once (D12).
+    max_inflight: int = 32
+    #: The largest request body ``/mcp`` accepts (a draft is a few KB).
+    max_body: int = 1_000_000
+    #: Planning bounds (D12): refused over, never clamped.
+    max_history_days: int = 90
+    max_candidates: int = 20
+    max_looks: int = 1000
+    max_comparisons: int = 20
+
+    def __post_init__(self) -> None:
+        if not self.projects:
+            raise ServeError("no project given: pass --project (or set ABK_SERVE_PROJECTS)")
+        if self.tool_timeout <= 0:
+            raise ServeError("--tool-timeout must be positive")
+        if self.db_pool < 1:
+            raise ServeError("--db-pool must be at least 1")
+        if min(self.plan_budget, self.anon_plan_budget) < 0:
+            raise ServeError("plan budgets cannot be negative")
+        for name in (
+            "max_history_days",
+            "max_candidates",
+            "max_looks",
+            "max_comparisons",
+            "max_inflight",
+            "max_body",
+        ):
+            if getattr(self, name) < 1:
+                raise ServeError(f"--{name.replace('_', '-')} must be at least 1")
+        if self.insecure_no_auth:
+            if self.host not in _LOOPBACK:
+                raise ServeError(
+                    "--insecure-no-auth is only allowed on a loopback host "
+                    f"(127.0.0.1 / localhost / ::1), not {self.host!r}"
+                )
+        elif not (self.mcp_token or self.web_token):
+            raise ServeError(
+                f"set {MCP_TOKEN_ENV} (the bearer the MCP gateway sends) and/or "
+                f"{WEB_TOKEN_ENV} (the one the web's proxy sends) — a door without a "
+                "token is closed — or pass --insecure-no-auth for a local trial"
+            )
+        if self.mcp_token and self.web_token and self.mcp_token == self.web_token:
+            raise ServeError(
+                "the MCP and web tokens must differ: a door's identity comes from which "
+                "token matched, so one shared token would let either door impersonate "
+                "the other"
+            )
+
+    @staticmethod
+    def header_key(header: str | None) -> bytes | None:
+        """An ASGI header name: lowercase bytes."""
+        return header.strip().lower().encode("latin-1") if header else None
+
+
+def token_from_env(name: str) -> str | None:
+    value = os.environ.get(name, "").strip()
+    return value or None

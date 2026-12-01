@@ -623,6 +623,16 @@ class BaseDatabaseManager(ABC):
         location = self.internal_location if use_internal else self.data_location
         return f"{location}.{table_name}"
 
+    def set_statement_timeout(self, seconds: float) -> bool:
+        """Bound every later statement on this connection server-side (m17 D12).
+
+        A hosted call that times out abandons its worker thread, which keeps
+        waiting on the database; this is what makes the DATABASE end that wait.
+        Returns ``False`` when the backend has no such setting (the caller
+        then knows the bound is client-side only).
+        """
+        return False
+
     @abstractmethod
     def close(self) -> None:
         """

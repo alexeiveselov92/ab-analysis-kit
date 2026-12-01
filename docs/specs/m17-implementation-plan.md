@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1, APP-2 and APP-3 merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4 merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -831,6 +831,51 @@ There is no visible change.
   - a timeout yields 504 with the slot released after the statement timeout.
 - A **live smoke** of the built image on PostgreSQL in Docker, plus one call
   through the company gateway to verify its `Accept` header.
+
+**As built (APP-4).** Deltas from the scope above, each deliberate:
+- **The live smoke is NOT run here.** A built image on PostgreSQL in Docker,
+  plus one call through the company gateway to check its `Accept` header, needs
+  Docker and the gateway. It is the deployment's first step, recorded in
+  `abkit-private` and owned by APP-9's exit gate. Everything that can be
+  checked without Docker is checked:
+  - the build context admits exactly what the Dockerfile copies;
+  - the image runs as a non-root user;
+  - the image installs the `serve` extra.
+- **A root `.dockerignore` already exists: it is the website's.** The image's
+  rules live in `Dockerfile.dockerignore`, which BuildKit prefers for that
+  Dockerfile, so neither build governs the other.
+- **The hosted door reuses `abk mcp`'s `build_server`** through a
+  `CallPolicy`: timeout + `abandon_on_cancel`, identity from the request's
+  headers, the planning budget, a log line. There is still one tool table and
+  one error path.
+- **Eviction is by hold time** (> 2× the statement timeout). An aborted
+  transaction needs no separate rule: the SQL managers already roll back on
+  any error.
+- **The budget is in memory and per replica**, so with R replicas the ceiling
+  is R × N, and the guide says so. A shared counter needs the platform tables,
+  which arrive in APP-5.
+- **`/api/v1` has no draft or candidate routes**: they take a structured body,
+  and the API is GET-only until APP-8's web needs them. They are MCP-only
+  meanwhile.
+- **`/` (the web) answers 404 until APP-8.**
+- **The review round added the bounds a waiting pool hid.** The first build
+  let a request WAIT for a pool slot. Under load every request then parked a
+  thread until its own timeout and ran its query for a client that already
+  had a 504. Now:
+  - the hosted handle's pool does not wait (`pool_wait=False` → 503 at once);
+  - `--max-inflight` caps the threads a timed-out call abandons. The permit
+    is released by the worker thread, so an abandoned call still counts until
+    it really ends;
+  - `--max-body` bounds an MCP body (413, chunked included);
+  - `GET /mcp` is 405, because a stateless door has no stream to hold open;
+  - a doubled identity header is 400, because the gateway must REPLACE the
+    header, never append to it;
+  - the budget answers 429 with `Retry-After`;
+  - `nan`/`inf` are refused at the query parser and in the planner;
+  - a 504 is only the door's own deadline (`cancel_called`), never a
+    `TimeoutError` from inside the work;
+  - a backend that rejects the statement-timeout variable is served with one
+    warning per project.
 
 ### APP-7a — the local library path (parallel with APP-2…APP-4)
 

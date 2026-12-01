@@ -4,6 +4,7 @@ ClickHouse database manager implementation.
 Implements BaseDatabaseManager for ClickHouse using universal methods.
 """
 
+import math
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -85,6 +86,11 @@ class ClickHouseDatabaseManager(BaseDatabaseManager):
         """Create internal and data databases if they don't exist."""
         for db in [self._internal_database, self._data_database]:
             self._client.execute(f"CREATE DATABASE IF NOT EXISTS {db}")
+
+    def set_statement_timeout(self, seconds: float) -> bool:
+        """ClickHouse ``max_execution_time`` (whole seconds, rounded up) on this client."""
+        self._client.settings["max_execution_time"] = max(1, math.ceil(seconds))
+        return True
 
     def execute_query(
         self, query: str, params: dict[str, Any] | None = None

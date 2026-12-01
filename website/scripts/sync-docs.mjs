@@ -38,6 +38,7 @@ const PAGES = [
   { src: 'docs/guides/sequential.md', dest: 'guides/sequential.md' },
   { src: 'docs/guides/plan.md', dest: 'guides/plan.md' },
   { src: 'docs/guides/mcp.md', dest: 'guides/mcp.md' },
+  { src: 'docs/guides/serve.md', dest: 'guides/serve.md' },
   { src: 'docs/guides/visualizing-results.md', dest: 'guides/visualizing-results.md' },
   { src: 'docs/guides/notification-channels.md', dest: 'guides/notification-channels.md' },
   { src: 'docs/reference/cli.md', dest: 'reference/cli.md' },

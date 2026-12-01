@@ -29,15 +29,15 @@ roles in APP-5/APP-6.
 
 from __future__ import annotations
 
-import functools
 import io
 import os
 import sys
 import traceback
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from abkit.mcp.declarations import Door, for_door
+from abkit.mcp.declarations import BY_NAME, Door, for_door
 from abkit.mcp.errors import McpDependencyMissing
 
 if TYPE_CHECKING:
@@ -69,15 +69,54 @@ def fastmcp_class() -> type[FastMCP]:
     return FastMCP
 
 
-def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
-    """A FastMCP server serving exactly the tools *door* is declared for."""
+@dataclass(frozen=True)
+class CallPolicy:
+    """How a door bounds and attributes a call (the hosted door's, m17 D4/D12).
+
+    The stdio door uses the default: no timeout, no identity, no budget — one
+    operator on their own machine. ``abk serve`` supplies all four.
+    """
+
+    #: Seconds before a call is abandoned with a tool error. The worker
+    #: thread keeps running (a DB call cannot be killed mid-flight) until the
+    #: connection's server-side statement timeout ends it.
+    timeout: float | None = None
+    #: Who is calling, read per request (the gateway's identity header).
+    identity: Callable[[], str | None] = lambda: None
+    #: Called before a ``warehouse_cost`` tool runs; raises a ``ControlError``
+    #: to refuse it (a per-identity budget).
+    admit: Callable[[str, str | None], None] | None = None
+    #: One line per call (``[serve] <tool> actor=<who>``).
+    log: Callable[[str], None] | None = None
+    #: A cap on running worker threads, abandoned ones included: any object
+    #: with ``try_enter() -> bool`` and ``leave()`` (``abkit.serve.budget.
+    #: InflightLimit``). Over it a call is refused at once.
+    inflight: Any = None
+
+
+def build_server(
+    registry: ProjectRegistry,
+    *,
+    door: Door = "stdio",
+    policy: CallPolicy | None = None,
+    **fastmcp_settings: Any,
+) -> FastMCP:
+    """A FastMCP server serving exactly the tools *door* is declared for.
+
+    *policy* bounds and attributes each call (the hosted door's).
+    *fastmcp_settings* go to FastMCP itself (the hosted door's stateless HTTP
+    transport).
+    """
     import anyio  # noqa: PLC0415 - an SDK dependency, imported with it
     from mcp.server.fastmcp.exceptions import ToolError  # noqa: PLC0415
     from mcp.types import ToolAnnotations  # noqa: PLC0415
 
     from abkit.control import ControlError, reads  # noqa: PLC0415
 
-    server = fastmcp_class()(name="abkit", instructions=INSTRUCTIONS, log_level="WARNING")
+    server = fastmcp_class()(
+        name="abkit", instructions=INSTRUCTIONS, log_level="WARNING", **fastmcp_settings
+    )
+    policy = policy or CallPolicy()
 
     def call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         try:
@@ -90,11 +129,45 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
                 f"internal error ({type(exc).__name__}) — the server log has the details"
             ) from exc
 
-    async def run(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    async def run(tool: str, thunk: Callable[[], Any]) -> Any:
         # Off the event loop: FastMCP runs a SYNC tool inline, so a slow plan
-        # would stall pings and cancellation for the whole session. The hosted
-        # door wraps this same call in its timeout (APP-4, D12).
-        return await anyio.to_thread.run_sync(functools.partial(call, fn, *args, **kwargs))
+        # would stall pings and cancellation for the whole session.
+        who = policy.identity()
+        if policy.log is not None:
+            policy.log(f"  [serve] {tool} actor={who or 'anonymous'}")
+        if policy.admit is not None and BY_NAME[tool].warehouse_cost:
+            try:
+                policy.admit(tool, who)
+            except ControlError as exc:
+                raise ToolError(str(exc)) from exc
+        limit = policy.inflight
+        if limit is not None and not limit.try_enter():
+            raise ToolError(
+                f"{tool}: this server is busy (too many calls still running) — retry shortly"
+            )
+
+        def work() -> Any:
+            try:
+                return call(thunk)
+            finally:
+                if limit is not None:
+                    limit.leave()  # by the THREAD: an abandoned one still counts
+
+        if policy.timeout is None:
+            return await anyio.to_thread.run_sync(work)
+        try:
+            with anyio.fail_after(policy.timeout):
+                # abandon_on_cancel: without it the timeout cannot fire until the
+                # thread returns, which is the stall it exists to prevent (D12).
+                return await anyio.to_thread.run_sync(work, abandon_on_cancel=True)
+        except TimeoutError as exc:
+            # Only the deadline can land here: a TimeoutError raised INSIDE the
+            # work (a driver's socket timeout) is already a ToolError — `call`
+            # maps every exception the thunk raises.
+            raise ToolError(
+                f"{tool} did not finish within {policy.timeout:g}s — narrow the request "
+                "(one metric, a shorter window) and retry"
+            ) from exc
 
     def handle(project: str | None) -> Any:
         # Called INSIDE `run`'s `call`, so an unknown project's NotFoundError
@@ -103,16 +176,16 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
         return registry.get(project)
 
     async def list_projects() -> dict[str, Any]:
-        return await run(registry.list_projects)
+        return await run("list_projects", registry.list_projects)
 
     async def list_experiments(project: str | None = None) -> dict[str, Any]:
-        return await run(lambda: reads.list_experiments(handle(project)))
+        return await run("list_experiments", lambda: reads.list_experiments(handle(project)))
 
     async def get_experiment(name: str, project: str | None = None) -> dict[str, Any]:
-        return await run(lambda: reads.get_experiment(handle(project), name))
+        return await run("get_experiment", lambda: reads.get_experiment(handle(project), name))
 
     async def get_readout(name: str, project: str | None = None) -> dict[str, Any]:
-        return await run(lambda: reads.get_readout(handle(project), name))
+        return await run("get_readout", lambda: reads.get_readout(handle(project), name))
 
     async def query_series(
         name: str,
@@ -122,17 +195,18 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
         project: str | None = None,
     ) -> dict[str, Any]:
         return await run(
-            lambda: reads.query_series(handle(project), name, metric, pair=pair, limit=limit)
+            "query_series",
+            lambda: reads.query_series(handle(project), name, metric, pair=pair, limit=limit),
         )
 
     async def get_calibration(name: str, project: str | None = None) -> dict[str, Any]:
-        return await run(lambda: reads.get_calibration(handle(project), name))
+        return await run("get_calibration", lambda: reads.get_calibration(handle(project), name))
 
     async def list_metrics(project: str | None = None) -> dict[str, Any]:
-        return await run(lambda: reads.list_metrics(handle(project)))
+        return await run("list_metrics", lambda: reads.list_metrics(handle(project)))
 
     async def get_metric(name: str, project: str | None = None) -> dict[str, Any]:
-        return await run(lambda: reads.get_metric(handle(project), name))
+        return await run("get_metric", lambda: reads.get_metric(handle(project), name))
 
     async def plan_experiment(
         name: str,
@@ -146,6 +220,7 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
         project: str | None = None,
     ) -> dict[str, Any]:
         return await run(
+            "plan_experiment",
             lambda: reads.plan_experiment(
                 handle(project),
                 name,
@@ -156,7 +231,7 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
                 baselines=baselines or {},
                 from_history=from_history,
                 arrival_rate=arrival_rate,
-            )
+            ),
         )
 
     async def plan_draft(
@@ -170,6 +245,7 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
         project: str | None = None,
     ) -> dict[str, Any]:
         return await run(
+            "plan_draft",
             lambda: reads.plan_draft(
                 handle(project),
                 draft,
@@ -179,7 +255,7 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
                 alpha=alpha,
                 baselines=baselines or {},
                 arrival_rate=arrival_rate,
-            )
+            ),
         )
 
     async def plan_metric_candidates(
@@ -189,7 +265,8 @@ def build_server(registry: ProjectRegistry, *, door: Door = "stdio") -> FastMCP:
         project: str | None = None,
     ) -> dict[str, Any]:
         return await run(
-            lambda: reads.plan_metric_candidates(handle(project), draft, metrics, power=power)
+            "plan_metric_candidates",
+            lambda: reads.plan_metric_candidates(handle(project), draft, metrics, power=power),
         )
 
     implementations: dict[str, Callable[..., Any]] = {

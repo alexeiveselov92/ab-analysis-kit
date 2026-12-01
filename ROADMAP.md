@@ -1062,7 +1062,9 @@ rerouted through it, with no visible change. ✅ **APP-2** — planning as an AP
 41-scenario golden captured from the pre-change code. The as-built deltas of both
 are in the plan, under each WP. ✅ **APP-3** — `abk mcp`, the stdio MCP door (eleven
 read tools from one declaration table, the `serve` extra). Next: APP-4 (`abk serve`,
-hosted read-only) and APP-7a (the local library path), which can run in parallel.
+hosted read-only) and APP-7a (the local library path), which can run in parallel. ✅ **APP-4** —
+`abk serve`, the hosted read-only door (`/mcp` + `/api/v1`, one token per door, timeouts,
+pool, budgets, the image). With APP-7a/7b it completes the `0.10.0` cut.
 
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the

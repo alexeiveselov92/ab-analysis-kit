@@ -391,3 +391,31 @@ class TestRegistry:
     def test_it_refuses_an_empty_server(self):
         with pytest.raises(InvalidRequestError, match="no projects"):
             ProjectRegistry([])
+
+
+class TestEviction:
+    def test_a_pair_held_past_the_limit_is_reopened(self):
+        opened: list[int] = []
+
+        def factory() -> DbSlot:
+            opened.append(1)
+            return _slot()
+
+        pool = DbPool.lazy(factory, size=1, evict_after=0.05)
+        with pool.checkout():
+            pass
+        assert len(opened) == 1
+        with pool.checkout():
+            time.sleep(0.1)  # outlived the limit: the connection is not handed on
+        with pool.checkout():
+            pass
+        assert len(opened) == 2
+
+    def test_without_a_limit_nothing_is_evicted(self):
+        opened: list[int] = []
+        pool = DbPool.lazy(lambda: opened.append(1) or _slot(), size=1)
+        with pool.checkout():
+            time.sleep(0.05)
+        with pool.checkout():
+            pass
+        assert len(opened) == 1

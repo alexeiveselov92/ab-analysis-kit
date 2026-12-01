@@ -14,7 +14,7 @@ Each function wraps one existing library seam and computes nothing itself
 - plans are ``abkit.planning``.
 
 Every database read runs inside one pooled connection
-(``handle.require_pool().checkout()``). A planning call takes the handle's
+(``handle.require_pool().checkout(wait=handle.pool_wait)``). A planning call takes the handle's
 ``plan_limits``. Over a limit it is refused, never clamped (D12).
 """
 
@@ -136,7 +136,7 @@ def get_readout(handle: ProjectHandle, name: str) -> dict[str, Any]:
     experiment = _experiment(handle, name)
     from abkit.notify.dispatch import load_experiment_readout
 
-    with handle.require_pool().checkout() as slot:
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
         loaded = load_experiment_readout(experiment, slot.tables, project=handle.project)
     if loaded is None:
         return {
@@ -189,7 +189,7 @@ def query_series(
     if wanted is None or wanted not in set(experiment.contrast_pairs()):
         declared = [list(p) for p in experiment.contrast_pairs()]
         raise InvalidRequestError(f"pair must be one of the declared pairs {declared}")
-    with handle.require_pool().checkout() as slot:
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
         if not slot.tables.results_table_exists():
             rows: list[dict] = []
         else:
@@ -240,7 +240,7 @@ def get_calibration(handle: ProjectHandle, name: str) -> dict[str, Any]:
     from abkit.tuning.recompute import find_calibration, resolve_fpr_budget
 
     alphas = effective_alphas(experiment, handle.project)
-    with handle.require_pool().checkout() as slot:
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
         aa_rows = (
             slot.tables.get_aa_runs(experiment.name) if slot.tables.aa_runs_table_exists() else []
         )
@@ -331,7 +331,7 @@ def plan_experiment(handle: ProjectHandle, name: str, **options: Any) -> dict[st
         raise InvalidRequestError(
             f"baselines name metrics {name!r} does not compare: {', '.join(unknown)}"
         )
-    with handle.require_pool().checkout() as slot, _planning_refusals():
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot, _planning_refusals():
         result = plan(
             experiment,
             project=handle.project,
@@ -350,7 +350,7 @@ def plan_draft(handle: ProjectHandle, draft: dict[str, Any], **options: Any) -> 
     from abkit.planning import plan_draft as plan
 
     parsed = _draft(draft)
-    with handle.require_pool().checkout() as slot, _planning_refusals():
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot, _planning_refusals():
         result = plan(
             parsed,
             project=handle.project,
@@ -374,7 +374,7 @@ def plan_metric_candidates(
     from abkit.planning import plan_metric_candidates as rank
 
     parsed = _draft(draft)
-    with handle.require_pool().checkout() as slot, _planning_refusals():
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot, _planning_refusals():
         result = rank(
             parsed,
             list(metrics),

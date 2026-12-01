@@ -24,9 +24,10 @@
 > decision layer on every surface (the cut also pinned `statsmodels<0.15`:
 > `0.15.0` returns `nan` from a non-converged `solve_power`). Its record is
 > [m14-implementation-plan.md](../../docs/specs/m14-implementation-plan.md).
-> **M17 is in progress: APP-1, APP-2 and APP-3 are merged** — `abkit/control/`,
-> the layer every door calls; planning as an API; and `abk mcp`, the stdio MCP
-> door (facts below). APP-4…APP-9 are not built yet.
+> **M17 is in progress: APP-1…APP-4 are merged** — `abkit/control/`, the layer
+> every door calls; planning as an API; `abk mcp`, the stdio MCP door; and
+> `abk serve`, the hosted read-only door (facts below). APP-5…APP-9 are not
+> built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -66,6 +67,9 @@ abkit/
                          #   takes an Actor; every attempt an ActionEvent),
                          #   commands (the job argv + selector), actor, errors,
                          #   serialize. Never imports stats/cli (AST-gated)
+  serve/                 # ✅ M17 APP-4: app (the Gate: one token per door,
+                         #   lifespan-only bypass, /health), api_v1 (GET-only,
+                         #   strict query), settings, budget, projects, server
   mcp/                   # ✅ M17 APP-3: declarations (THE tool table, both doors),
                          #   server (the stdio door, FastMCP over control.reads),
                          #   errors; the SDK is the optional `serve` extra
@@ -2081,6 +2085,56 @@ two-process lock race) is deferred to a Docker-equipped environment.
   `warehouse_cost` is declared on the `plan_*` tools for APP-4's per-identity
   budget.
 
+### M17 APP-4 facts an assistant must know (the hosted door)
+
+- **The Gate decides the DOOR by path and admits it only with THAT door's
+  token** (`ABK_SERVE_MCP_TOKEN` → `/mcp`, `ABK_SERVE_WEB_TOKEN` → `/api/v1`;
+  they must differ; a door with no token is closed). Identity comes from a
+  per-door header the service TRUSTS — safe only behind the gateway, which the
+  guide's first paragraph says. Only `lifespan` passes untouched: a websocket
+  is closed (1008) before any door. A TestClient cannot prove that (the MCP
+  app closes an unknown websocket too), so `TestGateUnit` spies on the doors.
+- **`/health` names nothing**: `{status, version}` — no project names, no
+  mode flag (detectkit's leaked both).
+- **The hosted door is `build_server(..., door="hosted", policy=CallPolicy)`**
+  — the same table and error path as stdio; the policy adds the timeout
+  (`anyio.fail_after` + `to_thread.run_sync(abandon_on_cancel=True)` — without
+  `abandon_on_cancel` the timeout cannot fire until the thread returns), the
+  identity (read from `mcp.server.lowlevel.server.request_ctx`), the budget
+  for `warehouse_cost` tools, and a log line.
+- **A timed-out call's query is ended by the DATABASE**: every pooled
+  connection gets `set_statement_timeout(tool_timeout)` (ClickHouse
+  `max_execution_time`, PostgreSQL `statement_timeout`, MySQL
+  `max_execution_time`); a backend without one warns at open. A pair held past
+  2× the timeout is closed on release and reopened lazily (`evict_after`).
+  A backend that REJECTS the variable (MariaDB, old MySQL) still serves; it
+  warns once per project.
+- **The hosted handle never waits for a pool slot** (`ProjectHandle.pool_wait
+  = False`, honoured by every `reads` checkout). If it waited, each request
+  under load would park a thread until its own timeout, then run its query
+  for a client that already had a 504. A full pool is `BusyError` → 503
+  at once.
+- **`InflightLimit` caps abandoned threads.** `abandon_on_cancel` frees the
+  caller and not the thread. The permit is released BY THE WORKER, so a
+  timed-out call keeps counting until its query really ends.
+- **A 504 is the door's own deadline only** (`scope.cancel_called`). A
+  `TimeoutError` raised inside the work is that call's failure: a 500, or an
+  internal tool error.
+- **The Gate also refuses**:
+  - `GET`/`DELETE /mcp` (405: the door is stateless);
+  - a doubled identity header (400: the gateway must replace the header, and
+    an append would let the caller choose who they are);
+  - an MCP body over `--max-body` (413, counted across chunks).
+- **The budget answers 429 + `Retry-After`** (`RateLimitedError`), not 409.
+- **`/api/v1` answers with the SAME `control.reads` as the MCP tools**, GET
+  only, project always in the path; strict query strings (unknown / repeated /
+  malformed → 400 naming what the route takes); 504 on timeout; a bug is a 500
+  naming its type.
+- **The image's context rules are `Dockerfile.dockerignore`**; the root
+  `.dockerignore` is the website's and stays untouched (BuildKit prefers the
+  per-Dockerfile file). The image is non-root, installs `serve`, and is
+  published by `image.yml` on a `v*` tag.
+
 ## The stats core (`abkit.stats`) — the implemented system
 
 **Purity invariant (hard):** numpy/scipy/statsmodels + stdlib only; never
@@ -2304,8 +2358,8 @@ M17 (next) has its design contract —
 [m17-implementation-plan.md](../../docs/specs/m17-implementation-plan.md)
 (APP-1…APP-9: `abkit/control/` extracted from the dashboard, planning as an
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
-exploratory path, writes + proposals, the web) — **APP-1, APP-2 and APP-3
-are merged** (the control layer, planning as an API, the stdio MCP door; facts
+exploratory path, writes + proposals, the web) — **APP-1…APP-4 are merged**
+(the control layer, planning as an API, the stdio and the hosted door; facts
 above); the rest is not built yet;
 M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
