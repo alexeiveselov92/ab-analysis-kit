@@ -156,7 +156,7 @@ the PR rather than silently diverging.
 - **The three single-source bodies tell one story**: (a) the user docs `docs/`
   (rendered to the site), (b) the contributor rules `.claude/rules/`, (c) the
   packaged `init-claude` operator assets `abkit/cli/assets/claude/` (the managed
-  block + 9 rules + 7 skills). The drift gate `tests/docs/test_docs_single_source.py`
+  block + 9 rules + 8 skills). The drift gate `tests/docs/test_docs_single_source.py`
   asserts every packaged operator rule has a published `docs/` home.
 - **Packaging DoD**: the built wheel ships `report.js` + `explore.js` +
   `dashboard.js` (M11) + every `abkit/cli/assets/claude/**` asset, and the
@@ -166,6 +166,9 @@ the PR rather than silently diverging.
   `.github/workflows/ci.yml` (the wheel gate) and
   `tests/e2e/test_release_readiness.py` (the self-contained-bundles check) —
   neither of which is derived from the build config.
+  The **skill count** is hand-maintained in THREE places: `.github/workflows/ci.yml`
+  (the pip-install smoke), `tests/e2e/test_release_readiness.py` (`SKILL_COUNT`) and
+  `tests/cli/test_init_claude.py` (`SKILL_NAMES`) — a new packaged skill touches all three.
 - Layout to keep in mind when touching a release: `cli/assets/claude/` (init-claude
   payload), `abkit/notify/` (`abk test-report` channels), `website/` (the Astro site,
   auto-redeploys on `website/**` push to `main`).

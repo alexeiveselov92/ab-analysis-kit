@@ -304,7 +304,7 @@ def test_nothing_but_the_protocol_reaches_stdout(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     served_registries: list = []
     monkeypatch.setattr(
-        server_mod, "run_stdio", lambda registry: served_registries.append(registry)
+        server_mod, "run_stdio", lambda registry, **_kw: served_registries.append(registry)
     )
     from abkit.cli.commands.mcp import run_mcp
 

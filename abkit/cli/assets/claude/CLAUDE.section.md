@@ -67,6 +67,10 @@ files are installed by `abk init-claude` and track the installed abkit version �
   coverage, and lights the explore calibration chip. This is **not** a config lint.
 - **Size before launch** — use the **`abk-plan`** skill: read-only required-N /
   achievable-MDE / achieved-power at the effective alpha, before an experiment runs.
+- **A breakdown nobody pre-registered** (by platform, country, a cohort) — use the
+  **`abk-explore-locally`** skill: `abk export` (or the server's `get_unit_query`)
+  then `abkit.local.compare_file` / `compare_segments`, with the team's method on
+  this machine. Every number is EXPLORATORY and never the experiment's verdict.
 - **Hit an abkit bug, or have feedback** — once you've ruled out a local config fix
   (see the gotchas below), use the **`abk-feedback`** skill to file a redacted bug
   report, feature request, or comment as a GitHub issue on the upstream repo. It

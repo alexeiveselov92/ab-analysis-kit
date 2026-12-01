@@ -90,6 +90,24 @@ it a warehouse user that can only read. Error text that can carry SQL or a
 server path (a failed history read, a connection error) is withheld from
 replies, which name only the error's type; the details go to the server log.
 
+## SQL and signed settings
+
+- **`--expose-sql`** (off by default; `ABK_SERVE_EXPOSE_SQL`) puts metric SQL in
+  `get_metric` and turns on `get_unit_query`, which returns the SQL behind one
+  cutoff's per-unit data, never the rows. Without it `get_unit_query` is
+  refused: its reply is nothing but SQL, and a metric's query names tables and
+  filters a reader may not have been meant to see. On this door the flag does
+  **not** un-redact error text: a failed read still names only the error's type.
+- **`ABK_SERVE_SETTINGS_SECRET`** (environment only, at least 32 characters,
+  different from both tokens) is the HMAC key `get_method_settings` signs the
+  team's method settings with. The project is signed with the settings, so one
+  key can serve several projects. It never leaves the server, so a laptop can
+  only report a local result's settings as "unchecked". `get_settings_check` is
+  the verification: `verified` (issued here, unaltered) and `current` (still
+  what the experiment is configured with). Neither proves a number was computed
+  with the settings. Without the key, settings are returned unsigned. See
+  [Exploring locally](local.md).
+
 ## A local trial
 
 ```bash

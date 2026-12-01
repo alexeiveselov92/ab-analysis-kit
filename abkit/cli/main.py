@@ -615,7 +615,17 @@ def clean(
     "--expose-sql",
     is_flag=True,
     default=False,
-    help="Include metric SQL in get_metric replies (off by default)",
+    help=("Include metric SQL in get_metric and answer get_unit_query (off by default)"),
+)
+@click.option(
+    "--files-root",
+    type=click.Path(file_okay=False, exists=True),
+    default=None,
+    help=(
+        "The directory the local file tools (get_file_info, query_file_comparison, "
+        "query_file_segments) may read under (default: the served project's root; "
+        "required with several projects; never / or the home directory)"
+    ),
 )
 def mcp(
     projects: tuple[str, ...],
@@ -623,6 +633,7 @@ def mcp(
     exclude: tuple[str, ...],
     profile: str | None,
     expose_sql: bool,
+    files_root: str | None,
 ) -> None:
     """Serve abkit projects to an agent over MCP (stdio, read-only).
 
@@ -632,7 +643,7 @@ def mcp(
     """
     from abkit.cli.commands.mcp import run_mcp
 
-    run_mcp(projects, select, exclude, profile, expose_sql)
+    run_mcp(projects, select, exclude, profile, expose_sql, files_root)
 
 
 @cli.command()
@@ -740,6 +751,15 @@ def mcp(
     help="Largest request body /mcp accepts, in bytes",
 )
 @click.option(
+    "--expose-sql",
+    is_flag=True,
+    envvar="ABK_SERVE_EXPOSE_SQL",
+    help=(
+        "Include metric SQL in get_metric and answer get_unit_query (off: a metric's "
+        "query names tables and filters a reader may not have been meant to see)"
+    ),
+)
+@click.option(
     "--insecure-no-auth",
     is_flag=True,
     help="Open every door without a token — loopback only, for a local trial",
@@ -763,6 +783,7 @@ def serve(
     max_comparisons: int,
     max_inflight: int,
     max_body: int,
+    expose_sql: bool,
     insecure_no_auth: bool,
 ) -> None:
     """Serve projects behind a gateway: /mcp and /api/v1, read-only (m17).
@@ -793,6 +814,7 @@ def serve(
         max_comparisons=max_comparisons,
         max_inflight=max_inflight,
         max_body=max_body,
+        expose_sql=expose_sql,
         insecure_no_auth=insecure_no_auth,
     )
 

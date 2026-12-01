@@ -75,7 +75,7 @@ def resolve_cutoff(
         if not on_grid:
             raise LocalError(
                 f"{experiment.name}/{comparison.metric} has no computed cutoff on the "
-                "current grid — pass --at with one of the grid's cutoffs"
+                "current grid — name one of the grid's cutoffs (`--at` / `at`)"
             )
         return on_grid[-1]
     for cutoff in grid.cutoffs:

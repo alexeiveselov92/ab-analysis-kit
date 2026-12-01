@@ -11,7 +11,13 @@ import click
 def run_serve_command(**options: Any) -> None:
     from abkit.serve.errors import ServeError
     from abkit.serve.server import run_serve
-    from abkit.serve.settings import MCP_TOKEN_ENV, WEB_TOKEN_ENV, ServeSettings, token_from_env
+    from abkit.serve.settings import (
+        MCP_TOKEN_ENV,
+        SETTINGS_SECRET_ENV,
+        WEB_TOKEN_ENV,
+        ServeSettings,
+        token_from_env,
+    )
 
     raw = options.pop("projects")
     # ABK_SERVE_PROJECTS arrives as ONE space-separated string; flags arrive split.
@@ -21,6 +27,7 @@ def run_serve_command(**options: Any) -> None:
             projects=tuple(Path(path) for path in paths),
             mcp_token=token_from_env(MCP_TOKEN_ENV),
             web_token=token_from_env(WEB_TOKEN_ENV),
+            settings_secret=token_from_env(SETTINGS_SECRET_ENV),
             **options,
         )
         run_serve(settings)

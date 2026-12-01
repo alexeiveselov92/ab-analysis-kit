@@ -93,7 +93,7 @@ class TestSettings:
     def test_a_resampling_method_needs_the_sidecar(self, exported_boot):
         settings = read_sidecar(exported_boot.path).settings
         with pytest.raises(LocalError, match="seed"):
-            compare_file(exported_boot.path, settings, sidecar=False)
+            compare_file(exported_boot.path, settings, sidecar=False, stratum_type="int")
 
 
 class TestFiles:
@@ -313,3 +313,86 @@ class TestReviewPins:
                 reproduces_note=None,
                 settings_verified=True,
             )  # type: ignore[call-arg]
+
+
+class TestJoinCovariate:
+    """The pipeline's pre-period rule, transcribed: NULL dropped, absent → 0.0,
+    a unit under several arms keeps the LAST in arm-name order."""
+
+    def _files(self, tmp_path, pre_rows):
+        from abkit.local.files import read_unit_file
+
+        main = tmp_path / "m.csv"
+        main.write_text("unit,variant,value\nu1,a,1.0\nu2,a,2.0\nu3,b,3.0\n")
+        pre = tmp_path / "p.csv"
+        pre.write_text("unit,variant,value\n" + "".join(f"{r}\n" for r in pre_rows))
+        return read_unit_file(main), read_unit_file(pre)
+
+    def _join(self, unit_file, pre):
+        from abkit.local.files import join_covariate
+
+        joined = join_covariate(
+            unit_file,
+            pre,
+            unit_column="unit",
+            covariate_column="covariate",
+            pre_unit="unit",
+            pre_variant="variant",
+            pre_value="value",
+        )
+        return dict(zip(joined.columns["unit"], joined.columns["covariate"], strict=True))
+
+    def test_null_and_absent_both_become_zero(self, tmp_path):
+        main, pre = self._files(tmp_path, ["u1,a,", "u2,a,5.0"])
+        assert self._join(main, pre) == {"u1": 0.0, "u2": 5.0, "u3": 0.0}
+
+    def test_a_unit_under_two_arms_keeps_the_last_arm_by_name(self, tmp_path):
+        main, pre = self._files(tmp_path, ["u1,b,9.0", "u1,a,4.0"])
+        assert self._join(main, pre)["u1"] == 9.0  # 'b' sorts after 'a'
+
+    def test_the_rule_matches_the_pipelines_own_loader(self, tmp_path):
+        """Same rows through load_covariate_from_preperiod's dict-building."""
+        import math
+
+        from abkit.loaders.metric_loader import MetricLoadResult
+
+        main, pre = self._files(tmp_path, ["u1,b,9.0", "u1,a,4.0", "u2,a,", "u3,b,7.5"])
+        ours = self._join(main, pre)
+        # the loader's covariate dict: arms in sorted order, NaN dropped, last wins
+        expected: dict[str, float] = {}
+        for arm in sorted({"a", "b"}):
+            for unit, arm_of, value in (
+                ("u1", "b", 9.0),
+                ("u1", "a", 4.0),
+                ("u2", "a", math.nan),
+                ("u3", "b", 7.5),
+            ):
+                if arm_of == arm and not math.isnan(value):
+                    expected[unit] = value
+        loaded = MetricLoadResult(
+            "m",
+            {
+                "a": __import__("numpy").array(["u1", "u2"], dtype=object),
+                "b": __import__("numpy").array(["u3"], dtype=object),
+            },
+            {"a": {}, "b": {}},
+            {"a": None, "b": None},
+        )
+        loaded.attach_covariate(expected)
+        pipeline = {
+            "u1": loaded.roles_by_variant["a"]["covariate"][0],
+            "u2": loaded.roles_by_variant["a"]["covariate"][1],
+            "u3": loaded.roles_by_variant["b"]["covariate"][0],
+        }
+        assert ours == pipeline
+
+    def test_a_duplicate_within_an_arm_is_refused(self, tmp_path):
+        main, pre = self._files(tmp_path, ["u1,a,1.0", "u1,a,2.0"])
+        with pytest.raises(LocalError, match="twice"):
+            self._join(main, pre)
+
+    def test_a_file_that_already_has_a_covariate_is_refused(self, tmp_path):
+        main, pre = self._files(tmp_path, ["u1,a,1.0"])
+        main.columns["covariate"] = [0.0, 0.0, 0.0]
+        with pytest.raises(LocalError, match="not both"):
+            self._join(main, pre)

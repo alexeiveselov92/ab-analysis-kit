@@ -16,6 +16,10 @@ from abkit.serve.errors import ServeError
 
 MCP_TOKEN_ENV = "ABK_SERVE_MCP_TOKEN"
 WEB_TOKEN_ENV = "ABK_SERVE_WEB_TOKEN"
+#: The HMAC key method settings are signed with (m17 D8). Env-only, like the
+#: tokens, and it never leaves the server: a key on a laptop would let the agent
+#: there sign anything.
+SETTINGS_SECRET_ENV = "ABK_SERVE_SETTINGS_SECRET"
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -31,11 +35,14 @@ class ServeSettings:
     exclude: tuple[str, ...] = ()
     mcp_token: str | None = field(default=None, repr=False)
     web_token: str | None = field(default=None, repr=False)
+    settings_secret: str | None = field(default=None, repr=False)
     #: The header each door reads the person from (the gateway's claim-to-
     #: header email). It may differ per door; ``None`` means "anonymous".
     mcp_identity_header: str | None = None
     web_identity_header: str | None = None
     insecure_no_auth: bool = False
+    #: Metric SQL in replies (get_metric, get_unit_query); off by default.
+    expose_sql: bool = False
     #: Seconds a call may run before the door answers "did not finish" (504
     #: on /api/v1). Every pooled connection gets a server-side statement
     #: timeout no longer than this, so an abandoned query ends too.
@@ -95,6 +102,18 @@ class ServeSettings:
                 "token matched, so one shared token would let either door impersonate "
                 "the other"
             )
+
+        if self.settings_secret is not None:
+            if len(self.settings_secret) < 32:
+                raise ServeError(
+                    f"{SETTINGS_SECRET_ENV} must be at least 32 characters — it is an "
+                    "HMAC key, not a password"
+                )
+            if self.settings_secret in (self.mcp_token, self.web_token):
+                raise ServeError(
+                    f"{SETTINGS_SECRET_ENV} must differ from both door tokens: a token is "
+                    "sent by the gateway on every call, a signing key never leaves here"
+                )
 
     @staticmethod
     def header_key(header: str | None) -> bytes | None:

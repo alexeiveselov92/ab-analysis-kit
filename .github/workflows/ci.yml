@@ -368,7 +368,7 @@ jobs:
           echo "$ver" | grep -qF "$pkgver" || { echo "abk --version ($ver) != package version ($pkgver)"; exit 1; }
 
           # 2) init-claude materializes the managed CLAUDE.md block + the 9
-          #    operator rules + the 7 skills FROM THE INSTALLED WHEEL (this is the
+          #    operator rules + the 8 skills FROM THE INSTALLED WHEEL (this is the
           #    importlib.resources read the source tests cannot cover)
           work=$(mktemp -d)
           /tmp/smoke/bin/abk init-claude -d "$work"
@@ -377,6 +377,6 @@ jobs:
           rules=$(find "$work/.claude/rules/ab-analysis-kit" -name '*.md' | wc -l)
           [ "$rules" -eq 9 ] || { echo "expected 9 operator rules, found $rules"; exit 1; }
           skills=$(find "$work/.claude/skills" -name 'SKILL.md' | wc -l)
-          [ "$skills" -eq 7 ] || { echo "expected 7 skills, found $skills"; exit 1; }
+          [ "$skills" -eq 8 ] || { echo "expected 8 skills, found $skills"; exit 1; }
 
           echo "pip install DoD smoke passed: version + init-claude assets resolve from the installed wheel"

@@ -61,7 +61,7 @@ def list_experiments(handle: ProjectHandle) -> dict[str, Any]:
         row = dict(experiment_row(handle, experiment.name, "all"))
         row.pop("spark", None)
         row.pop("dir", None)
-        if row.get("error") and not handle.expose_sql:
+        if row.get("error") and not handle.errors_exposed:
             # The row builder records "<Type>: <message>", and a warehouse
             # message can quote the metric SQL — withheld unless SQL is exposed.
             row["error"] = f"{str(row['error']).split(':', 1)[0]} (details withheld by this server)"
@@ -399,7 +399,7 @@ def _limits(handle: ProjectHandle) -> Any:
 
     from abkit.planning import PlanLimits
 
-    return replace(handle.plan_limits or PlanLimits(), expose_errors=handle.expose_sql)
+    return replace(handle.plan_limits or PlanLimits(), expose_errors=handle.errors_exposed)
 
 
 #: The library names a refused option by its CLI flag; an agent knows the
@@ -452,3 +452,244 @@ def _manager(slot: Any) -> Any:
     if slot.manager is None:
         raise NotReadyError("this project's connection has no raw manager to plan with")
     return slot.manager
+
+
+# ── the local exploratory path's server half (m17 APP-7b) ───────────────────
+
+
+def _comparison_settings(handle: ProjectHandle, name: str, metric: str) -> tuple[Any, ...]:
+    from abkit.local import LocalError
+    from abkit.local.settings import method_settings, select_comparison
+
+    experiment = _experiment(handle, name)
+    metric_config = handle.metrics.get(metric)
+    if metric_config is None:
+        raise NotFoundError(f"unknown metric {metric!r}")
+    try:
+        comparison = select_comparison(experiment, metric)
+    except LocalError as exc:
+        raise NotFoundError(str(exc)) from exc
+    settings = method_settings(experiment, comparison, metric_config, handle.project)
+    return experiment, comparison, metric_config, settings
+
+
+def _signed(handle: ProjectHandle, settings: dict[str, Any]) -> str | None:
+    from abkit.control.signing import sign_settings
+
+    if not handle.settings_secret:
+        return None
+    return sign_settings(handle.name, settings, handle.settings_secret)
+
+
+_SIGNATURE_NOTE = (
+    "A valid signature proves these settings are the server's, unaltered — not that "
+    "any number was computed with them. Check one with get_settings_check."
+)
+
+
+def get_method_settings(handle: ProjectHandle, name: str, metric: str) -> dict[str, Any]:
+    """The resolved comparison (D8): what a local computation must use, signed.
+
+    Unsigned (``signature: null``) on a door that holds no key — the stdio door.
+    """
+    _e, _c, _m, settings = _comparison_settings(handle, name, metric)
+    signature = _signed(handle, settings)
+    return to_jsonable(
+        {
+            "settings": settings,
+            "signature": signature,
+            "signed": signature is not None,
+            "note": (
+                _SIGNATURE_NOTE
+                if signature is not None
+                else "this server holds no signing key; the settings are unsigned"
+            ),
+        }
+    )
+
+
+def get_settings_check(
+    handle: ProjectHandle, settings: dict[str, Any], signature: str | None
+) -> dict[str, Any]:
+    """Whether *settings* + *signature* are this server's, unaltered (D8).
+
+    ``verified`` is ``None`` on a door with no key: it cannot answer, and saying
+    "False" would accuse a dict nobody here could have checked.
+    """
+    from abkit.control.signing import verify_settings
+
+    if not isinstance(settings, dict):
+        raise InvalidRequestError("settings must be the dict get_method_settings returned")
+    if handle.settings_secret is None:
+        return {
+            "verified": None,
+            "current": None,
+            "note": "this server holds no signing key, so it cannot verify a signature",
+        }
+    verified = bool(signature) and verify_settings(
+        handle.name, settings, signature or "", handle.settings_secret
+    )
+    current = _settings_current(handle, settings) if verified else None
+    if not verified:
+        note = (
+            "NOT this project's settings as the server issued them, or altered since — "
+            "do not present numbers computed with them as the team's method"
+        )
+    elif current:
+        note = "issued by this server for this project, unaltered, and still current"
+    else:
+        note = (
+            "issued by this server for this project and unaltered, but the experiment's "
+            "configuration has changed since — they are no longer the team's method"
+        )
+    return {"verified": verified, "current": current, "note": note}
+
+
+def _settings_current(handle: ProjectHandle, settings: dict[str, Any]) -> bool:
+    """Whether *settings* still equal what the config resolves to now.
+
+    A signature proves issuance, not freshness: a dict signed before an alpha
+    or method change keeps verifying, so the check also re-resolves it.
+    """
+    try:
+        _e, _c, _m, now = _comparison_settings(
+            handle, str(settings.get("experiment")), str(settings.get("metric"))
+        )
+    except NotFoundError:
+        return False
+    return bool(now == settings)
+
+
+def get_unit_query(
+    handle: ProjectHandle, name: str, metric: str, at: str | None = None
+) -> dict[str, Any]:
+    """The SQL that yields one cutoff's per-unit file, never the rows (D7).
+
+    ``metric_sql`` is the cumulative window exactly as ``abk run`` renders it;
+    ``preperiod_sql`` (CUPED from a pre-period only) is the covariate render,
+    joined by ``join_rule``. The caller runs both through a warehouse tool of
+    their own, saves the results, writes ``sidecar`` next to the metric file as
+    ``<file>.abk.json`` and calls ``compare_file`` (``covariate_file=`` for the
+    pre-period result). Built on the render-only cohort path: one ``LIMIT 1``
+    probe at most, never a cohort snapshot (review #11). SQL-bearing, so it is
+    refused unless this door exposes SQL (review #12).
+    """
+    from datetime import datetime, timedelta
+
+    from abkit.compute.unit_export import resolve_cutoff
+    from abkit.loaders.exposure_source import EmptyCohortError, build_cohort_backend
+    from abkit.local import LocalError, Sidecar
+    from abkit.local.settings import check_settings
+
+    if not handle.expose_sql:
+        raise InvalidRequestError(
+            "this server does not expose SQL, and get_unit_query returns nothing else — "
+            "ask its operator to start it with --expose-sql, or use `abk export`"
+        )
+    experiment, comparison, metric_config, settings = _comparison_settings(handle, name, metric)
+    try:
+        check_settings(settings)
+    except LocalError as exc:
+        raise InvalidRequestError(str(exc)) from exc
+    at_ts = None
+    if at is not None:
+        try:
+            at_ts = datetime.fromisoformat(at.strip().removesuffix("Z"))
+        except ValueError as exc:
+            raise InvalidRequestError(f"at: {at!r} is not an ISO UTC instant") from exc
+        if at_ts.tzinfo is not None:
+            if at_ts.utcoffset() != timedelta(0):
+                raise InvalidRequestError(
+                    "at: give the cutoff as a UTC instant ('Z', '+00:00' or no offset)"
+                )
+            at_ts = at_ts.replace(tzinfo=None)
+
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
+        try:
+            cutoff = resolve_cutoff(experiment, handle.project, slot.tables, comparison, at_ts)
+        except LocalError as exc:
+            raise InvalidRequestError(str(exc)) from exc
+        grid = experiment.grid(limit=handle.project.limits.max_looks)
+        try:
+            backend, _ = build_cohort_backend(
+                _manager(slot), experiment, handle.project_root, grid, render_only=True
+            )
+        except EmptyCohortError as exc:
+            raise NotReadyError(str(exc)) from exc
+        metric_sql, preperiod_sql = backend.render_cutoff(
+            comparison,
+            metric_config,
+            metric_config.get_query_text(handle.project_root),
+            grid,
+            cutoff,
+        )
+
+    role_map = metric_config.columns.role_map()
+    columns = {"unit": experiment.unit_key, "variant": role_map["variant"]}
+    columns.update({role: col for role, col in role_map.items() if role != "variant"})
+    covariate_from = None
+    join_rule = None
+    if preperiod_sql is not None:
+        covariate_from = {
+            "unit": experiment.unit_key,
+            "variant": role_map["variant"],
+            "value": role_map["value"],
+        }
+        join_rule = {
+            "kind": "left join on the unit",
+            "metric_unit": experiment.unit_key,
+            "preperiod_value": role_map["value"],
+            "absent_or_null": 0.0,
+            "text": (
+                "Each unit of the metric result takes its pre-period value as the "
+                "covariate; a unit with no pre-period row, or a NULL value, takes 0.0. "
+                "compare_file(covariate_file=<the pre-period result>) applies this."
+            ),
+        }
+    signature = _signed(handle, settings)
+    sidecar = Sidecar(
+        experiment=experiment.name,
+        metric=metric_config.name,
+        end_ts=cutoff.end_ts,
+        pairs=settings["pairs"],
+        n_samples=comparison.method.params.get("n_samples"),
+        min_units_per_arm=settings["min_units_per_arm"],
+        covariate_joined=bool(settings["uses_covariate"]),
+        stratum_column=role_map.get("stratum"),
+        stratum_type=None,
+        settings=settings,
+        columns=columns,
+        rows=None,
+        rows_note="the server returns SQL, not rows — nothing is certified",
+        covariate_from=covariate_from,
+        signature=signature,
+    )
+    return to_jsonable(
+        {
+            "experiment": experiment.name,
+            "metric": metric_config.name,
+            "end_ts": cutoff.end_ts.isoformat() + "Z",
+            "metric_sql": metric_sql,
+            "preperiod_sql": preperiod_sql,
+            "join_rule": join_rule,
+            "unit_sort": (
+                "none needed: compare_file sorts each arm by the unit key as text, the "
+                "order the pipeline's resampling indexes"
+            ),
+            "columns": columns,
+            "stratum_note": (
+                "a CSV turns the stratum into text; pass stratum_type= to compare_file "
+                "(or save as Parquet) when the stratum is a number, or a stratified "
+                "resample is a different draw"
+                if role_map.get("stratum")
+                else None
+            ),
+            "sidecar": sidecar.to_dict(),
+            "settings": settings,
+            "signature": signature,
+            "note": (
+                "Exploratory input. Run the SQL with your own warehouse access; this "
+                "server never returns rows. Numbers computed from it are not a decision."
+            ),
+        }
+    )

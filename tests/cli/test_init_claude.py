@@ -16,7 +16,8 @@ from click.testing import CliRunner
 from abkit.cli.commands.init_claude import _BLOCK_RE, _assets_root, run_init_claude
 from abkit.cli.main import cli
 
-# The 9 operator rules and 7 skills abkit ships (cli-and-dx.md §5 / m6 plan D1).
+# The 9 operator rules and 8 skills abkit ships (cli-and-dx.md §5 / m6 plan D1; m17
+# APP-7b added abk-explore-locally).
 RULE_FILES = {
     "overview.md",
     "cli.md",
@@ -36,6 +37,7 @@ SKILL_NAMES = {
     "abk-validate",
     "abk-plan",
     "abk-feedback",
+    "abk-explore-locally",
 }
 
 

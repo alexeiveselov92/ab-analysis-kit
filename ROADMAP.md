@@ -1066,7 +1066,10 @@ hosted read-only) and APP-7a (the local library path), which can run in parallel
 `abk serve`, the hosted read-only door (`/mcp` + `/api/v1`, one token per door, timeouts,
 pool, budgets, the image). ✅ **APP-7a** — the local library path (`abkit.local`:
 `compare_file`, `compare_segments`, `settings_for`; `abk export` with a certifying sidecar;
-parity proven per family at rel 1e-9). With APP-7b it completes the `0.10.0` cut.
+parity proven per family at rel 1e-9). ✅ **APP-7b** — the server half: `get_unit_query`
+(SQL, never rows, on a render-only cohort path), signed settings (`get_method_settings` /
+`get_settings_check`, project-bound, with `current`), the stdio local file tools under
+`--files-root`, and the `abk-explore-locally` skill. That completes the `0.10.0` cut.
 
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the
