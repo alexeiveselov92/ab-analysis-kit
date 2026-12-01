@@ -13,8 +13,9 @@ and a file alone carries none of the first five.
 
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import MISSING, asdict, dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -48,34 +49,71 @@ class Sidecar:
     #: that the file reproduces them; ``None`` otherwise (see ``rows_note``)
     rows: dict[str, dict[str, Any]] | None = None
     rows_note: str | None = None
+    #: sha256 of the data file as written, and its row count — a file edited
+    #: after export (or a re-export that failed half way) no longer matches,
+    #: and nothing then claims to reproduce the row it describes
+    file_sha256: str | None = None
+    file_rows: int | None = None
     abkit_version: str | None = None
+    #: reserved for the hosted door (m17 APP-7b): the signature it issues
+    signature: str | None = None
+    #: keys this version does not know, kept verbatim — a newer writer may add
+    #: one (format 1 is additive-only) without breaking an older reader
+    extra: dict[str, Any] = field(default_factory=dict)
     format: int = SIDECAR_FORMAT
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        extra = data.pop("extra")
         data["end_ts"] = self.end_ts.isoformat()
-        return data
+        return {**extra, **data}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Sidecar:
         if not isinstance(data, dict):
             raise LocalError("a sidecar is a JSON object")
-        if data.get("format") != SIDECAR_FORMAT:
+        if "format" not in data:
             raise LocalError(
-                f"sidecar format {data.get('format')!r} is not {SIDECAR_FORMAT} — "
+                "not an abkit sidecar (no 'format' key) — to read a file with other "
+                "column names, pass columns= to compare_file instead"
+            )
+        if data["format"] != SIDECAR_FORMAT:
+            raise LocalError(
+                f"sidecar format {data['format']!r} is not {SIDECAR_FORMAT} — "
                 "it was written by a different abkit version"
             )
+        known = {f.name for f in fields(cls)} - {"extra"}
+        values = {k: v for k, v in data.items() if k in known}
+        extra = {k: v for k, v in data.items() if k not in known}
+        missing = [
+            f.name
+            for f in fields(cls)
+            if f.name in known
+            and f.name not in values
+            and f.default is MISSING
+            and f.default_factory is MISSING
+        ]
+        if missing:
+            raise LocalError(f"the sidecar is missing {', '.join(missing)}")
         try:
-            fields = dict(data)
-            fields["end_ts"] = datetime.fromisoformat(str(fields["end_ts"]))
-            return cls(**fields)
-        except (KeyError, TypeError, ValueError) as exc:
+            values["end_ts"] = datetime.fromisoformat(str(values["end_ts"]))
+            return cls(**values, extra=extra)
+        except (TypeError, ValueError) as exc:
             raise LocalError(f"the sidecar is malformed: {exc}") from exc
 
     def write(self, file_path: str | Path) -> Path:
         path = sidecar_path(file_path)
         path.write_text(json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n", "utf-8")
         return path
+
+
+def file_digest(path: str | Path) -> str:
+    """The sha256 of a file's bytes (what the sidecar's ``file_sha256`` holds)."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def read_sidecar(path: str | Path) -> Sidecar:
@@ -92,4 +130,11 @@ def read_sidecar(path: str | Path) -> Sidecar:
     return Sidecar.from_dict(data)
 
 
-__all__ = ["SIDECAR_FORMAT", "SIDECAR_SUFFIX", "Sidecar", "read_sidecar", "sidecar_path"]
+__all__ = [
+    "SIDECAR_FORMAT",
+    "SIDECAR_SUFFIX",
+    "Sidecar",
+    "file_digest",
+    "read_sidecar",
+    "sidecar_path",
+]

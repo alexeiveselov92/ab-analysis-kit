@@ -9,8 +9,11 @@ first is computed by the code under test and could agree with itself.
 
 from __future__ import annotations
 
-from datetime import timedelta
+import uuid
+from datetime import date, timedelta
+from decimal import Decimal
 
+import numpy as np
 import pytest
 from synthetic_ab import (
     METRICS,
@@ -29,7 +32,7 @@ from abkit.compute.unit_export import export_cutoff
 from abkit.config import ExperimentConfig, MetricConfig, ProjectConfig
 from abkit.database.internal_tables import InternalTablesManager
 from abkit.local import LocalError, compare_file, read_sidecar
-from abkit.local.files import read_unit_file
+from abkit.local.files import normalize_strata, read_unit_file
 
 
 class EnrichedWarehouse(SyntheticWarehouse):
@@ -212,14 +215,69 @@ def test_live_data_that_moved_claims_no_parity(tmp_path):
     assert result.reproduces_row is None
 
 
-def test_a_tampered_file_is_caught(tmp_path):
+def test_a_changed_file_claims_nothing(tmp_path):
     warehouse, tables, experiment = _setup({"name": "t-test"}, "arpu")
     out = _export(tmp_path, warehouse, tables, experiment)
     text = out.path.read_text().splitlines()
     unit, arm, value = text[1].split(",")
     text[1] = ",".join([unit, arm, repr(float(value) + 1.0)])
     out.path.write_text("\n".join(text) + "\n")
-    assert compare_file(out.path).reproduces_row is False
+    result = compare_file(out.path)
+    assert result.reproduces_row is None and "digest" in result.reproduces_note
+
+
+def test_false_means_this_install_computes_otherwise(tmp_path):
+    """The unchanged file under its own settings, against recorded numbers it
+    does not give — what a version skew looks like (simulated by editing the
+    recorded row, the one input the check cannot authenticate)."""
+    warehouse, tables, experiment = _setup({"name": "t-test"}, "arpu")
+    out = _export(tmp_path, warehouse, tables, experiment)
+    data = read_sidecar(out.path).to_dict()
+    [key] = data["rows"]
+    data["rows"][key]["effect"] *= 1.001
+    result = compare_file(out.path, sidecar=data)
+    assert (
+        result.reproduces_row is False
+        and "computes the method differently" in result.reproduces_note
+    )
+
+
+def test_an_empty_cutoff_exports_a_file_compare_file_reads(tmp_path):
+    """The header comes from the SETTINGS: an export at a cutoff with no rows
+    used to drop the covariate column and then fail to read back."""
+    metric, method = FAMILIES["cuped"]
+    warehouse, tables, experiment = _setup(method, metric)
+    warehouse.events["user_revenue"] = [
+        e for e in warehouse.events["user_revenue"] if e[2] < START  # pre-period only
+    ]
+    out = _export(tmp_path, warehouse, tables, experiment)
+    assert read_unit_file(out.path).columns.keys() >= {"covariate"}
+    assert all(p.withheld for p in compare_file(out.path).pairs)
+
+
+@pytest.mark.parametrize(
+    ("raw", "kind"),
+    [
+        ([Decimal("1"), Decimal("12"), Decimal("3")], "int"),
+        ([Decimal("1.5"), Decimal("12.25")], "float"),
+        ([date(2024, 7, 1), date(2024, 6, 30)], "str"),
+        ([np.bool_(True), np.bool_(False)], "bool"),
+        ([np.int64(10), np.int64(9)], "int"),
+        ([uuid.UUID(int=2), uuid.UUID(int=10)], "str"),
+    ],
+)
+def test_warehouse_stratum_types_are_carried_in_order(raw, kind):
+    stratum_type, plain = normalize_strata(raw)
+    assert stratum_type == kind
+    # order-preserving: sorting the written values sorts the originals the same way
+    assert sorted(range(len(raw)), key=plain.__getitem__) == sorted(
+        range(len(raw)), key=lambda i: raw[i]
+    )
+
+
+def test_a_stratum_mapping_that_would_merge_values_is_refused():
+    with pytest.raises(LocalError, match="merge"):
+        normalize_strata([Decimal("0.1000000000000000000001"), Decimal("0.1")])
 
 
 def test_the_file_is_in_canonical_unit_order(tmp_path):
@@ -234,3 +292,79 @@ def test_the_file_is_in_canonical_unit_order(tmp_path):
             if v == arm
         ]
         assert units == sorted(units)
+
+
+def test_rows_written_by_the_incremental_read_path_reproduce(tmp_path):
+    """The DoD's incremental leg, with the PATH proven rather than assumed (the
+    PERF-1 lesson: a scaffold default once made an on-vs-off gate compare a
+    path with itself). The run must have taken the additive read for every
+    look, with no fallback, before its rows mean anything here."""
+    project = ProjectConfig.model_validate(
+        {"name": "p", "default_profile": "dev", "compute": {"incremental_reads": True}}
+    )
+    warehouse = EnrichedWarehouse()
+    seed_cohort(warehouse)
+    seed_all_events(warehouse)
+    tables = InternalTablesManager(warehouse)
+    experiment = ExperimentConfig.model_validate(
+        experiment_payload("exp", "arpu", {"name": "t-test"})
+    )
+    from synthetic_ab import NOW
+
+    from abkit.pipeline import run_experiment
+
+    outcome = run_experiment(experiment, ALL_METRICS, project, warehouse, tables, now_utc=NOW)
+    assert outcome.status == "completed", outcome.error
+    assert outcome.additive.enabled and outcome.additive.looks_computed > 0
+    assert outcome.additive.fallbacks == 0
+    rows = persisted(tables, experiment, "arpu")
+    for cutoff in experiment.grid().cutoffs:
+        out = _export(tmp_path, warehouse, tables, experiment, at=cutoff.end_ts, project=project)
+        assert out.certified, out.note
+        result = compare_file(out.path)
+        assert result.reproduces_row is True
+        [pair] = result.pairs
+        for field in FIELDS:
+            assert_close(getattr(pair, field), rows[("control", "treatment", cutoff.end_ts)][field])
+
+
+def test_a_failed_reexport_leaves_the_previous_pair_intact(tmp_path, monkeypatch):
+    import abkit.compute.unit_export as unit_export
+
+    warehouse, tables, experiment = _setup({"name": "t-test"}, "arpu")
+    out = _export(tmp_path, warehouse, tables, experiment)
+    before = (out.path.read_bytes(), out.sidecar.read_bytes())
+
+    def boom(*_a, **_k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(unit_export, "file_digest", boom)
+    first = experiment.grid().cutoffs[0].end_ts
+    with pytest.raises(RuntimeError):
+        _export(tmp_path, warehouse, tables, experiment, at=first)
+    assert (out.path.read_bytes(), out.sidecar.read_bytes()) == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["unit.csv", "unit.csv.abk.json"]
+
+
+def test_a_crash_between_the_renames_never_pairs_new_data_with_an_old_sidecar(
+    tmp_path, monkeypatch
+):
+    import abkit.compute.unit_export as unit_export
+
+    warehouse, tables, experiment = _setup({"name": "t-test"}, "arpu")
+    out = _export(tmp_path, warehouse, tables, experiment)
+    real_replace = unit_export.os.replace
+    calls = []
+
+    def replace(src, dst):
+        calls.append(dst)
+        if len(calls) == 2:  # the sidecar's rename
+            raise OSError("power cut")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(unit_export.os, "replace", replace)
+    first = experiment.grid().cutoffs[0].end_ts
+    with pytest.raises(OSError):
+        _export(tmp_path, warehouse, tables, experiment, at=first)
+    # the new data landed; the previous export's sidecar did NOT survive beside it
+    assert not out.sidecar.exists()

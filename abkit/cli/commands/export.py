@@ -7,7 +7,7 @@ experiment and comparison, opens a connection and prints what was written.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import click
@@ -20,8 +20,21 @@ from abkit.config import select_experiments
 def _parse_at(at: str | None) -> datetime | None:
     if at is None:
         return None
+    text = at.strip()
     try:
-        value = datetime.fromisoformat(at.strip())
+        date.fromisoformat(text)
+        is_date = True
+    except ValueError:
+        is_date = False
+    if is_date:
+        # A bare date is LOCAL midnight everywhere in the config (m10 D6), and a
+        # cutoff here is a UTC instant — reading it either way would be a guess.
+        raise click.BadParameter(
+            f"{at!r} is a date; give the cutoff's full UTC instant " "(e.g. '2024-07-03 00:00:00')",
+            param_hint="--at",
+        )
+    try:
+        value = datetime.fromisoformat(text)
     except ValueError as exc:
         raise click.BadParameter(
             f"{at!r} is not an ISO timestamp (e.g. '2024-07-03 00:00:00')", param_hint="--at"
@@ -38,7 +51,6 @@ def _parse_at(at: str | None) -> datetime | None:
 def run_export(
     select: str,
     metric: str,
-    method: str | None,
     at: str | None,
     out: str,
     profile: str | None,
@@ -52,6 +64,8 @@ def run_export(
     out_path = Path(out)
     if out_path.suffix.lower() not in (".csv", ".parquet"):
         raise click.BadParameter("write a .csv or a .parquet file", param_hint="--out")
+    if not out_path.absolute().parent.is_dir():
+        raise click.BadParameter(f"{out_path.parent}: no such directory", param_hint="--out")
 
     context = load_project_context(require_profiles=True)
     selected, warnings = select_experiments(context.root, (select,))
@@ -67,7 +81,7 @@ def run_export(
     if metric_config is None:
         raise click.BadParameter(f"no metric {metric!r} in this project", param_hint="--metric")
     try:
-        comparison = select_comparison(experiment, metric, method)
+        comparison = select_comparison(experiment, metric)
     except LocalError as exc:
         raise click.BadParameter(str(exc), param_hint="--metric") from exc
 
@@ -89,6 +103,10 @@ def run_export(
         )
     except LocalError as exc:
         raise click.ClickException(str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - a warehouse or load failure, named
+        raise click.ClickException(
+            f"export failed ({type(exc).__name__}): {exc} — no file was written"
+        ) from exc
     finally:
         manager.close()
 

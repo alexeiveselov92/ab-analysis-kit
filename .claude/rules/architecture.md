@@ -24,10 +24,11 @@
 > decision layer on every surface (the cut also pinned `statsmodels<0.15`:
 > `0.15.0` returns `nan` from a non-converged `solve_power`). Its record is
 > [m14-implementation-plan.md](../../docs/specs/m14-implementation-plan.md).
-> **M17 is in progress: APP-1…APP-4 are merged** — `abkit/control/`, the layer
-> every door calls; planning as an API; `abk mcp`, the stdio MCP door; and
-> `abk serve`, the hosted read-only door (facts below). APP-5…APP-9 are not
-> built yet.
+> **M17 is in progress: APP-1…APP-4 and APP-7a are merged** — `abkit/control/`,
+> the layer every door calls; planning as an API; `abk mcp`, the stdio MCP door;
+> `abk serve`, the hosted read-only door; and `abkit/local/` + `abk export`, the
+> local exploratory path (facts below). APP-5, APP-6, APP-7b, APP-8 and APP-9
+> are not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -70,6 +71,11 @@ abkit/
   serve/                 # ✅ M17 APP-4: app (the Gate: one token per door,
                          #   lifespan-only bypass, /health), api_v1 (GET-only,
                          #   strict query), settings, budget, projects, server
+  local/                 # ✅ M17 APP-7a: the local exploratory path — files
+                         #   (read/write per-unit CSV|Parquet, normalize_strata),
+                         #   sidecar, settings (method_settings, settings_for),
+                         #   compare (compare_file, compare_segments,
+                         #   ExploratoryResult); opens no warehouse
   mcp/                   # ✅ M17 APP-3: declarations (THE tool table, both doors),
                          #   server (the stdio door, FastMCP over control.reads),
                          #   errors; the SDK is the optional `serve` extra
@@ -2134,6 +2140,46 @@ two-process lock race) is deferred to a Docker-equipped environment.
   `.dockerignore` is the website's and stays untouched (BuildKit prefers the
   per-Dockerfile file). The image is non-root, installs `serve`, and is
   published by `image.yml` on a `v*` tag.
+
+### M17 APP-7a facts an assistant must know (the local path)
+
+- **`pipeline.analyze.compare_pairs` is the ONE per-pair body.**
+  `analyze_cutoff` and `abkit.local` both call it. Never re-implement a test,
+  the seed rule or the `min_units_per_arm` gate on the local side: parity holds
+  by construction. The paired-design refusal is in it, because a local settings
+  dict never passed level 2.
+- **A file reproduces only in the pipeline's unit order.** `to_loaded` re-sorts
+  each arm by `str(unit)` (the `load_metric` order the bootstrap indexes), so a
+  caller's unsorted file computes the same draw. Floats are written with
+  `repr` and read back as the same double.
+- **A stratum's TYPE matters.** `np.unique` sorts, and `"10" < "2"`. The
+  sidecar carries `stratum_type`, and `normalize_strata` maps warehouse types
+  order-preserving and injective (NUMERIC to a number, a date to ISO text, a
+  UUID to text) or refuses. Reading int strata as strings is a different draw,
+  and a test proves that it is.
+- **The export certifies the file READ BACK, not the load.** Only a read-back
+  sees a round-trip defect. The header follows the settings
+  (`uses_covariate`/`has_stratum`), never the data, because an empty cutoff
+  carries no covariate array.
+- **The pair is written atomically.** Temporary names are renamed into place,
+  and the old sidecar is removed first. A test kills the second rename and
+  asserts that no old sidecar survives beside new data.
+- **`reproduces_row` is a self-consistency check of an UNSIGNED pair.**
+  - `True`/`False` only for an unchanged file (`file_sha256`) under its own
+    settings and columns; otherwise `None`.
+  - `False` means the install computes differently, or the recorded rows were
+    edited. It is evidence about the install, not about the warehouse.
+  - A p-value is compared with `abs_tol=0`.
+- **The exploratory marker is fields, and none of them can be set by a caller:**
+  `exploratory`, `decision_valid` and `settings_verified` are all
+  `init=False`.
+- **A local result marks itself exploratory**, with `decision_valid=False` as a
+  field (D10).
+- **`abk export` is read-only like `verify-incremental`.**
+  - It opens the connection with `ensure_locations=False` and takes no lock.
+  - It calls `build_cohort_backend(with_snapshot=False)`.
+  - It refuses the always-valid mode, and refuses a bare-date `--at` (a date in
+    the config is local midnight; a cutoff here is UTC).
 
 ## The stats core (`abkit.stats`) — the implemented system
 

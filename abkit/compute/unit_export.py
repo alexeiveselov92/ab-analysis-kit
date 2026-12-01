@@ -17,6 +17,10 @@ says so and ``reproduces_row`` stays ``None``: parity is not claimed there.
 
 from __future__ import annotations
 
+import dataclasses
+import json
+import os
+import secrets
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -29,11 +33,17 @@ from abkit.core.period_planner import Cutoff
 from abkit.database.internal_tables import InternalTablesManager
 from abkit.database.manager import BaseDatabaseManager
 from abkit.loaders.exposure_source import build_cohort_backend
-from abkit.local.compare import PairResult, numbers_match, pair_key, persisted_numbers
+from abkit.local.compare import (
+    PairResult,
+    numbers_match,
+    pair_key,
+    pairs_from_file,
+    persisted_numbers,
+)
 from abkit.local.errors import LocalError
-from abkit.local.files import write_unit_file
-from abkit.local.settings import method_settings
-from abkit.local.sidecar import Sidecar, sidecar_path
+from abkit.local.files import read_unit_file, write_unit_file
+from abkit.local.settings import check_settings, method_settings
+from abkit.local.sidecar import Sidecar, file_digest, sidecar_path
 
 
 @dataclass(frozen=True)
@@ -122,35 +132,26 @@ def export_cutoff(
     project_root: Path | None,
     at: datetime | None = None,
 ) -> ExportOutcome:
-    """Write *out* and its sidecar for one (comparison, cutoff)."""
-    from abkit.pipeline.analyze import analyze_cutoff, effective_alphas  # noqa: PLC0415
+    """Write *out* and its sidecar for one (comparison, cutoff).
 
+    Both files land ATOMICALLY and as a pair: each is written under a temporary
+    name and renamed into place only once both are complete, and a sidecar left
+    by an earlier export is removed before the new data file appears. A failed
+    re-export therefore never leaves new data beside an old sidecar (an old
+    cutoff, old certified rows, an old seed). The sidecar also records the data
+    file's sha256, so a file edited afterwards stops claiming a reproduction.
+    """
+    out = Path(out)
+    if not out.parent.is_dir():
+        raise LocalError(f"{out.parent}: no such directory")
     settings = method_settings(experiment, comparison, metric, project)
-    if settings["ci_kind"] == "always_valid":
-        raise LocalError(
-            f"{experiment.name}/{metric.name} runs under the sequential (always-valid) "
-            "mode, whose width is anchored at the series' first usable look — an export "
-            "of one cutoff cannot be compared against it"
-        )
+    check_settings(settings)  # the sequential (always-valid) refusal lives there
     cutoff = resolve_cutoff(experiment, project, tables, comparison, at)
     grid = experiment.grid(limit=project.limits.max_looks)
     backend, _ = build_cohort_backend(manager, experiment, project_root, grid)
     metric_sql = metric.get_query_text(project_root)
     loaded = backend.load_cutoff(comparison, metric, metric_sql, grid, cutoff)
 
-    written = write_unit_file(
-        out, loaded, metric_type=metric.type, variants=experiment.assignment.variants
-    )
-    outcomes = analyze_cutoff(
-        experiment,
-        comparison,
-        metric,
-        loaded,
-        cutoff.end_ts,
-        effective_alphas(experiment, project),
-        project,
-    )
-    pairs = [PairResult.from_outcome(o) for o in outcomes]
     persisted: list[dict[str, Any]] = []
     if tables.results_table_exists():
         persisted = [
@@ -160,29 +161,57 @@ def export_cutoff(
             )
             if row["end_ts"] == cutoff.end_ts
         ]
-    rows, note = _certify(settings, pairs, persisted)
 
-    names = {c: c for c in written["columns"]}
-    sidecar = Sidecar(
-        experiment=experiment.name,
-        metric=metric.name,
-        end_ts=cutoff.end_ts,
-        pairs=settings["pairs"],
-        n_samples=comparison.method.params.get("n_samples"),
-        min_units_per_arm=settings["min_units_per_arm"],
-        covariate_joined=written["covariate_joined"],
-        stratum_column=written["stratum_column"],
-        stratum_type=written["stratum_type"],
-        settings=settings,
-        columns=names,
-        rows=rows,
-        rows_note=note,
-        abkit_version=__version__,
-    )
-    sidecar.write(out)
+    token = secrets.token_hex(6)
+    tmp_data = out.with_name(f".{out.stem}.{token}.partial{out.suffix}")
+    tmp_sidecar = out.with_name(f".{out.name}.{token}.partial.json")
+    final_sidecar = sidecar_path(out)
+    try:
+        written = write_unit_file(
+            tmp_data,
+            loaded,
+            metric_type=metric.type,
+            variants=experiment.assignment.variants,
+            with_covariate=bool(settings["uses_covariate"]),
+            with_stratum=bool(settings["has_stratum"]),
+        )
+        sidecar = Sidecar(
+            experiment=experiment.name,
+            metric=metric.name,
+            end_ts=cutoff.end_ts,
+            pairs=settings["pairs"],
+            n_samples=comparison.method.params.get("n_samples"),
+            min_units_per_arm=settings["min_units_per_arm"],
+            covariate_joined=written["covariate_joined"],
+            stratum_column=written["stratum_column"],
+            stratum_type=written["stratum_type"],
+            settings=settings,
+            columns={c: c for c in written["columns"]},
+            file_sha256=file_digest(tmp_data),
+            file_rows=written["rows"],
+            abkit_version=__version__,
+        )
+        # Certify the FILE, through the path compare_file runs — not the
+        # in-memory load: only a read-back can see a round-trip defect (a
+        # column the header lacks, a stratum that came back another type).
+        pairs = pairs_from_file(read_unit_file(tmp_data), settings, sidecar)
+        rows, note = _certify(settings, list(pairs), persisted)
+        sidecar = dataclasses.replace(sidecar, rows=rows, rows_note=note)
+        tmp_sidecar.write_text(
+            json.dumps(sidecar.to_dict(), indent=2, sort_keys=True) + "\n", "utf-8"
+        )
+        # the old sidecar goes FIRST: a crash between the two renames then
+        # leaves new data with no sidecar (nothing claimed), never with the
+        # previous export's (a wrong cutoff, wrong rows, a wrong seed)
+        final_sidecar.unlink(missing_ok=True)
+        os.replace(tmp_data, out)
+        os.replace(tmp_sidecar, final_sidecar)
+    finally:
+        tmp_data.unlink(missing_ok=True)
+        tmp_sidecar.unlink(missing_ok=True)
     return ExportOutcome(
         path=out,
-        sidecar=sidecar_path(out),
+        sidecar=final_sidecar,
         rows=written["rows"],
         end_ts=cutoff.end_ts,
         certified=rows is not None,

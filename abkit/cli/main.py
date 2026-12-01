@@ -501,17 +501,12 @@ def verify_incremental(
 @click.option("--select", "-s", "select", required=True, help="The experiment (name or YAML path)")
 @click.option("--metric", required=True, help="The comparison's metric")
 @click.option(
-    "--method",
-    default=None,
-    help="The comparison's method, when several compare the same metric",
-)
-@click.option(
     "--at",
     "at",
     default=None,
     help=(
-        "The cutoff to export, as its UTC end instant (e.g. '2024-07-03 00:00:00'); "
-        "default: the latest computed cutoff"
+        "The cutoff to export, as its UTC end instant (e.g. '2024-07-03 00:00:00' — "
+        "a full timestamp, not a bare date); default: the latest computed cutoff"
     ),
 )
 @click.option(
@@ -521,9 +516,7 @@ def verify_incremental(
     help="The per-unit file to write (.csv, or .parquet with the [parquet] extra)",
 )
 @click.option("--profile", help="Profile name (default: profiles.yml default_profile)")
-def export(
-    select: str, metric: str, method: str | None, at: str | None, out: str, profile: str | None
-) -> None:
+def export(select: str, metric: str, at: str | None, out: str, profile: str | None) -> None:
     """Write one cutoff's per-unit data for local exploration.
 
     The file has one row per unit (arm, metric columns, the CUPED covariate
@@ -535,7 +528,7 @@ def export(
     """
     from abkit.cli.commands.export import run_export
 
-    run_export(select, metric, method, at, out, profile)
+    run_export(select, metric, at, out, profile)
 
 
 @cli.command(name="test-report")

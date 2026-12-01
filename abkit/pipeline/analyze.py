@@ -243,6 +243,15 @@ def compare_pairs(
     ``None`` refuses a resampling method rather than drawing an unanchored seed.
     """
     method_cls = get_method_class(method_name)
+    if method_cls.is_paired:
+        # Here as well as in analyze_cutoff: this body is also the local path's,
+        # whose settings never passed level-2 validation, and a paired method
+        # over two independent arms pairs units by POSITION — a confident,
+        # meaningless number.
+        raise AnalyzeError(
+            f"method '{method_name}' is a paired design — it needs one unit observed "
+            "under both arms, not two independent arms"
+        )
     needs_seed = any(spec.name == "seed" for spec in method_cls.param_specs)
     if needs_seed and seed_for is None:
         raise AnalyzeError(

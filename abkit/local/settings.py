@@ -89,6 +89,22 @@ def check_settings(settings: dict[str, Any]) -> None:
             f"settings format {settings['format']!r} is not {SETTINGS_FORMAT} — "
             "they were made by a different abkit version"
         )
+    pairs = settings["pairs"]
+    if not (
+        isinstance(pairs, list)
+        and pairs
+        and all(isinstance(p, list | tuple) and len(p) == 2 for p in pairs)
+    ):
+        raise LocalError("settings['pairs'] must be a non-empty list of [name_1, name_2]")
+    if not isinstance(settings["params"], dict):
+        raise LocalError("settings['params'] must be a dict")
+    if isinstance(settings["min_units_per_arm"], bool) or not isinstance(
+        settings["min_units_per_arm"], int
+    ):
+        raise LocalError("settings['min_units_per_arm'] must be an integer")
+    alpha = settings["effective_alpha"]
+    if isinstance(alpha, bool) or not isinstance(alpha, int | float) or not 0 < alpha < 1:
+        raise LocalError("settings['effective_alpha'] must be a number in (0, 1)")
     if settings["ci_kind"] == "always_valid":
         raise LocalError(
             f"{settings['experiment']}/{settings['metric']} runs under the sequential "
@@ -98,17 +114,8 @@ def check_settings(settings: dict[str, Any]) -> None:
         )
 
 
-def settings_for(
-    project_root: str | Path,
-    experiment: str,
-    metric: str,
-    *,
-    method: str | None = None,
-) -> dict[str, Any]:
-    """The settings of one comparison, read from a project checkout.
-
-    *method* picks among several comparisons on the same metric.
-    """
+def settings_for(project_root: str | Path, experiment: str, metric: str) -> dict[str, Any]:
+    """The settings of one comparison, read from a project checkout."""
     from abkit.config import validate_project_configs  # noqa: PLC0415
 
     root = Path(project_root)
@@ -124,28 +131,16 @@ def settings_for(
     metric_config = {config.name: config for _, config in metrics}.get(metric)
     if metric_config is None:
         raise LocalError(f"no metric {metric!r} in {root}")
-    return method_settings(exp, select_comparison(exp, metric, method), metric_config, project)
+    return method_settings(exp, select_comparison(exp, metric), metric_config, project)
 
 
-def select_comparison(
-    experiment: ExperimentConfig, metric: str, method: str | None
-) -> ComparisonConfig:
-    """The one comparison on *metric* (and *method*, when several share it)."""
-    candidates = [c for c in experiment.comparisons if c.metric == metric]
-    if method is not None:
-        candidates = [c for c in candidates if c.method.name == method]
-    if not candidates:
-        raise LocalError(
-            f"experiment {experiment.name!r} has no comparison on {metric!r}"
-            + (f" with method {method!r}" if method else "")
-        )
-    if len(candidates) > 1:
-        names = ", ".join(c.method.name for c in candidates)
-        raise LocalError(
-            f"experiment {experiment.name!r} compares {metric!r} with several methods "
-            f"({names}) — name one"
-        )
-    return candidates[0]
+def select_comparison(experiment: ExperimentConfig, metric: str) -> ComparisonConfig:
+    """The comparison on *metric* — at most one: the config refuses a metric
+    referenced twice (``ExperimentConfig.validate_comparisons``)."""
+    for comparison in experiment.comparisons:
+        if comparison.metric == metric:
+            return comparison
+    raise LocalError(f"experiment {experiment.name!r} has no comparison on {metric!r}")
 
 
 __all__ = [

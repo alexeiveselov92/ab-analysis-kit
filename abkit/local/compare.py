@@ -23,7 +23,7 @@ from typing import Any
 from abkit.local.errors import LocalError
 from abkit.local.files import UnitFile, read_unit_file, to_loaded
 from abkit.local.settings import check_settings
-from abkit.local.sidecar import Sidecar, read_sidecar, sidecar_path
+from abkit.local.sidecar import Sidecar, file_digest, read_sidecar, sidecar_path
 
 EXPLORATORY_NOTE = (
     "Exploratory: computed on this machine from a per-unit file, not corrected for "
@@ -48,6 +48,9 @@ _IDENTITY_KEYS = (
     "effective_alpha",
     "pairs",
     "min_units_per_arm",
+    "metric_type",
+    "uses_covariate",
+    "has_stratum",
 )
 
 #: the most distinct values ``compare_segments`` will split a file into
@@ -143,7 +146,11 @@ def numbers_match(left: dict[str, Any], right: dict[str, Any]) -> bool:
         if a is None or b is None:
             if a is not b:
                 return False
-        elif not math.isclose(a, b, rel_tol=REL_TOL, abs_tol=ABS_TOL):
+        # a p-value is compared RELATIVELY all the way down: an absolute floor
+        # would call p=1e-30 and p=9e-13 the same, which is exactly the tail a
+        # version skew moves. (Effects and bounds keep the floor: a near-zero
+        # effect differs by a ULP in absolute terms between the two paths.)
+        elif not math.isclose(a, b, rel_tol=REL_TOL, abs_tol=0.0 if key == "pvalue" else ABS_TOL):
             return False
     return True
 
@@ -163,10 +170,11 @@ class ExploratoryResult:
     reproduces_row: bool | None
     reproduces_note: str | None
     signature: str | None = None
-    #: None = not checked here; the key that can check it never leaves the
-    #: server (D8), so a local result can only ever say "unchecked"
-    settings_verified: bool | None = None
     segment: dict[str, Any] | None = None
+    #: None = not checked here; the key that can check it never leaves the
+    #: server (D8), so a local result can only ever say "unchecked". Not an
+    #: init field: a caller cannot construct a "verified" result.
+    settings_verified: bool | None = field(default=None, init=False)
     exploratory: bool = field(default=True, init=False)
     decision_valid: bool = field(default=False, init=False)
     note: str = field(default=EXPLORATORY_NOTE, init=False)
@@ -267,11 +275,14 @@ def _seed_for(
     return seed_for
 
 
-def _run(
+def pairs_from_file(
     unit_file: UnitFile,
     settings: dict[str, Any],
     sidecar: Sidecar | None,
     seed_extra: tuple[Any, ...] = (),
+    *,
+    columns: dict[str, str] | None = None,
+    stratum_type: str | None = None,
 ) -> tuple[PairResult, ...]:
     from abkit.pipeline.analyze import AnalyzeError, compare_pairs  # noqa: PLC0415
 
@@ -282,11 +293,13 @@ def _run(
         metric=settings["metric"],
         metric_type=settings["metric_type"],
         variants=variants,
-        columns=sidecar.columns if sidecar is not None else None,
+        columns=columns if columns is not None else (sidecar.columns if sidecar else None),
         with_covariate=bool(settings["uses_covariate"]),
         with_stratum=bool(settings["has_stratum"]),
-        stratum_type=(sidecar.stratum_type if sidecar is not None else None) or "str",
+        stratum_type=stratum_type or (sidecar.stratum_type if sidecar else None) or "str",
     )
+    from abkit.stats import StatsError  # noqa: PLC0415
+
     try:
         outcomes = compare_pairs(
             method_name=settings["method"],
@@ -297,30 +310,54 @@ def _run(
             loaded=loaded,
             seed_for=_seed_for(settings, sidecar.end_ts if sidecar else None, seed_extra),
         )
+    except StatsError as exc:
+        raise LocalError(f"the method refused this file: {exc}") from exc
     except AnalyzeError as exc:
-        raise LocalError(
-            f"{exc} — a resampling method draws its seed from the cutoff, which only "
-            "the sidecar records"
-        ) from exc
+        hint = (
+            " — a resampling method draws its seed from the cutoff, which only the "
+            "sidecar records"
+            if "seed" in str(exc)
+            else ""
+        )
+        raise LocalError(f"{exc}{hint}") from exc
     return tuple(PairResult.from_outcome(outcome) for outcome in outcomes)
 
 
 def _reproduction(
-    pairs: Sequence[PairResult], settings: dict[str, Any], sidecar: Sidecar | None
+    path: Path,
+    pairs: Sequence[PairResult],
+    settings: dict[str, Any],
+    sidecar: Sidecar | None,
+    columns: dict[str, str] | None,
 ) -> tuple[bool | None, str | None]:
+    """Does this file, under its own sidecar, give the numbers the export recorded?
+
+    A SELF-CONSISTENCY check of a file + sidecar pair, both of which live on the
+    caller's machine and neither of which is signed: True means "this install,
+    on this unchanged file, computes what ``abk export`` recorded from the
+    persisted row", False means it computes something else (an install or
+    version difference). It is not evidence about the warehouse, and anything
+    that could make it vacuous — a changed file, other settings, remapped
+    columns — answers None instead.
+    """
     if sidecar is None:
         return None, "no sidecar — nothing to reproduce"
     if sidecar.rows is None:
         return None, sidecar.rows_note or "the export certified no confirmatory row"
+    if sidecar.file_sha256 is None or file_digest(path) != sidecar.file_sha256:
+        return None, "the file is not the one the export wrote (its digest differs)"
+    if columns is not None and columns != sidecar.columns:
+        return None, "the file was read with other columns than the export wrote"
     if any(settings.get(k) != sidecar.settings.get(k) for k in _IDENTITY_KEYS):
         return None, "compared under settings other than the exported row's"
     for pair in pairs:
         expected = sidecar.rows.get(pair_key(pair.name_1, pair.name_2))
         if expected is None or not numbers_match(pair.numbers(), expected):
             return False, (
-                f"{pair.name_1} vs {pair.name_2} differs from the confirmatory row the "
-                "export certified — the file, the settings or this install's method "
-                "differ from the pipeline's"
+                f"{pair.name_1} vs {pair.name_2}: the unchanged file, under the settings it "
+                "was exported with, gives other numbers than the export recorded — this "
+                "install computes the method differently (check the abkit version), or "
+                "the sidecar's recorded rows were edited"
             )
     return True, None
 
@@ -331,19 +368,31 @@ def compare_file(
     *,
     sidecar: Sidecar | dict | str | Path | bool | None = None,
     signature: str | None = None,
+    columns: dict[str, str] | None = None,
+    stratum_type: str | None = None,
 ) -> ExploratoryResult:
     """Compare every declared arm pair in a per-unit file.
 
     *settings* default to the sidecar's; *sidecar* defaults to
     ``<path>.abk.json`` when it exists (``False`` ignores it). A resampling
     method needs the sidecar: its seed is derived from the cutoff exactly as
-    ``abk run`` derives it. *signature* is carried verbatim (D8).
+    ``abk run`` derives it. *signature* is carried verbatim (D8). *columns*
+    maps a canonical name (``unit``, ``variant``, a role, ``covariate``,
+    ``stratum``) to a file column of another name; *stratum_type* (``int``,
+    ``float``, ``str``, ``bool``) says how to read a CSV's strata — both
+    default to the sidecar's.
     """
     path = Path(path)
     resolved_sidecar = _resolve_sidecar(path, sidecar)
     resolved = _resolve_settings(settings, resolved_sidecar)
-    pairs = _run(read_unit_file(path), resolved, resolved_sidecar)
-    reproduces, note = _reproduction(pairs, resolved, resolved_sidecar)
+    pairs = pairs_from_file(
+        read_unit_file(path),
+        resolved,
+        resolved_sidecar,
+        columns=columns,
+        stratum_type=stratum_type,
+    )
+    reproduces, note = _reproduction(path, pairs, resolved, resolved_sidecar, columns)
     return ExploratoryResult(
         settings=resolved,
         pairs=pairs,
@@ -361,6 +410,8 @@ def compare_segments(
     sidecar: Sidecar | dict | str | Path | bool | None = None,
     signature: str | None = None,
     max_segments: int = DEFAULT_MAX_SEGMENTS,
+    columns: dict[str, str] | None = None,
+    stratum_type: str | None = None,
 ) -> list[ExploratoryResult]:
     """:func:`compare_file` once per distinct value of *column*.
 
@@ -383,8 +434,13 @@ def compare_segments(
     results = []
     for segment in distinct:
         subset = unit_file.subset([str(v) == segment for v in values])
-        pairs = _run(
-            subset, resolved, resolved_sidecar, seed_extra=(f"segment:{column}={segment}",)
+        pairs = pairs_from_file(
+            subset,
+            resolved,
+            resolved_sidecar,
+            seed_extra=(f"segment:{column}={segment}",),
+            columns=columns,
+            stratum_type=stratum_type,
         )
         results.append(
             ExploratoryResult(
@@ -408,5 +464,6 @@ __all__ = [
     "compare_segments",
     "numbers_match",
     "pair_key",
+    "pairs_from_file",
     "persisted_numbers",
 ]

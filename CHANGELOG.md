@@ -26,10 +26,15 @@ number change).
     `min_units_per_arm`).
 
   Every result is an `ExploratoryResult` with `exploratory=True` and
-  `decision_valid=False` as fields. The export **certifies** the file when the
-  warehouse still reproduces the persisted row; only then is `reproduces_row`
-  `True` or `False` (otherwise `None` — parity is not claimed on data that
-  moved). Parity is proven per family at rel 1e-9: t-test, z-test, ratio-delta,
+  `decision_valid=False` as fields. The export writes the file and the sidecar
+  atomically as a pair, reads the file back and **certifies** it when it still
+  reproduces the persisted row. `reproduces_row` is a self-consistency check of
+  that pair: `True`/`False` only for a certified, unchanged file (the sidecar
+  holds its sha256) under its own settings, `None` otherwise — parity is not
+  claimed on data that moved, and the unsigned sidecar makes it evidence about
+  the install, not the warehouse. Warehouse stratum types (NUMERIC, dates,
+  UUIDs, numpy scalars) are written order-preserving; paired methods are
+  refused. Parity is proven per family at rel 1e-9: t-test, z-test, ratio-delta,
   CUPED, a stratified bootstrap, and the three independent bootstrap families
   with the pipeline's derived seed. The sequential (always-valid) mode is
   refused. **No statistical number moves**: `analyze_cutoff`'s per-pair body

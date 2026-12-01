@@ -489,13 +489,15 @@ Write one cutoff's per-unit file for local exploration, plus a `<file>.abk.json`
 sidecar. Read-only, no lock. See [Exploring locally](../guides/local.md).
 
 ```bash
-abk export --select <exp> --metric <m> [--method NAME] [--at '<UTC cutoff>'] \
+abk export --select <exp> --metric <m> [--at '<UTC cutoff>'] \
            --out <file.csv|file.parquet> [--profile NAME]
 ```
 
-`--at` is a cutoff's UTC end instant (default: the latest computed cutoff); an
-instant off the experiment's grid is refused with the nearest cutoffs named. The
-sidecar certifies the file when it still reproduces the persisted row.
+`--at` is a cutoff's full UTC end instant (default: the latest computed cutoff;
+a bare date is refused); an instant off the experiment's grid is refused with
+the nearest cutoffs named. The file and the sidecar are written together, and
+the sidecar certifies the file when, read back, it still reproduces the
+persisted row.
 
 ## `abk plan`
 

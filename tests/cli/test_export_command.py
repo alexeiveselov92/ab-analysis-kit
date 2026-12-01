@@ -90,6 +90,8 @@ def test_at_picks_an_earlier_cutoff(scaffolded, tmp_path):
     ("args", "needle"),
     [
         (["--at", "not-a-time"], "not an ISO timestamp"),
+        (["--at", "2024-07-03"], "is a date"),
+        (["--out", "/no/such/dir/x.csv"], "no such directory"),
         (["--at", "2024-07-03T00:00:00+03:00"], "naive UTC"),
         (["--at", "2024-07-03 07:13:00"], "is not a cutoff"),
         (["--metric", "nope"], "no metric 'nope'"),
@@ -114,6 +116,15 @@ def test_a_wrong_suffix_is_refused_before_any_connection(scaffolded, tmp_path):
         cli, ["export", "-s", EXP, "--metric", METRIC, "--out", str(tmp_path / "x.xlsx")]
     )
     assert result.exit_code != 0 and ".csv or a .parquet" in result.output
+    assert opened == []
+
+
+def test_a_missing_directory_is_refused_before_any_connection(scaffolded, tmp_path):
+    _, _, opened = scaffolded
+    result = runner.invoke(
+        cli, ["export", "-s", EXP, "--metric", METRIC, "--out", str(tmp_path / "no" / "x.csv")]
+    )
+    assert result.exit_code != 0 and "no such directory" in result.output
     assert opened == []
 
 

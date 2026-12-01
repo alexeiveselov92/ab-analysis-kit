@@ -22,8 +22,11 @@ from __future__ import annotations
 
 import csv
 import math
-from collections.abc import Iterable, Mapping, Sequence
+import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -110,26 +113,35 @@ def read_unit_file(path: str | Path) -> UnitFile:
         raise LocalError(f"{path}: no such file")
     if suffix == ".parquet":
         pa = _pyarrow()
-        table = pa.parquet.read_table(path)
+        try:
+            table = pa.parquet.read_table(path)
+        except (OSError, pa.ArrowException) as exc:
+            raise LocalError(f"{path.name}: not a readable Parquet file ({exc})") from exc
         return UnitFile(
             path=path, columns={n: table.column(n).to_pylist() for n in table.column_names}
         )
-    with path.open(newline="", encoding="utf-8") as handle:
-        reader = csv.reader(handle)
-        try:
-            header = next(reader)
-        except StopIteration as exc:
-            raise LocalError(f"{path.name}: the file is empty (no header row)") from exc
-        if len(set(header)) != len(header):
-            raise LocalError(f"{path.name}: duplicate column names in the header")
-        columns: dict[str, list[Any]] = {name: [] for name in header}
-        for line_no, row in enumerate(reader, start=2):
-            if len(row) != len(header):
-                raise LocalError(
-                    f"{path.name}: line {line_no} has {len(row)} fields, the header {len(header)}"
-                )
-            for name, cell in zip(header, row, strict=True):
-                columns[name].append(cell)
+    # utf-8-sig: a spreadsheet's export starts with a BOM, which would otherwise
+    # glue itself onto the first column's name
+    try:
+        with path.open(newline="", encoding="utf-8-sig") as handle:
+            reader = csv.reader(handle)
+            try:
+                header = next(reader)
+            except StopIteration as exc:
+                raise LocalError(f"{path.name}: the file is empty (no header row)") from exc
+            if len(set(header)) != len(header):
+                raise LocalError(f"{path.name}: duplicate column names in the header")
+            columns: dict[str, list[Any]] = {name: [] for name in header}
+            for line_no, row in enumerate(reader, start=2):
+                if len(row) != len(header):
+                    raise LocalError(
+                        f"{path.name}: line {line_no} has {len(row)} fields, "
+                        f"the header {len(header)}"
+                    )
+                for name, cell in zip(header, row, strict=True):
+                    columns[name].append(cell)
+    except UnicodeDecodeError as exc:
+        raise LocalError(f"{path.name}: not UTF-8 text ({exc.reason})") from exc
     return UnitFile(path=path, columns=columns)
 
 
@@ -157,32 +169,78 @@ def _stratum_value(value: Any, stratum_type: str) -> Any:
     return value
 
 
-def stratum_type_of(values: Iterable[Any]) -> str:
-    """The one type a stratum column carries, or a refusal naming the problem."""
+def _plain(value: Any) -> Any:
+    """A warehouse stratum value → the int/float/str/bool a file can carry.
+
+    Every mapping is ORDER-PRESERVING and injective over the values it is
+    given, which is all the stats core reads off a stratum: ``np.unique``
+    groups by equality and sorts. A numpy scalar unwraps; a ``Decimal``
+    (PostgreSQL/MySQL NUMERIC) becomes an int when integral, else a float; a
+    date or naive datetime becomes its ISO string (ISO order IS calendar
+    order); a UUID its canonical string (fixed-width hex, so string order is
+    UUID order). Injectivity is checked once over the whole column.
+    """
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            raise LocalError(
+                f"stratum value {value!r} is timezone-aware; cast it to a naive or text "
+                "value in the metric SQL"
+            )
+        return value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return value
+
+
+def normalize_strata(values: Sequence[Any]) -> tuple[str, list[Any]]:
+    """The stratum column's one type, and its values in that type.
+
+    A refusal names the problem: a NULL (the pipeline cannot group it either),
+    a type with no faithful encoding, mixed types, or a mapping that would
+    merge two distinct strata.
+    """
     kinds = set()
+    classes = set()
+    plain: list[Any] = []
     for value in values:
         if value is None:
             raise LocalError("the stratum column has a NULL — the pipeline cannot group it either")
-        if isinstance(value, bool):
+        classes.add(type(value.item() if isinstance(value, np.generic) else value))
+        converted = _plain(value)
+        if isinstance(converted, bool):
             kinds.add("bool")
-        elif isinstance(value, int | np.integer):
+        elif isinstance(converted, int):
             kinds.add("int")
-        elif isinstance(value, float | np.floating):
+        elif isinstance(converted, float):
             kinds.add("float")
-        elif isinstance(value, str):
+        elif isinstance(converted, str):
             kinds.add("str")
         else:
             raise LocalError(
                 f"stratum value {value!r} is a {type(value).__name__}; a file carries "
-                f"only {', '.join(STRATUM_TYPES)} strata faithfully"
+                f"int, float, str, bool, Decimal, date and UUID strata — cast it in the "
+                "metric SQL"
             )
+        plain.append(converted)
     if not kinds:
-        return "str"
+        return "str", plain
     if kinds == {"int", "float"}:
-        return "float"
-    if len(kinds) > 1:
-        raise LocalError(f"the stratum column mixes types ({', '.join(sorted(kinds))})")
-    return kinds.pop()
+        return "float", [float(v) for v in plain]
+    if len(kinds) > 1 or (date in classes and datetime in classes):
+        names = ", ".join(sorted(c.__name__ for c in classes))
+        raise LocalError(f"the stratum column mixes types ({names})")
+    if len(set(plain)) != len(set(values)):
+        raise LocalError(
+            "the stratum values would merge when written to a file (two distinct "
+            "Decimals map to one float) — cast the column to text in the metric SQL"
+        )
+    return kinds.pop(), plain
 
 
 def to_loaded(
@@ -273,42 +331,48 @@ def write_unit_file(
     *,
     metric_type: str,
     variants: Sequence[str],
+    with_covariate: bool,
+    with_stratum: bool,
 ) -> dict[str, Any]:
     """Write a load as a canonical per-unit file; return what the sidecar records.
 
     Arms are written in *variants* order, units within an arm in the load's
-    (already canonical) order. The covariate is written when the load carries
-    one, the stratum when the load has strata.
+    (already canonical) order. Whether the covariate and stratum columns exist
+    is the SETTINGS' decision (``uses_covariate`` / ``has_stratum``), never the
+    data's: an empty cutoff carries no covariate array, and a header decided by
+    the data would write a file ``compare_file`` then refuses.
     """
     path = Path(path)
     suffix = _check_suffix(path)
     roles = list(ROLE_COLUMNS[metric_type])
     arms = [v for v in variants if v in loaded.units_by_variant]
-    with_covariate = any(COVARIATE in loaded.roles_by_variant.get(v, {}) for v in arms)
-    with_stratum = any(loaded.strata_by_variant.get(v) is not None for v in arms)
     if with_covariate:
         roles.append(COVARIATE)
     header = [UNIT, VARIANT, *roles] + ([STRATUM] if with_stratum else [])
 
-    strata_values = [
-        s
-        for v in arms
-        if (arm_strata := loaded.strata_by_variant.get(v)) is not None
-        for s in arm_strata
-    ]
-    stratum_type = stratum_type_of(strata_values) if with_stratum else None
+    strata_raw: list[Any] = []
+    if with_stratum:
+        for arm in arms:
+            arm_strata = loaded.strata_by_variant.get(arm)
+            if arm_strata is None and loaded.size(arm):
+                raise LocalError(f"arm {arm!r} was loaded without its stratum column")
+            if arm_strata is not None:
+                strata_raw.extend(arm_strata.tolist())
+    stratum_type, strata_plain = normalize_strata(strata_raw) if with_stratum else (None, [])
 
     rows: list[list[Any]] = []
+    position = 0
     for arm in arms:
         units = loaded.units_by_variant[arm]
         arm_roles = loaded.roles_by_variant[arm]
-        strata = loaded.strata_by_variant.get(arm)
+        missing = [r for r in roles if r not in arm_roles and len(units)]
+        if missing:
+            raise LocalError(f"arm {arm!r} was loaded without {', '.join(missing)}")
         for i, unit in enumerate(units):
             row: list[Any] = [str(unit), arm, *(float(arm_roles[r][i]) for r in roles)]
             if with_stratum:
-                assert strata is not None
-                value = strata[i]
-                row.append(value.item() if isinstance(value, np.generic) else value)
+                row.append(strata_plain[position])
+                position += 1
             rows.append(row)
 
     if suffix == ".parquet":
@@ -341,7 +405,7 @@ __all__ = [
     "VARIANT",
     "UnitFile",
     "read_unit_file",
-    "stratum_type_of",
+    "normalize_strata",
     "to_loaded",
     "write_unit_file",
 ]

@@ -357,7 +357,10 @@ comparison over it, and `compare_segments("units.csv", column=...)` runs it per
 value of a column. **Every result is exploratory**: `decision_valid` is
 `False`, it is uncorrected for multiplicity, and it must never be reported as
 the experiment's verdict (that is `abk run`'s persisted readout).
-`reproduces_row` is `True`/`False` only for a certified export, `None` otherwise.
+`reproduces_row` checks the file against its own (unsigned) sidecar: `True`/`False`
+only for a certified, unchanged export under its own settings, `None` otherwise —
+it is evidence about this install, not about the warehouse. Paired methods are
+refused.
 The sequential (always-valid) mode is refused. Full guide: the docs'
 "Exploring locally".
 

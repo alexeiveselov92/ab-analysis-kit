@@ -9,7 +9,7 @@ from test_local_parity import FAMILIES, _export, _setup
 
 from abkit.local import EXPLORATORY_NOTE, LocalError, compare_file, compare_segments, read_sidecar
 from abkit.local.files import read_unit_file
-from abkit.local.sidecar import Sidecar, sidecar_path
+from abkit.local.sidecar import Sidecar
 
 
 @pytest.fixture
@@ -131,13 +131,62 @@ class TestFiles:
         for cell in unit_file.columns["value"]:
             assert repr(float(cell)) == cell
 
-    def test_a_renamed_column_is_read_through_the_sidecar_map(self, exported):
+    def test_a_renamed_column_is_read_through_columns(self, exported):
+        original = [p.numbers() for p in compare_file(exported.path).pairs]
         text = exported.path.read_text().replace("unit,variant,value", "user_id,arm,gross", 1)
         exported.path.write_text(text)
-        data = read_sidecar(exported.path).to_dict()
-        data["columns"] = {"unit": "user_id", "variant": "arm", "value": "gross"}
-        sidecar_path(exported.path).write_text(__import__("json").dumps(data))
-        assert compare_file(exported.path).reproduces_row is True
+        result = compare_file(
+            exported.path, columns={"unit": "user_id", "variant": "arm", "value": "gross"}
+        )
+        assert [p.numbers() for p in result.pairs] == original
+        # the file is not the one the export wrote: nothing is claimed about it
+        assert result.reproduces_row is None and "digest" in result.reproduces_note
+
+    def test_a_columns_only_sidecar_is_named_as_not_a_sidecar(self, exported):
+        with pytest.raises(LocalError, match="not an abkit sidecar"):
+            Sidecar.from_dict({"columns": {"unit": "user_id"}})
+
+    def test_a_newer_sidecar_key_is_kept_not_refused(self, exported):
+        data = read_sidecar(exported.path).to_dict() | {"signature": "sig", "added_later": 1}
+        sidecar = Sidecar.from_dict(data)
+        assert sidecar.signature == "sig" and sidecar.extra == {"added_later": 1}
+        assert Sidecar.from_dict(sidecar.to_dict()) == sidecar
+
+    def test_a_bom_csv_reads_like_a_plain_one(self, exported):
+        raw = exported.path.read_bytes()
+        exported.path.write_bytes(b"\xef\xbb\xbf" + raw)
+        assert compare_file(exported.path).pairs[0].effect is not None
+
+    def test_a_non_utf8_csv_is_a_local_error(self, exported, tmp_path):
+        bad = tmp_path / "latin.csv"
+        bad.write_bytes("unit,variant,value\nc\xe9,control,1.0\n".encode("latin-1"))
+        with pytest.raises(LocalError, match="not UTF-8"):
+            read_unit_file(bad)
+
+    def test_a_paired_method_is_refused(self, exported):
+        settings = copy.deepcopy(read_sidecar(exported.path).settings)
+        from abkit.stats import create_method
+
+        settings["method"] = "paired-t-test"
+        settings["method_config_id"] = create_method("paired-t-test").method_config_id
+        with pytest.raises(LocalError, match="paired design"):
+            compare_file(exported.path, settings)
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [("min_units_per_arm", None), ("effective_alpha", 2.0), ("pairs", []), ("params", [])],
+    )
+    def test_a_mistyped_setting_is_refused(self, exported, key, value):
+        settings = copy.deepcopy(read_sidecar(exported.path).settings)
+        settings[key] = value
+        with pytest.raises(LocalError, match=key):
+            compare_file(exported.path, settings)
+
+    def test_a_flipped_role_flag_is_a_local_error(self, exported):
+        settings = copy.deepcopy(read_sidecar(exported.path).settings)
+        settings["has_stratum"] = True
+        with pytest.raises(LocalError):
+            compare_file(exported.path, settings)
 
 
 class TestSegments:
@@ -192,10 +241,11 @@ def test_an_unsorted_file_is_compared_in_the_pipelines_order(exported_boot):
     """A caller's file (a warehouse export) need not be sorted: the bootstrap
     draw indexes units in load_metric's str-sorted order, so compare_file must
     re-sort, not trust the file."""
+    original = [p.numbers() for p in compare_file(exported_boot.path).pairs]
     lines = exported_boot.path.read_text().splitlines()
     header, body = lines[0], lines[1:]
     exported_boot.path.write_text("\n".join([header, *reversed(body)]) + "\n")
-    assert compare_file(exported_boot.path).reproduces_row is True
+    assert [p.numbers() for p in compare_file(exported_boot.path).pairs] == original
 
 
 def test_compare_segments_puts_the_segment_into_the_seed(exported_boot, monkeypatch):
@@ -217,3 +267,49 @@ def test_compare_segments_puts_the_segment_into_the_seed(exported_boot, monkeypa
     assert not any(p.withheld for r in results for p in r.pairs)
     assert len(seen) == len(results)
     assert all(parts[-1].startswith("segment:stratum=") for parts in seen)
+
+
+class TestReviewPins:
+    def test_an_unchanged_file_read_with_other_columns_claims_nothing(self, tmp_path):
+        """Swapping value and covariate gives other numbers; without the check
+        that would read as False — 'this install computes differently' — about
+        an install that is fine."""
+        metric, method = FAMILIES["cuped"]
+        warehouse, tables, experiment = _setup(method, metric)
+        out = _export(tmp_path, warehouse, tables, experiment)
+        swapped = {"value": "covariate", "covariate": "value"}
+        result = compare_file(out.path, columns=swapped)
+        assert result.reproduces_row is None and "other columns" in result.reproduces_note
+
+    def test_a_tail_p_value_is_compared_relatively(self):
+        from abkit.local.compare import numbers_match
+
+        base = {
+            "size_1": 1,
+            "size_2": 1,
+            "withheld": False,
+            "reject": True,
+            "effect": 0.1,
+            "left_bound": 0.0,
+            "right_bound": 0.2,
+        }
+        assert not numbers_match({**base, "pvalue": 1e-30}, {**base, "pvalue": 9e-13})
+        assert numbers_match({**base, "pvalue": 0.0}, {**base, "pvalue": 0.0})
+
+    def test_a_method_refusal_is_a_local_error(self, exported_boot):
+        settings = copy.deepcopy(read_sidecar(exported_boot.path).settings)
+        settings["has_stratum"] = False  # stratify=True with no strata: the method refuses
+        with pytest.raises(LocalError, match="the method refused"):
+            compare_file(exported_boot.path, settings)
+
+    def test_verified_cannot_be_constructed(self):
+        from abkit.local.compare import ExploratoryResult
+
+        with pytest.raises(TypeError):
+            ExploratoryResult(
+                settings={},
+                pairs=(),
+                reproduces_row=None,
+                reproduces_note=None,
+                settings_verified=True,
+            )  # type: ignore[call-arg]
