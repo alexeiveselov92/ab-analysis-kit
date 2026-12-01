@@ -78,6 +78,26 @@ def test_a_door_registers_exactly_what_the_table_declares(registry, door):
 
 def test_every_tool_is_served_by_some_door():
     assert all(tool.doors for tool in TOOLS)
-    assert {t.name for t in for_door("stdio")} | {t.name for t in for_door("hosted")} == {
-        t.name for t in TOOLS
+    # every switch on (m17 D4): the write set is registered only under
+    # --enable-writes, and a naming test that skipped it would miss it
+    served = {t.name for t in for_door("stdio", writes=True)} | {
+        t.name for t in for_door("hosted", writes=True)
     }
+    assert served == {t.name for t in TOOLS}
+
+
+def test_the_write_set_is_hosted_only_and_off_by_default():
+    writes = {t.name for t in TOOLS if t.writes}
+    assert writes == {
+        "run_experiment",
+        "run_validate",
+        "preview_unlock",
+        "unlock",
+        "preview_clean",
+        "clean",
+        "get_job",
+        "list_jobs",
+    }
+    assert not writes & {t.name for t in for_door("hosted")}  # off without the switch
+    assert not writes & {t.name for t in for_door("stdio", writes=True)}  # never on stdio
+    assert {t.name for t in TOOLS if t.destructive} == {"unlock", "clean"}

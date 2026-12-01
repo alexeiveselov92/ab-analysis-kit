@@ -107,6 +107,32 @@ def run_argv(
     return argv
 
 
+def validate_argv(
+    *, select: str, metric: str | None, profile: str | None, prefix: Sequence[str]
+) -> list[str]:
+    """``abk validate --select … [--metric …] [--profile …]``."""
+    argv = [*prefix, "validate", "--select", select]
+    if metric:
+        argv += ["--metric", metric]
+    if profile:
+        argv += ["--profile", profile]
+    return argv
+
+
+def clean_preview_argv(*, select: str, profile: str | None, prefix: Sequence[str]) -> list[str]:
+    """``abk clean --select …`` WITHOUT ``--execute``: the CLI's own dry run.
+
+    The preview half of the hosted door's two-step clean (m17 APP-5). Running
+    the command itself — rather than the server re-deriving what it would
+    prune — keeps "what the preview showed" and "what clean does" one code
+    path.
+    """
+    argv = [*prefix, "clean", "--select", select]
+    if profile:
+        argv += ["--profile", profile]
+    return argv
+
+
 def unlock_argv(*, select: str, profile: str | None, prefix: Sequence[str]) -> list[str]:
     """``abk unlock --select … [--profile …]``."""
     argv = [*prefix, "unlock", "--select", select]

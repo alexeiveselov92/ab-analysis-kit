@@ -205,8 +205,13 @@ def build_app(
     settings: ServeSettings,
     *,
     log: Callable[[str], None] | None = None,
+    writes: Any = None,
 ) -> ASGIApp:
-    """The whole ``abk serve`` app (an ASGI callable)."""
+    """The whole ``abk serve`` app (an ASGI callable).
+
+    *writes* (a ``WriteContext`` from ``serve.projects.enable_writes``) adds the
+    write set to ``/mcp``; ``/api/v1`` stays GET-only (web writes are APP-8's).
+    """
     from mcp.server.transport_security import TransportSecuritySettings  # noqa: PLC0415
 
     from abkit.mcp.server import CallPolicy, build_server  # noqa: PLC0415
@@ -224,6 +229,7 @@ def build_app(
             log=emit,
             inflight=inflight,
         ),
+        writes=writes,
         stateless_http=True,
         json_response=True,
         streamable_http_path=MCP_PATH,
@@ -241,6 +247,11 @@ def build_app(
                 yield state
         finally:
             registry.close()
+            for store in writes.stores.values() if writes is not None else ():
+                try:
+                    store.close()
+                except Exception:  # noqa: BLE001 - shutdown is best effort
+                    pass
 
     inner.router.lifespan_context = lifespan
     api = ApiV1(

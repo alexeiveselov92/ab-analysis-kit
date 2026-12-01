@@ -39,6 +39,7 @@ from abkit.cli._output import (
     echo_done,
     echo_error,
     echo_noop,
+    echo_result_line,
     echo_srm,
     echo_tree,
 )
@@ -440,6 +441,13 @@ def run_run(
 
     try:
         for outcome in outcomes:
+            echo_result_line(
+                "run",
+                outcome.experiment,
+                outcome.status,
+                results_written=outcome.results_written,
+                error=outcome.error,
+            )
             if outcome.status == "completed":
                 children = [
                     f"exposures: {outcome.exposures_loaded}",

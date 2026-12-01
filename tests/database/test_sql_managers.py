@@ -604,12 +604,13 @@ class TestDefaultedColumnsAreDialectSafe:
     FORBIDS_LITERAL_DEFAULT = {"mysql": ("TEXT", "BLOB", "JSON"), "postgres": ()}
 
     def test_no_internal_table_defaults_a_column_whose_type_forbids_it(self, mgr_conn):
-        from abkit.database.tables import INTERNAL_TABLES
+        from abkit.database.tables import INTERNAL_TABLES, PLATFORM_TABLES
 
         mgr, _conn, backend = mgr_conn
         forbidden = self.FORBIDS_LITERAL_DEFAULT[backend]
         checked = 0
-        for factory in INTERNAL_TABLES.values():
+        # m17 D13: the platform registry is held to the same dialect gate
+        for factory in [*INTERNAL_TABLES.values(), *PLATFORM_TABLES.values()]:
             model = factory()
             for col in model.columns:
                 if col.default is None:

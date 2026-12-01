@@ -178,7 +178,7 @@ class TestSpawnAndPump:
 
     def test_unknown_kind_is_refused_and_nothing_is_spawned(self, manager, tmp_path):
         with pytest.raises(ValueError, match="unknown job kind"):
-            _spawn(manager, "pass", kind="validate", tmp_path=tmp_path)
+            _spawn(manager, "pass", kind="refresh", tmp_path=tmp_path)
         assert manager.list_snapshots() == []
 
     def test_a_popen_failure_propagates_and_registers_nothing(self, manager, tmp_path):
@@ -931,7 +931,7 @@ class TestTerminateAndReap:
 
 class TestModuleContract:
     def test_the_kind_vocabulary_is_declared_once_and_pipeline_kinds_are_a_subset(self):
-        assert jobs_module.JOB_KINDS == {"run", "unlock", "clean", "explore"}
+        assert jobs_module.JOB_KINDS == {"run", "unlock", "clean", "explore", "validate"}
         assert jobs_module.PIPELINE_KINDS < jobs_module.JOB_KINDS
         assert jobs_module.JOB_KINDS - jobs_module.PIPELINE_KINDS == {"explore"}
 

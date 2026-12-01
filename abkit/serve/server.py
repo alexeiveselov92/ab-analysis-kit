@@ -37,10 +37,11 @@ def run_serve(settings: ServeSettings, *, echo: Callable[[str], None] | None = N
     run = _uvicorn_run()
 
     from abkit.serve.app import build_app  # noqa: PLC0415
-    from abkit.serve.projects import open_projects  # noqa: PLC0415
+    from abkit.serve.projects import enable_writes, open_projects  # noqa: PLC0415
 
     registry = open_projects(settings)
-    app = build_app(registry, settings, log=say)
+    writes = enable_writes(registry, settings, say) if settings.enable_writes else None
+    app = build_app(registry, settings, log=say, writes=writes)
     doors = [
         name
         for name, token in (("/mcp", settings.mcp_token), ("/api/v1", settings.web_token))
@@ -48,7 +49,8 @@ def run_serve(settings: ServeSettings, *, echo: Callable[[str], None] | None = N
     ]
     say(
         f"abk serve: http://{settings.host}:{settings.port}  open doors: {' '.join(doors)}  "
-        f"/health  read-only  projects={','.join(registry.names)}  "
+        f"/health  {'WRITES ENABLED' if writes is not None else 'read-only'}  "
+        f"projects={','.join(registry.names)}  "
         f"auth={'none (insecure, loopback only)' if settings.insecure_no_auth else 'bearer per door'}  "
         f"tool_timeout={settings.tool_timeout:g}s  db_pool={settings.db_pool}"
     )

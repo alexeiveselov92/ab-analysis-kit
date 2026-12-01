@@ -273,3 +273,49 @@ class TestMySQLIndexBudget:
                 else:
                     total += 8
             assert total <= 3072, f"{name} PK is {total} bytes > InnoDB cap"
+
+
+class TestPlatformTables:
+    """m17 D13: a SEPARATE registry, held to the same gates."""
+
+    def test_the_registry(self):
+        from abkit.database.tables import PLATFORM_TABLES, TABLE_AUDIT_LOG, TABLE_JOBS
+
+        assert set(PLATFORM_TABLES) == {TABLE_JOBS, TABLE_AUDIT_LOG}
+        assert not set(PLATFORM_TABLES) & set(INTERNAL_TABLES)
+
+    def test_clean_never_touches_them(self):
+        from abkit.database.internal_tables._maintenance import EXPERIMENT_KEYED_TABLES
+        from abkit.database.tables import PLATFORM_TABLES
+
+        assert not set(PLATFORM_TABLES) & set(EXPERIMENT_KEYED_TABLES)
+
+    def test_ensure_tables_does_not_create_them(self):
+        from fake_db import FakeDatabaseManager
+
+        from abkit.database.internal_tables import InternalTablesManager
+        from abkit.database.tables import PLATFORM_TABLES
+
+        manager = FakeDatabaseManager()
+        InternalTablesManager(manager).ensure_tables()
+        for name in PLATFORM_TABLES:
+            assert not manager.table_exists(name, schema=manager.internal_location), name
+
+    def test_string_keys_fit_the_innodb_cap(self):
+        from abkit.database.tables import PLATFORM_TABLES
+
+        for name, factory in PLATFORM_TABLES.items():
+            model = factory()
+            total = 0
+            for pk_col in model.primary_key:
+                col = model.get_column(pk_col)
+                assert col.max_length is not None, f"{name}.{pk_col} needs max_length"
+                total += 4 * col.max_length
+            assert total <= 3072, name
+
+    def test_jobs_are_versioned_and_the_audit_log_is_append_only(self):
+        from abkit.database.tables import get_audit_log_table_model, get_jobs_table_model
+
+        jobs = get_jobs_table_model()
+        assert jobs.version_column == "updated_at" and "updated_at" in jobs.engine
+        assert get_audit_log_table_model().version_column is None

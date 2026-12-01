@@ -751,6 +751,15 @@ def mcp(
     help="Largest request body /mcp accepts, in bytes",
 )
 @click.option(
+    "--enable-writes",
+    is_flag=True,
+    envvar="ABK_SERVE_ENABLE_WRITES",
+    help=(
+        "Serve the write tools (run, validate, unlock, clean, jobs) and create the "
+        "platform tables; needs ABK_SERVE_CONFIRM_SECRET and --mcp-identity-header"
+    ),
+)
+@click.option(
     "--expose-sql",
     is_flag=True,
     envvar="ABK_SERVE_EXPOSE_SQL",
@@ -783,6 +792,7 @@ def serve(
     max_comparisons: int,
     max_inflight: int,
     max_body: int,
+    enable_writes: bool,
     expose_sql: bool,
     insecure_no_auth: bool,
 ) -> None:
@@ -814,6 +824,7 @@ def serve(
         max_comparisons=max_comparisons,
         max_inflight=max_inflight,
         max_body=max_body,
+        enable_writes=enable_writes,
         expose_sql=expose_sql,
         insecure_no_auth=insecure_no_auth,
     )

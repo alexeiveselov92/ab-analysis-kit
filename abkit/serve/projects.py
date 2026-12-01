@@ -14,6 +14,8 @@ half a platform.
 
 from __future__ import annotations
 
+from typing import Any
+
 from abkit.control import ControlError, ProjectHandle, ProjectRegistry, load_project
 from abkit.serve.errors import ServeError
 from abkit.serve.settings import ServeSettings
@@ -61,3 +63,78 @@ def open_projects(settings: ServeSettings) -> ProjectRegistry:
         for handle in handles:
             handle.close()
         raise
+
+
+def enable_writes(registry: ProjectRegistry, settings: ServeSettings, log: Any) -> Any:
+    """Turn on the write set (APP-5): stores, recorded jobs, the audit sink.
+
+    Per project:
+    - a :class:`~abkit.control.platform.PlatformStore` on its OWN, writable
+      connection (the read pool stays DDL-free), and the platform tables created
+      — fail fast here, never on the first write;
+    - a job registry whose PUMP threads write each job's record (one writer per
+      job, m17 D13), with 16-byte ids and ``ABK_RESULT_LINE=1`` in every child;
+    - ``on_action`` → the audit log. A sink failure is LOGGED (the action itself
+      already happened, so it is not raised at the caller).
+    """
+    from abkit.control.confirm import Confirmer
+    from abkit.control.platform import JobRecorder, PlatformStore
+    from abkit.control.roles import RoleBook
+    from abkit.control.writes import WriteContext
+    from abkit.tuning.jobs import JobManager
+
+    assert settings.confirm_secret is not None  # ServeSettings enforces it
+    roles = RoleBook.from_env()
+    if roles.empty:
+        log(
+            "  [serve] --enable-writes: no ABK_SERVE_ANALYSTS / _OPERATORS / _ADMINS — "
+            "every write will be denied"
+        )
+    stores: dict[str, PlatformStore] = {}
+    for handle in registry.handles:
+        if handle.profiles is None:
+            raise ServeError(
+                f"project {handle.name!r} has no profiles.yml — writes need a database"
+            )
+        profiles, profile = handle.profiles, handle.profile_name
+
+        def factory(profiles: Any = profiles, profile: Any = profile) -> Any:
+            return profiles.create_manager(profile)
+
+        store = PlatformStore(handle.name, factory)
+        try:
+            store.ensure_tables()
+        except Exception as exc:  # noqa: BLE001 - a start-up failure, named
+            raise ServeError(
+                f"project {handle.name!r}: could not create the platform tables "
+                f"({type(exc).__name__}: {exc})"
+            ) from exc
+        recorder = JobRecorder(store, log)
+        handle.jobs.shutdown()
+        handle.jobs = JobManager(
+            id_bytes=16, env_extra={"ABK_RESULT_LINE": "1"}, **recorder.hooks()
+        )
+        handle.on_action = _audit_sink(store, log)
+        stores[handle.name] = store
+
+    from abkit.control import commands
+
+    return WriteContext(
+        roles=roles,
+        confirmer=Confirmer(settings.confirm_secret.encode("utf-8")),
+        prefix=commands.CLI_PREFIX,
+        stores=stores,
+    )
+
+
+def _audit_sink(store: Any, log: Any) -> Any:
+    def sink(event: Any) -> None:
+        try:
+            store.audit(event)
+        except Exception as exc:  # noqa: BLE001 - never silent, never fatal
+            log(
+                f"  [serve] AUDIT WRITE FAILED for {event.action} by "
+                f"{event.actor.identity or 'anonymous'}: {type(exc).__name__}: {exc}"
+            )
+
+    return sink
