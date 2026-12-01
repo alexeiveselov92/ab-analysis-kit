@@ -529,8 +529,8 @@ class TestResultLineEndToEnd:
         tables.acquire_lock("signup_test")
         result = runner.invoke(cli, ["run", "--select", "signup_test"])
         assert result.exit_code == 0
-        lines = [l for l in result.output.splitlines() if l.startswith(RESULT_LINE_PREFIX)]
-        assert [json.loads(l[len(RESULT_LINE_PREFIX) :])["status"] for l in lines] == ["locked"]
+        lines = [ln for ln in result.output.splitlines() if ln.startswith(RESULT_LINE_PREFIX)]
+        assert [json.loads(ln[len(RESULT_LINE_PREFIX) :])["status"] for ln in lines] == ["locked"]
 
     def test_a_completed_run_says_completed(self, project, warehouse, monkeypatch):
         import json
@@ -539,7 +539,7 @@ class TestResultLineEndToEnd:
 
         monkeypatch.setenv("ABK_RESULT_LINE", "1")
         result = runner.invoke(cli, ["run", "--select", "signup_test"])
-        [line] = [l for l in result.output.splitlines() if l.startswith(RESULT_LINE_PREFIX)]
+        [line] = [ln for ln in result.output.splitlines() if ln.startswith(RESULT_LINE_PREFIX)]
         payload = json.loads(line[len(RESULT_LINE_PREFIX) :])
         assert payload["status"] == "completed" and payload["results_written"] > 0
 

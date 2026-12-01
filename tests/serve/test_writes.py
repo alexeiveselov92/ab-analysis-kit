@@ -18,7 +18,6 @@ import sys
 import time
 import warnings
 from datetime import datetime, timedelta
-from pathlib import Path
 
 import pytest
 
@@ -124,7 +123,7 @@ def wait_done(store: PlatformStore, job_id: str, timeout: float = 20.0) -> dict:
 
 
 def audit_rows(warehouse) -> list[dict]:
-    return [r for r in warehouse.execute_query("SELECT * FROM abkit_internal._ab_audit_log")]
+    return list(warehouse.execute_query("SELECT * FROM abkit_internal._ab_audit_log"))
 
 
 # ── the gate: identity and role ──────────────────────────────────────────────
