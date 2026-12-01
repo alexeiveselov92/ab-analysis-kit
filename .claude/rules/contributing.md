@@ -166,6 +166,9 @@ the PR rather than silently diverging.
   `.github/workflows/ci.yml` (the wheel gate) and
   `tests/e2e/test_release_readiness.py` (the self-contained-bundles check) —
   neither of which is derived from the build config.
+  The **skill count** is hand-maintained in THREE places: `.github/workflows/ci.yml`
+  (the pip-install smoke), `tests/e2e/test_release_readiness.py` (`SKILL_COUNT`) and
+  `tests/cli/test_init_claude.py` (`SKILL_NAMES`) — a new packaged skill touches all three.
 - Layout to keep in mind when touching a release: `cli/assets/claude/` (init-claude
   payload), `abkit/notify/` (`abk test-report` channels), `website/` (the Astro site,
   auto-redeploys on `website/**` push to `main`).
