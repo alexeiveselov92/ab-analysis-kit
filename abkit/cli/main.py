@@ -8,7 +8,8 @@ from the detectkit donor's swallow-and-return-0 behaviour).
 
 Surface: ``init``, ``run``, ``unlock``, ``clean`` (M2) + ``explore`` (M3) +
 ``validate`` (M4) + ``plan`` (M5) + ``init-claude`` / ``test-report`` (M6) +
-``verify-incremental`` (M9) + ``dashboard`` (M11, aliased ``ui`` since UI-2).
+``verify-incremental`` (M9) + ``dashboard`` (M11, aliased ``ui`` since UI-2) +
+``mcp`` / ``serve`` / ``export`` (M17).
 """
 
 from __future__ import annotations
@@ -494,6 +495,47 @@ def verify_incremental(
     from abkit.cli.commands.verify_incremental import DEFAULT_REL_TOL, run_verify_incremental
 
     run_verify_incremental(select, metric, DEFAULT_REL_TOL if rel_tol is None else rel_tol, profile)
+
+
+@cli.command(name="export")
+@click.option("--select", "-s", "select", required=True, help="The experiment (name or YAML path)")
+@click.option("--metric", required=True, help="The comparison's metric")
+@click.option(
+    "--method",
+    default=None,
+    help="The comparison's method, when several compare the same metric",
+)
+@click.option(
+    "--at",
+    "at",
+    default=None,
+    help=(
+        "The cutoff to export, as its UTC end instant (e.g. '2024-07-03 00:00:00'); "
+        "default: the latest computed cutoff"
+    ),
+)
+@click.option(
+    "--out",
+    required=True,
+    type=click.Path(dir_okay=False, writable=True),
+    help="The per-unit file to write (.csv, or .parquet with the [parquet] extra)",
+)
+@click.option("--profile", help="Profile name (default: profiles.yml default_profile)")
+def export(
+    select: str, metric: str, method: str | None, at: str | None, out: str, profile: str | None
+) -> None:
+    """Write one cutoff's per-unit data for local exploration.
+
+    The file has one row per unit (arm, metric columns, the CUPED covariate
+    already joined, the stratum) plus a `<file>.abk.json` sidecar with the
+    comparison's settings and the cutoff. Read-only — no lock, no writes to the
+    warehouse. When the persisted row still reproduces from the warehouse the
+    sidecar certifies it, so `abkit.local.compare_file` can report
+    `reproduces_row`.
+    """
+    from abkit.cli.commands.export import run_export
+
+    run_export(select, metric, method, at, out, profile)
 
 
 @cli.command(name="test-report")

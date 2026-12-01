@@ -483,6 +483,20 @@ abk serve [--project <path>]... [--host H] [--port P] [--profile NAME] \
 Every option also reads `ABK_SERVE_<OPTION>` from the environment
 (`ABK_SERVE_PROJECTS` takes space-separated paths).
 
+## `abk export`
+
+Write one cutoff's per-unit file for local exploration, plus a `<file>.abk.json`
+sidecar. Read-only, no lock. See [Exploring locally](../guides/local.md).
+
+```bash
+abk export --select <exp> --metric <m> [--method NAME] [--at '<UTC cutoff>'] \
+           --out <file.csv|file.parquet> [--profile NAME]
+```
+
+`--at` is a cutoff's UTC end instant (default: the latest computed cutoff); an
+instant off the experiment's grid is refused with the nearest cutoffs named. The
+sidecar certifies the file when it still reproduces the persisted row.
+
 ## `abk plan`
 
 Read-only pre-launch power / sample-size planner (cli-and-dx §1). No lock, no writes.
