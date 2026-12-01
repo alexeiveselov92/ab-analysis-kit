@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4 and APP-7a merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -620,9 +620,13 @@ warehouse.
 
 | Tool | Returns |
 |---|---|
-| `describe_file` | columns, row count, arms, nulls, and the sidecar if present |
-| `compare_file` | an `ExploratoryResult` |
-| `compare_file_segments` | the same over a column's distinct values (a bounded count), each result exploratory |
+| `get_file_info` | columns, row count, arms, nulls, and the sidecar if present |
+| `query_file_comparison` | an `ExploratoryResult` |
+| `query_file_segments` | the same over a column's distinct values (a bounded count), each result exploratory |
+
+*(Renamed in APP-7b from `describe_file` / `compare_file` /
+`compare_file_segments`: the declaration table's read-verb gate requires every
+read tool to start with `list_`/`get_`/`query_`/`plan_`, and these are reads.)*
 
 ## 4. Work packages
 
@@ -976,6 +980,55 @@ There is no visible change.
 - Running `get_unit_query`'s SQL through the test warehouse and feeding the
   result to `compare_file` gives the same numbers as the APP-7a parity fixture.
 - The render-only path issues no snapshot query (counted).
+
+**As built (APP-7b).** Deltas from the scope above, each deliberate:
+- **The local tools are renamed** to pass the read-verb gate (see §3).
+- **`get_unit_query` returns two SQLs and a rule, never one joined query.** It
+  returns:
+  - `metric_sql`, exactly what `load_cutoff` executes (a test captures the
+    executed SQL and compares);
+  - `preperiod_sql` for a CUPED pre-period;
+  - a structured `join_rule`;
+  - a sidecar with `covariate_from`.
+  
+  `compare_file(covariate_file=...)` applies the join with the pipeline's rule:
+  NULL is dropped, an absent unit gets 0.0, and the last arm by name wins. A
+  test checks this against `attach_covariate`. A single joined SQL would need
+  per-dialect join semantics (ClickHouse's `join_use_nulls`) that nothing here
+  could test.
+- **An empty cohort is refused** on the render-only path
+  (`EmptyCohortError` → `NotReadyError`), as `abk run` refuses. Otherwise
+  `NULL AS stratum` would be baked into SQL that later differs from the
+  pipeline's.
+- **A stratified comparison over a CSV refuses an untyped stratum.**
+  `np.unique` sorts strata, and guessing "str" for integers re-draws the
+  resample (measured 13% relative off). A CUPED file without its covariate
+  names `covariate_file`.
+- **The signature binds the PROJECT** (one key serves every project), and
+  `get_settings_check` reports `current` beside `verified`. A signature
+  outlives a later alpha or method change, and `current` re-resolves the
+  settings against the config.
+- **The hosted door's `--expose-sql` never un-redacts error text.**
+  `ProjectHandle.expose_errors` is pinned `False` there. On stdio the one
+  switch still governs both.
+- **`--files-root` defaults to the served project's root, not the cwd.**
+  - A desktop client may start the server in `/` or the home directory, and
+    `/` and the home directory are refused outright.
+  - Several projects require the flag.
+  - The tools bound a file at 512 MB and a Parquet file at 20 M rows before
+    reading.
+  - `get_file_info` lists at most 50 arms.
+- **`query_file_*` take a `sidecar` path.** A copy with a joined attribute
+  column has no sidecar by name, and the split-by-attribute flow needs the
+  original's.
+- **Named limitation: confinement is against the agent's arguments, not a
+  concurrent writer inside the root.** A symlink swapped between the check and
+  the open (TOCTOU) needs write access inside the root, and a stdio agent with
+  that access usually has a shell anyway. An fd-based open is the named
+  follow-up.
+- **`settings_for` and the D8 dict carry no project field.** The signature adds
+  the project instead, so the dict stays identical to what the export's sidecar
+  records.
 
 ### APP-5 — writes: jobs, audit, roles, two-step
 

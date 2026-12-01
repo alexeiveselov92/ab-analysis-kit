@@ -14,6 +14,31 @@ number change).
 ## [Unreleased]
 
 ### Added
+- **M17 APP-7b: the server half of the local path.** Three read tools on both
+  doors:
+  - `get_method_settings`: the team's resolved method for a comparison, signed
+    with HMAC when the server holds `ABK_SERVE_SETTINGS_SECRET`.
+  - `get_settings_check`: `verified` (issued here for this project, unaltered)
+    and `current` (still what the experiment is configured with).
+  - `get_unit_query`: the SQL behind one cutoff's per-unit data, never the
+    rows, plus a sidecar. Refused without `--expose-sql`. It is built on a
+    render-only cohort path (`build_cohort_backend(render_only=True)`) that
+    issues one `LIMIT 1` probe at most and refuses an empty cohort.
+
+  `RecomputeBackend.render_cutoff` returns exactly the SQL `load_cutoff`
+  executes. `compare_file(covariate_file=...)` joins a CUPED pre-period with
+  the pipeline's rule.
+
+  The stdio `abk mcp` gains three local file tools: `get_file_info`,
+  `query_file_comparison` and `query_file_segments`. They are confined to the
+  new `--files-root` (default: the served project's root; `/` and the home
+  directory are refused) and bounded in size. `abk serve` gains `--expose-sql`,
+  which there never un-redacts error text.
+
+  A new packaged skill, `abk-explore-locally` (eight skills now), walks an
+  agent through the flow without letting an exploratory number pass for a
+  verdict. A stratified comparison over a CSV refuses an untyped stratum rather
+  than guess.
 - **M17 APP-7a: the local exploratory path.** `abk export` writes one
   cutoff's per-unit file (CSV, or Parquet with the new `[parquet]` extra) and a
   `<file>.abk.json` sidecar, read-only and without a lock. `abkit.local` then

@@ -304,6 +304,24 @@ def pairs_from_file(
             pre_variant=spec.get("variant", names.get("variant", "variant")),
             pre_value=spec.get("value", names.get("value", "value")),
         )
+    resolved_type = stratum_type or (sidecar.stratum_type if sidecar else None)
+    if settings["has_stratum"] and resolved_type is None and unit_file.path.suffix == ".csv":
+        # A CSV holds the stratum as text, and np.unique SORTS strata — "10" < "2"
+        # — so guessing "str" silently re-draws a stratified resample.
+        raise LocalError(
+            "this comparison is stratified and a CSV stores the stratum as text — pass "
+            "stratum_type ('int', 'float', 'str' or 'bool'; the stratum column's type "
+            "in the warehouse), or save the data as Parquet"
+        )
+    if (
+        settings["uses_covariate"]
+        and covariate_file is None
+        and (names or {}).get("covariate", "covariate") not in unit_file.columns
+    ):
+        raise LocalError(
+            "this comparison uses a CUPED covariate and the file has no covariate "
+            "column — pass covariate_file= (the pre-period query's result)"
+        )
     loaded = to_loaded(
         unit_file,
         metric=settings["metric"],
@@ -312,7 +330,7 @@ def pairs_from_file(
         columns=names,
         with_covariate=bool(settings["uses_covariate"]),
         with_stratum=bool(settings["has_stratum"]),
-        stratum_type=stratum_type or (sidecar.stratum_type if sidecar else None) or "str",
+        stratum_type=resolved_type or "str",
     )
     from abkit.stats import StatsError  # noqa: PLC0415
 

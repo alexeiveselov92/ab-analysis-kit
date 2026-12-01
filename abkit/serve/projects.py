@@ -46,6 +46,8 @@ def open_projects(settings: ServeSettings) -> ProjectRegistry:
                 raise ServeError(f"project {root}: {exc}") from exc
             handle.plan_limits = limits
             handle.expose_sql = settings.expose_sql
+            # --expose-sql answers get_unit_query; it never un-redacts errors here
+            handle.expose_errors = False
             handle.settings_secret = (
                 settings.settings_secret.encode("utf-8") if settings.settings_secret else None
             )

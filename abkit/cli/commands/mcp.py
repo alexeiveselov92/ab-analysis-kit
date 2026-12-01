@@ -19,6 +19,31 @@ from pathlib import Path
 import click
 
 
+def _files_root(files_root: str | None, roots: list[Path]) -> Path:
+    """Where the local file tools may read — never the whole machine.
+
+    The default is the served project's root, NOT the cwd: a desktop client
+    starts a stdio server wherever it likes (``/``, the home directory), and a
+    cwd default would then let an agent read any CSV on the laptop. Several
+    projects have no single natural root, so they must name one.
+    """
+    if files_root:
+        root = Path(files_root).resolve()
+    elif len(roots) == 1:
+        root = roots[0]
+    else:
+        raise click.ClickException(
+            "several projects are served — pass --files-root <dir> to say where the "
+            "local file tools may read"
+        )
+    if root == Path(root.anchor) or root == Path.home().resolve():
+        raise click.ClickException(
+            f"--files-root {root} would let an agent read every file under it — "
+            "point it at a project or data directory"
+        )
+    return root
+
+
 def run_mcp(
     projects: tuple[str, ...],
     select: tuple[str, ...],
@@ -60,10 +85,7 @@ def run_mcp(
         handle.expose_sql = expose_sql
         for warning in handle.selection_warnings:
             print(f"  ⚠ {handle.name}: {warning}", file=sys.stderr)
-    # resolved HERE, against the operator's cwd — the one place a cwd means
-    # something (the --project rule above), and the confinement root must be
-    # absolute before the protocol starts
-    root = Path(files_root).resolve() if files_root else Path.cwd().resolve()
+    root = _files_root(files_root, roots)
     print(f"  local file tools read under {root}", file=sys.stderr)
     try:
         run_stdio(registry, files_root=root)

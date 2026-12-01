@@ -146,7 +146,7 @@ def test_it_is_refused_unless_the_door_exposes_sql(tmp_path):
     ("at", "needle"),
     [
         ("yesterday", "not an ISO"),
-        ("2024-07-03T00:00:00+03:00", "without an offset"),
+        ("2024-07-03T00:00:00+03:00", "UTC instant"),
         ("2024-07-03T07:13:00", "not a cutoff"),
     ],
 )
@@ -222,3 +222,113 @@ class TestSigning:
 
 def test_the_signature_note_never_claims_the_numbers():
     assert "not that any number was computed" in reads._SIGNATURE_NOTE  # noqa: SLF001
+
+
+class TestReviewPins:
+    def test_render_cutoff_is_exactly_what_load_cutoff_executes(self, tmp_path, monkeypatch):
+        """Builtin drift between the two would be invisible to the parity test on
+        metrics that never reference ab_cov_* — so compare the SQL itself."""
+        from abkit.loaders.exposure_source import build_cohort_backend
+
+        metric, method = FAMILIES["cuped"]
+        warehouse, tables, experiment = _setup(method, metric)
+        grid = experiment.grid()
+        comparison = experiment.comparisons[0]
+        metric_config = ALL_METRICS[metric]
+        sql = metric_config.get_query_text(None)
+        backend, _ = build_cohort_backend(warehouse, experiment, None, grid)
+        executed: list[str] = []
+        real = warehouse.execute_query
+        monkeypatch.setattr(
+            warehouse, "execute_query", lambda q, p=None: (executed.append(q), real(q, p))[1]
+        )
+        backend.load_cutoff(comparison, metric_config, sql, grid, grid.cutoffs[-1])
+        rendered, pre = backend.render_cutoff(
+            comparison, metric_config, sql, grid, grid.cutoffs[-1]
+        )
+        assert executed == [rendered, pre]
+
+    def test_an_empty_cohort_is_refused_not_rendered(self, tmp_path):
+        from abkit.control import NotReadyError
+
+        warehouse, tables, experiment = _setup({"name": "t-test"}, "arpu")
+        handle = _handle(tmp_path, warehouse, tables, experiment)
+        warehouse.cohort.clear()
+        end = experiment.grid().cutoffs[-1].end_ts
+        with pytest.raises(NotReadyError, match="no enrolled units"):
+            reads.get_unit_query(handle, "exp", "arpu", at=f"{end:%Y-%m-%dT%H:%M:%S}")
+
+    def test_a_zero_utc_offset_is_accepted(self, tmp_path):
+        warehouse, tables, experiment = _setup({"name": "t-test"}, "arpu")
+        handle = _handle(tmp_path, warehouse, tables, experiment)
+        end = experiment.grid().cutoffs[-1].end_ts
+        reply = reads.get_unit_query(handle, "exp", "arpu", at=f"{end:%Y-%m-%dT%H:%M:%S}+00:00")
+        assert reply["end_ts"].startswith(f"{end:%Y-%m-%dT%H:%M:%S}")
+
+    def test_an_untyped_csv_stratum_is_refused_not_guessed(self, tmp_path):
+        from abkit.local import LocalError
+
+        metric, method = FAMILIES["stratified"]
+        warehouse, tables, experiment = _setup(method, metric)
+        handle = _handle(tmp_path, warehouse, tables, experiment)
+        end = experiment.grid().cutoffs[-1].end_ts
+        reply = reads.get_unit_query(handle, "exp", metric, at=f"{end:%Y-%m-%dT%H:%M:%S}")
+        data, _ = _run_query(tmp_path, warehouse, reply, "strat")
+        with pytest.raises(LocalError, match="stratum_type"):
+            compare_file(data)
+
+    def test_a_missing_covariate_names_covariate_file(self, tmp_path):
+        from abkit.local import LocalError
+
+        metric, method = FAMILIES["cuped"]
+        warehouse, tables, experiment = _setup(method, metric)
+        handle = _handle(tmp_path, warehouse, tables, experiment)
+        end = experiment.grid().cutoffs[-1].end_ts
+        reply = reads.get_unit_query(handle, "exp", metric, at=f"{end:%Y-%m-%dT%H:%M:%S}")
+        data, _ = _run_query(tmp_path, warehouse, reply, "cuped")
+        with pytest.raises(LocalError, match="covariate_file"):
+            compare_file(data)
+
+    def test_a_signature_from_another_project_does_not_verify(self, tmp_path):
+        """One key serves every project: the project is signed with the settings."""
+        warehouse, tables, experiment = _setup({"name": "t-test"}, "arpu")
+        ours = _handle(tmp_path, warehouse, tables, experiment, secret=SECRET)
+        other_project = PROJECT.model_copy(update={"name": "other"})
+        theirs = _handle(tmp_path, warehouse, tables, experiment, secret=SECRET)
+        theirs.project = other_project
+        issued = reads.get_method_settings(theirs, "exp", "arpu")
+        assert (
+            reads.get_settings_check(ours, issued["settings"], issued["signature"])["verified"]
+            is False
+        )
+
+    def test_a_signature_outlives_a_config_change_but_says_it_is_stale(self, tmp_path):
+        warehouse, tables, experiment = _setup({"name": "t-test"}, "arpu")
+        handle = _handle(tmp_path, warehouse, tables, experiment, secret=SECRET)
+        issued = reads.get_method_settings(handle, "exp", "arpu")
+        fresh = reads.get_settings_check(handle, issued["settings"], issued["signature"])
+        assert fresh["verified"] is True and fresh["current"] is True
+        handle.set_experiments(
+            [(tmp_path / "exp.yml", experiment.model_copy(update={"alpha": 0.2}))]
+        )
+        stale = reads.get_settings_check(handle, issued["settings"], issued["signature"])
+        assert stale["verified"] is True and stale["current"] is False
+        assert "no longer the team's method" in stale["note"]
+
+
+def test_the_hosted_door_never_unredacts_errors(tmp_path):
+    from abkit.control.project import ProjectHandle
+
+    handle = ProjectHandle.for_dashboard(
+        project=PROJECT,
+        project_root=tmp_path,
+        tables=None,
+        manager=None,
+        db_lock=threading.Lock(),
+        jobs=JobManager(),
+        profile=None,
+    )
+    handle.expose_sql = True
+    assert handle.errors_exposed is True  # stdio: one switch
+    handle.expose_errors = False
+    assert handle.errors_exposed is False  # hosted: pinned off

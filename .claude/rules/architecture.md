@@ -24,10 +24,11 @@
 > decision layer on every surface (the cut also pinned `statsmodels<0.15`:
 > `0.15.0` returns `nan` from a non-converged `solve_power`). Its record is
 > [m14-implementation-plan.md](../../docs/specs/m14-implementation-plan.md).
-> **M17 is in progress: APP-1…APP-4 and APP-7a are merged** — `abkit/control/`,
-> the layer every door calls; planning as an API; `abk mcp`, the stdio MCP door;
-> `abk serve`, the hosted read-only door; and `abkit/local/` + `abk export`, the
-> local exploratory path (facts below). APP-5, APP-6, APP-7b, APP-8 and APP-9
+> **M17 is in progress: APP-1…APP-4, APP-7a and APP-7b are merged** —
+> `abkit/control/`, the layer every door calls; planning as an API; `abk mcp`,
+> the stdio MCP door; `abk serve`, the hosted read-only door; and the local
+> exploratory path (`abkit/local/`, `abk export`, `get_unit_query`, signed
+> settings, the local file tools — facts below). APP-5, APP-6, APP-8 and APP-9
 > are not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
@@ -2180,6 +2181,45 @@ two-process lock race) is deferred to a Docker-equipped environment.
   - It calls `build_cohort_backend(with_snapshot=False)`.
   - It refuses the always-valid mode, and refuses a bare-date `--at` (a date in
     the config is local midnight; a cutoff here is UTC).
+
+### M17 APP-7b facts an assistant must know (the server half)
+
+- **`get_unit_query` returns SQL, never rows.** `render_cutoff` is exactly what
+  `load_cutoff` executes; a test captures the executed SQL and compares it.
+  The CUPED pre-period is a SECOND query plus a structured `join_rule`, and
+  `compare_file(covariate_file=...)` applies it with the pipeline's rule. A
+  single joined SQL would need per-dialect join semantics nothing here tests.
+- **`build_cohort_backend(render_only=True)`** is the factory's render-only
+  mode: no `validate_and_snapshot`, one `LIMIT 1` probe at most (zero in copy
+  mode), and an EMPTY cohort is refused, never rendered. It is still the one
+  switch; no caller renders cohort SQL itself.
+- **Signing: `control/signing.py`, stdlib HMAC.**
+  - The key never leaves the server, so a local result reports
+    `settings_verified=None`.
+  - The signature covers `{project, settings}`: one key serves every project,
+    and the same experiment and metric names can exist in two of them.
+  - `get_settings_check` answers `verified` (issued here, unaltered) and
+    `current` (re-resolved against the config: a signature outlives an alpha
+    or method change).
+  - Neither proves a number was computed with the settings.
+- **`ProjectHandle.expose_errors`** splits error redaction from
+  `expose_sql`. `None` follows `expose_sql` (stdio's one switch). The hosted
+  door pins it `False`, so `--expose-sql` there never un-redacts error text.
+- **The local file tools are stdio-only** (`STDIO` in the declaration table,
+  and over HTTP the hosted door answers "unknown tool").
+  - Names: `get_file_info`, `query_file_comparison`, `query_file_segments`,
+    renamed from the plan's `describe_file`/`compare_file`/
+    `compare_file_segments` for the read-verb gate.
+  - Every path is confined to `--files-root`: the data file, its sidecar, a
+    `covariate_file`, a `sidecar` argument.
+  - The default root is the served project's root, never the cwd (a desktop
+    client may start the server in `/`). `/` and the home directory are
+    refused.
+  - Files are bounded before reading (512 MB; 20 M Parquet rows).
+  - Named limitation: a TOCTOU symlink swap by a writer inside the root.
+- **A stratified comparison over a CSV refuses an untyped stratum** rather than
+  guess `str`. `np.unique` sorts strata, and the guess measured 13% off. A
+  CUPED file without its covariate names `covariate_file`.
 
 ## The stats core (`abkit.stats`) — the implemented system
 

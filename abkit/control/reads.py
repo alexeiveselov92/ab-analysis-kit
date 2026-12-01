@@ -61,7 +61,7 @@ def list_experiments(handle: ProjectHandle) -> dict[str, Any]:
         row = dict(experiment_row(handle, experiment.name, "all"))
         row.pop("spark", None)
         row.pop("dir", None)
-        if row.get("error") and not handle.expose_sql:
+        if row.get("error") and not handle.errors_exposed:
             # The row builder records "<Type>: <message>", and a warehouse
             # message can quote the metric SQL — withheld unless SQL is exposed.
             row["error"] = f"{str(row['error']).split(':', 1)[0]} (details withheld by this server)"
@@ -399,7 +399,7 @@ def _limits(handle: ProjectHandle) -> Any:
 
     from abkit.planning import PlanLimits
 
-    return replace(handle.plan_limits or PlanLimits(), expose_errors=handle.expose_sql)
+    return replace(handle.plan_limits or PlanLimits(), expose_errors=handle.errors_exposed)
 
 
 #: The library names a refused option by its CLI flag; an agent knows the
@@ -476,7 +476,9 @@ def _comparison_settings(handle: ProjectHandle, name: str, metric: str) -> tuple
 def _signed(handle: ProjectHandle, settings: dict[str, Any]) -> str | None:
     from abkit.control.signing import sign_settings
 
-    return sign_settings(settings, handle.settings_secret) if handle.settings_secret else None
+    if not handle.settings_secret:
+        return None
+    return sign_settings(handle.name, settings, handle.settings_secret)
 
 
 _SIGNATURE_NOTE = (
@@ -521,20 +523,41 @@ def get_settings_check(
     if handle.settings_secret is None:
         return {
             "verified": None,
+            "current": None,
             "note": "this server holds no signing key, so it cannot verify a signature",
         }
     verified = bool(signature) and verify_settings(
-        settings, signature or "", handle.settings_secret
+        handle.name, settings, signature or "", handle.settings_secret
     )
-    return {
-        "verified": verified,
-        "note": (
-            "the settings are the server's, unaltered"
-            if verified
-            else "NOT the server's settings, or altered since signing — do not present "
-            "numbers computed with them as the team's method"
-        ),
-    }
+    current = _settings_current(handle, settings) if verified else None
+    if not verified:
+        note = (
+            "NOT this project's settings as the server issued them, or altered since — "
+            "do not present numbers computed with them as the team's method"
+        )
+    elif current:
+        note = "issued by this server for this project, unaltered, and still current"
+    else:
+        note = (
+            "issued by this server for this project and unaltered, but the experiment's "
+            "configuration has changed since — they are no longer the team's method"
+        )
+    return {"verified": verified, "current": current, "note": note}
+
+
+def _settings_current(handle: ProjectHandle, settings: dict[str, Any]) -> bool:
+    """Whether *settings* still equal what the config resolves to now.
+
+    A signature proves issuance, not freshness: a dict signed before an alpha
+    or method change keeps verifying, so the check also re-resolves it.
+    """
+    try:
+        _e, _c, _m, now = _comparison_settings(
+            handle, str(settings.get("experiment")), str(settings.get("metric"))
+        )
+    except NotFoundError:
+        return False
+    return bool(now == settings)
 
 
 def get_unit_query(
@@ -551,10 +574,10 @@ def get_unit_query(
     probe at most, never a cohort snapshot (review #11). SQL-bearing, so it is
     refused unless this door exposes SQL (review #12).
     """
-    from datetime import datetime
+    from datetime import datetime, timedelta
 
     from abkit.compute.unit_export import resolve_cutoff
-    from abkit.loaders.exposure_source import build_cohort_backend
+    from abkit.loaders.exposure_source import EmptyCohortError, build_cohort_backend
     from abkit.local import LocalError, Sidecar
     from abkit.local.settings import check_settings
 
@@ -575,7 +598,11 @@ def get_unit_query(
         except ValueError as exc:
             raise InvalidRequestError(f"at: {at!r} is not an ISO UTC instant") from exc
         if at_ts.tzinfo is not None:
-            raise InvalidRequestError("at: give the cutoff as a UTC instant without an offset")
+            if at_ts.utcoffset() != timedelta(0):
+                raise InvalidRequestError(
+                    "at: give the cutoff as a UTC instant ('Z', '+00:00' or no offset)"
+                )
+            at_ts = at_ts.replace(tzinfo=None)
 
     with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
         try:
@@ -583,9 +610,12 @@ def get_unit_query(
         except LocalError as exc:
             raise InvalidRequestError(str(exc)) from exc
         grid = experiment.grid(limit=handle.project.limits.max_looks)
-        backend, _ = build_cohort_backend(
-            _manager(slot), experiment, handle.project_root, grid, render_only=True
-        )
+        try:
+            backend, _ = build_cohort_backend(
+                _manager(slot), experiment, handle.project_root, grid, render_only=True
+            )
+        except EmptyCohortError as exc:
+            raise NotReadyError(str(exc)) from exc
         metric_sql, preperiod_sql = backend.render_cutoff(
             comparison,
             metric_config,

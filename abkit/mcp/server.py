@@ -308,6 +308,7 @@ def build_server(
         columns: dict[str, str] | None = None,
         stratum_type: str | None = None,
         covariate_file: str | None = None,
+        sidecar: str | None = None,
     ) -> dict[str, Any]:
         return await run(
             "query_file_comparison",
@@ -319,6 +320,7 @@ def build_server(
                 columns=columns,
                 stratum_type=stratum_type,
                 covariate_file=covariate_file,
+                sidecar=sidecar,
             ),
         )
 
@@ -330,6 +332,7 @@ def build_server(
         columns: dict[str, str] | None = None,
         stratum_type: str | None = None,
         covariate_file: str | None = None,
+        sidecar: str | None = None,
         max_segments: int = local_files.DEFAULT_MAX_SEGMENTS,
     ) -> dict[str, Any]:
         return await run(
@@ -343,6 +346,7 @@ def build_server(
                 columns=columns,
                 stratum_type=stratum_type,
                 covariate_file=covariate_file,
+                sidecar=sidecar,
                 max_segments=max_segments,
             ),
         )

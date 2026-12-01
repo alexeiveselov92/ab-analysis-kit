@@ -462,7 +462,7 @@ abk mcp [--project <path>]... [--select <exp>]... [--exclude <exp>]... [--profil
 | `--select`, `-s` / `--exclude` | all experiments | Which experiments to serve |
 | `--profile` | `default_profile` | Connection profile |
 | `--expose-sql` | off | Include metric SQL in `get_metric` replies and answer `get_unit_query` |
-| `--files-root` | the cwd | Where the local file tools (`get_file_info`, `query_file_comparison`, `query_file_segments`) may read |
+| `--files-root` | the served project's root | Where the local file tools (`get_file_info`, `query_file_comparison`, `query_file_segments`) may read. Required with several projects; `/` and the home directory are refused |
 
 stdout is the protocol; the startup line and any selection warning go to stderr.
 

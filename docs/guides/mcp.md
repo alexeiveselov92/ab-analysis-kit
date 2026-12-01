@@ -42,7 +42,7 @@ Or in a project's `.mcp.json`:
 | `--select` / `--exclude` | Which experiments to serve, as for every command. |
 | `--profile <name>` | The connection profile (default: `profiles.yml` `default_profile`). |
 | `--expose-sql` | Include metric SQL in `get_metric` replies and answer `get_unit_query`, and give the full text of a failed history read or experiment row. Off by default: that text can quote SQL and server paths, so without the flag a reply names only the error's type. |
-| `--files-root <dir>` | The directory the local file tools may read under (default: the current directory). A path outside it, or a symlink pointing out of it, is refused. |
+| `--files-root <dir>` | The directory the local file tools may read under. Default: the served project's root; required when several projects are served; `/` and the home directory are refused. A path outside it, or a symlink pointing out of it, is refused. |
 
 Without the extra, `abk mcp` stops before opening anything and prints the
 install command.

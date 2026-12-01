@@ -22,7 +22,7 @@ The as-built condensation for contributors/assistants (detectkit-style):
 Design contracts for what is being *built next* stay in [docs/specs/](docs/specs/)
 (canonical for M2+ work — table below). Keep rules ↔ docs in sync per milestone.
 
-## Status: M1–M14 shipped; latest on PyPI: `0.9.0` (M14 = the multi-arm decision layer); BOTH `0.6.x` interstitials closed (PLAN-1/PLAN-2 in `0.6.1`/`0.6.2`, UI-1 + UI-2 + PERF-1 in `0.6.4`); **in progress: M17 (app integration — the hosted backend + MCP) → `0.10.0`, pulled ahead of M15/M16 (2026-11-29); ✅ APP-1 (`abkit/control/`, the control layer), APP-2 (planning as an API), APP-3 (`abk mcp`, stdio), APP-4 (`abk serve`, hosted read-only) and APP-7a (`abkit/local/` + `abk export`, the local exploratory path) merged**
+## Status: M1–M14 shipped; latest on PyPI: `0.9.0` (M14 = the multi-arm decision layer); BOTH `0.6.x` interstitials closed (PLAN-1/PLAN-2 in `0.6.1`/`0.6.2`, UI-1 + UI-2 + PERF-1 in `0.6.4`); **in progress: M17 (app integration — the hosted backend + MCP) → `0.10.0`, pulled ahead of M15/M16 (2026-11-29); ✅ APP-1 (`abkit/control/`, the control layer), APP-2 (planning as an API), APP-3 (`abk mcp`, stdio), APP-4 (`abk serve`, hosted read-only), APP-7a (`abkit/local/` + `abk export`, the local exploratory path) and APP-7b (`get_unit_query`, signed settings, the local MCP tools) merged — `0.10.0` is ready to cut**
 
 **Done — M1, the pure statistical core** (`abkit.stats`, importable standalone;
 see [ROADMAP.md](ROADMAP.md) for the deferred-cleanup list): data model with the

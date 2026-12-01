@@ -50,20 +50,24 @@ Pick ONE route:
   one). It writes `units.csv` plus `units.csv.abk.json` (the sidecar: settings,
   cutoff) and says whether the file is **certified** — i.e. still reproduces the
   persisted row.
-- **Only the abkit server is reachable** → call `get_unit_query(experiment,
-  metric)` (the server must run with `--expose-sql`). Run its `metric_sql` with
-  the user's own warehouse tool and save the result as a CSV; save the reply's
-  `sidecar` next to it as `<file>.abk.json`. If `preperiod_sql` is present (a
-  CUPED pre-period), run it too and save it as a second file — it is passed as
-  `covariate_file`. If the reply has a `stratum_note`, pass `stratum_type`
-  (or save as Parquet).
+- **Only the abkit server is reachable** → call `get_unit_query(name=<experiment>,
+  metric=<metric>)` (the server must run with `--expose-sql`). Run its
+  `metric_sql` with the user's own warehouse tool and save the result as a CSV;
+  save the reply's `sidecar` next to it as `<file>.abk.json`. If `preperiod_sql`
+  is present (a CUPED pre-period), run it too and save it as a second file — it
+  is passed as `covariate_file`. If the reply has a `stratum_note`, a CSV is
+  refused until you pass `stratum_type` — the stratum column's type in the
+  warehouse (`int` for an integer segment id); do not guess `str` for numbers.
+  Or save the result as Parquet, which keeps the type.
 
 ## Step 2 — Add the attribute to split by
 
 The file carries the unit key, the arm, the metric columns, the covariate and
 the stratum — nothing else. To split by platform, country, …, **join that
 attribute onto the file by the unit column** (your own query or a dataframe
-join) and save it under a new name. Do not change the existing columns.
+join) and save it under a new name. Do not change the existing columns. The
+copy has no sidecar of its own, so pass the ORIGINAL's: `sidecar=
+"units.csv.abk.json"` (both in Python and in `query_file_segments`).
 
 ## Step 3 — Compare
 
@@ -71,7 +75,9 @@ join) and save it under a new name. Do not change the existing columns.
 from abkit.local import compare_file, compare_segments
 
 whole = compare_file("units.csv")                     # the whole cutoff
-by_platform = compare_segments("units_platform.csv", column="platform")
+by_platform = compare_segments(
+    "units_platform.csv", column="platform", sidecar="units.csv.abk.json"
+)
 ```
 
 Or through MCP (stdio `abk mcp`, files confined to its `--files-root`):
@@ -88,7 +94,11 @@ Read each result:
   nothing was claimed (no certified export, a changed file, other settings).
 - `settings_verified` is always `None` locally: only the server holds the
   signing key. When the user will publish the numbers, call
-  `get_settings_check(settings, signature)` on the server.
+  `get_settings_check(settings, signature)` on the server: `verified` says the
+  settings are the server's, unaltered; `current` says they are still what the
+  experiment is configured with. **Neither says anything about the numbers** —
+  a verified signature does not make an exploratory result a decision, and you
+  must never present it as if it did.
 
 ## Step 4 — Report it honestly
 

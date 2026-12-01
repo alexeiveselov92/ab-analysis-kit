@@ -327,6 +327,16 @@ class ProjectHandle:
     #: door signs nothing and cannot verify — the stdio door, a laptop. Only a
     #: server may hold it; ``repr`` never shows it.
     settings_secret: bytes | None = field(default=None, repr=False)
+    #: Whether an underlying error's text (a driver message, a SQL fragment, a
+    #: server path) may reach a reply. ``None`` follows ``expose_sql`` — the
+    #: stdio door's one switch; the hosted door pins it ``False``, so turning on
+    #: SQL for get_unit_query never un-redacts every reader's errors.
+    expose_errors: bool | None = None
+
+    @property
+    def errors_exposed(self) -> bool:
+        return self.expose_sql if self.expose_errors is None else self.expose_errors
+
     on_action: Callable[[ActionEvent], None] | None = None
     on_selection_installed: Callable[[], None] | None = None
     selection_lock: threading.RLock = field(default_factory=threading.RLock)

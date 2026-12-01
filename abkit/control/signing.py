@@ -29,34 +29,35 @@ from abkit.utils.json_utils import json_dumps_sorted
 SIGNATURE_PREFIX = "hmac-sha256:v1:"
 
 
-def _canonical(settings: dict[str, Any]) -> bytes:
+def _canonical(project: str, settings: dict[str, Any]) -> bytes:
+    # The PROJECT is signed with the settings: one key serves every project on
+    # the server, and the settings name an experiment and a metric that another
+    # project may also have — under a different method.
     try:
-        return json_dumps_sorted(settings).encode("utf-8")
+        return json_dumps_sorted({"project": project, "settings": settings}).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise ValueError(f"settings are not canonical JSON: {exc}") from exc
 
 
-def sign_settings(settings: dict[str, Any], secret: bytes) -> str:
-    """The signature of *settings* under *secret*."""
+def sign_settings(project: str, settings: dict[str, Any], secret: bytes) -> str:
+    """The signature of *settings*, as issued for *project*, under *secret*."""
     if not secret:
         raise ValueError("an empty signing key signs nothing")
-    digest = hmac.new(secret, _canonical(settings), hashlib.sha256).hexdigest()
+    digest = hmac.new(secret, _canonical(project, settings), hashlib.sha256).hexdigest()
     return SIGNATURE_PREFIX + digest
 
 
-def verify_settings(settings: dict[str, Any], signature: str, secret: bytes) -> bool:
-    """Whether *signature* is *secret*'s over exactly these *settings*.
+def verify_settings(project: str, settings: dict[str, Any], signature: str, secret: bytes) -> bool:
+    """Whether *signature* is *secret*'s over exactly these *settings* for *project*.
 
-    Constant-time on the digest; an unknown scheme or a dict that is not
-    canonical JSON is simply not verified (never an exception an attacker could
-    probe with).
+    Constant-time on the whole string (the scheme prefix included, so a foreign
+    scheme simply fails to match); a dict that is not canonical JSON is not
+    verified rather than an exception an attacker could probe with.
     """
     if not secret or not isinstance(signature, str):
         return False
-    if not signature.startswith(SIGNATURE_PREFIX):
-        return False
     try:
-        expected = sign_settings(settings, secret)
+        expected = sign_settings(project, settings, secret)
     except ValueError:
         return False
     return hmac.compare_digest(expected.encode("ascii"), signature.encode("ascii", "replace"))

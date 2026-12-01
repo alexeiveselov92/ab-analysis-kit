@@ -584,3 +584,55 @@ class TestReviewPins:
         )
         text = result.json()["result"]["content"][0]["text"]
         assert "missing.sql" not in text and "details withheld" in text
+
+
+class TestSettingsSecret:
+    def test_a_short_key_is_refused(self, root):
+        with pytest.raises(ServeError, match="at least 32"):
+            _settings(root, settings_secret="short")
+
+    def test_a_key_equal_to_a_token_is_refused(self, root):
+        with pytest.raises(ServeError, match="differ from both door tokens"):
+            _settings(root, settings_secret=MCP_TOKEN * 8, mcp_token=MCP_TOKEN * 8)
+
+    def test_the_key_never_appears_in_repr(self, root):
+        settings = _settings(root, settings_secret="s" * 40)
+        assert "s" * 40 not in repr(settings)
+
+    def test_the_key_and_expose_sql_reach_every_handle(self, root):
+        registry = open_projects(_settings(root, settings_secret="s" * 40, expose_sql=True))
+        handle = registry.get(None)
+        assert handle.settings_secret == b"s" * 40 and handle.expose_sql is True
+        assert handle.errors_exposed is False  # --expose-sql never un-redacts errors here
+        assert "s" * 40 not in repr(handle)
+
+    def test_the_command_reads_the_key_from_the_environment_only(self, tmp_path, monkeypatch):
+        import abkit.serve.server as server_mod
+
+        captured: list = []
+        monkeypatch.setattr(
+            server_mod, "run_serve", lambda settings, **_: captured.append(settings)
+        )
+        monkeypatch.setenv("ABK_SERVE_MCP_TOKEN", "m")
+        monkeypatch.setenv("ABK_SERVE_SETTINGS_SECRET", "k" * 40)
+        result = runner.invoke(cli, ["serve", "--project", str(tmp_path), "--expose-sql"])
+        assert result.exit_code == 0, result.output
+        [settings] = captured
+        assert settings.settings_secret == "k" * 40 and settings.expose_sql is True
+        assert "--settings-secret" not in result.output
+
+
+def test_the_hosted_door_does_not_serve_the_local_tools(client_for):
+    """Over the wire, not just in the table: the hosted /mcp lists the server
+    reads and NOT the tools that read the caller's files."""
+    client = client_for()
+    body = {"jsonrpc": "2.0", "id": "1", "method": "tools/list", "params": {}}
+    reply = client.post(
+        "/mcp", json=body, headers={"Authorization": f"Bearer {MCP_TOKEN}", "Accept": ACCEPT}
+    )
+    names = {tool["name"] for tool in reply.json()["result"]["tools"]}
+    assert {"get_unit_query", "get_method_settings", "get_settings_check"} <= names
+    assert not names & {"get_file_info", "query_file_comparison", "query_file_segments"}
+    # and calling one anyway is an unknown tool, not a file read
+    result = mcp_call(client, "get_file_info", {"path": "/etc/passwd"}).json()
+    assert result.get("error") or result["result"]["isError"]

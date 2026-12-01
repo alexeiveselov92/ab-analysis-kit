@@ -66,8 +66,11 @@ result = compare_file("arpu.csv")          # settings come from the sidecar
 for pair in result.pairs:
     print(pair.name_1, pair.name_2, pair.effect, pair.left_bound, pair.right_bound)
 
-# split by any column of the file — e.g. one you joined on by `unit`
-by_platform = compare_segments("arpu_with_platform.csv", column="platform")
+# split by any column of the file — e.g. one you joined on by `unit`. The copy
+# has no sidecar by name, so pass the original's.
+by_platform = compare_segments(
+    "arpu_with_platform.csv", column="platform", sidecar="arpu.csv.abk.json"
+)
 ```
 
 An `ExploratoryResult` carries:
@@ -125,13 +128,18 @@ must run with `--expose-sql`. The reply carries:
 result = compare_file("units.csv", covariate_file="pre.csv")
 ```
 
-A CSV turns a stratum into text. When the stratum is a number, pass
-`stratum_type="int"` (the reply's `stratum_note` says when), or save the
-result as Parquet. Nothing is certified on this route, so `reproduces_row` is
-`None`.
+A CSV turns a stratum into text, and the order of the strata decides a
+stratified resample. So for a stratified comparison a CSV is refused until you
+pass `stratum_type` (the stratum column's type in the warehouse, e.g. `"int"`),
+or save the result as Parquet, which keeps the type. A CUPED file without its
+pre-period result is refused with a message naming `covariate_file`. An
+experiment with no enrolled units yet is refused rather than rendered. Nothing
+is certified on this route, so `reproduces_row` is `None`.
 
 **Through an agent.** The stdio `abk mcp` serves the same computation as tools,
-confined to its `--files-root`:
+confined to its `--files-root` (by default the served project's root; never `/`
+or the home directory). A file over 512 MB, or a Parquet file over 20 million
+rows, is refused there; use the library directly for those. The tools are:
 - `get_file_info`;
 - `query_file_comparison`;
 - `query_file_segments`.
@@ -146,10 +154,13 @@ A server started with `ABK_SERVE_SETTINGS_SECRET` signs the settings it hands
 out (`get_method_settings`, and the sidecar of `get_unit_query`). The key never
 leaves the server, so a local result always reports `settings_verified: None`.
 To check a result before publishing it, send its `settings` and `signature` to
-the server's `get_settings_check`.
+the server's `get_settings_check`:
+- `verified` means these are the settings the server issued for this project,
+  unaltered. The project is part of what is signed.
+- `current` means they still match the experiment's configuration. A signature
+  outlives a later change of method or alpha, and `current` is what catches it.
 
-A valid signature proves the settings are the server's, unaltered. It does not
-prove a number was computed with them.
+Neither proves a number was computed with the settings.
 
 ## What is refused
 

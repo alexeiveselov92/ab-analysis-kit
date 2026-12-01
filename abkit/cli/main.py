@@ -623,7 +623,8 @@ def clean(
     default=None,
     help=(
         "The directory the local file tools (get_file_info, query_file_comparison, "
-        "query_file_segments) may read under (default: the cwd)"
+        "query_file_segments) may read under (default: the served project's root; "
+        "required with several projects; never / or the home directory)"
     ),
 )
 def mcp(

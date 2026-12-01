@@ -357,11 +357,22 @@ def build_cohort_backend(
         if copy_enabled:
             return RecomputeBackend(manager, experiment, exposures_table=TABLE_EXPOSURES), None
         rendered = render_assignment_sql(manager, experiment, project_root, grid)
+        probe = manager.execute_query(
+            f"SELECT * FROM {as_derived_table(rendered, '_abk_probe')} LIMIT 1"
+        )
+        if not probe:
+            # `abk run` refuses here too (EmptyCohortError). Rendering anyway
+            # would bake `NULL AS stratum` into SQL that, run once units arrive,
+            # differs from what the pipeline renders then.
+            raise EmptyCohortError(
+                f"experiment '{experiment.name}' has no enrolled units yet — there is "
+                "nothing to render a per-unit query for"
+            )
         backend = RecomputeBackend(
             manager,
             experiment,
             direct_source_sql=rendered,
-            has_stratum=probe_has_stratum(manager, rendered),
+            has_stratum="stratum" in probe[0],
         )
         return backend, None
     if copy_enabled and not with_snapshot:
