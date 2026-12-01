@@ -464,7 +464,7 @@ What abkit deliberately does **not** do at 3+ arms, and what to know about it:
   best arm *among those that beat the control* and states whether it separated
   from the others, read off comparisons the alpha already paid for. A joint
   "which arms cannot be excluded from being the best" statement (Hsu's MCB and
-  its relatives) is different statistics and is not in `0.9.0`.
+  its relatives) is different statistics and is not in abkit.
 - **It does not rank arms that did not beat the control.** "The best point
   estimate among the arms that lost" is exactly the uncontrolled claim the
   rollup refuses to make; with no winner it names none and says so.

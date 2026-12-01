@@ -13,6 +13,14 @@ number change).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-01
+
+M17's first cut: the read-only doors and the local exploratory path —
+`abkit/control/` (APP-1), planning as an API (APP-2), `abk mcp` (APP-3),
+`abk serve` (APP-4), `abkit.local` + `abk export` (APP-7a) and the server half
+(APP-7b). No statistical number moves. Writes and proposals follow in `0.10.1`,
+the web and the exit gate in `0.10.2`.
+
 ### Added
 - **M17 APP-7b: the server half of the local path.** Three read tools on both
   doors:
