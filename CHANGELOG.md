@@ -14,6 +14,32 @@ number change).
 ## [Unreleased]
 
 ### Added
+- **M17 APP-7a: the local exploratory path.** `abk export` writes one
+  cutoff's per-unit file (CSV, or Parquet with the new `[parquet]` extra) and a
+  `<file>.abk.json` sidecar, read-only and without a lock. `abkit.local` then
+  computes on the caller's machine with the team's method:
+  - `compare_file(path)` runs the pipeline's own per-pair code over the file;
+  - `compare_segments(path, column=...)` runs it per value of a column (more
+    than `max_segments` values is refused, not truncated);
+  - `settings_for(root, experiment, metric)` resolves a comparison's settings
+    (method, params, `method_config_id`, effective alpha, pair orientation,
+    `min_units_per_arm`).
+
+  Every result is an `ExploratoryResult` with `exploratory=True` and
+  `decision_valid=False` as fields. The export writes the file and the sidecar
+  atomically as a pair, reads the file back and **certifies** it when it still
+  reproduces the persisted row. `reproduces_row` is a self-consistency check of
+  that pair: `True`/`False` only for a certified, unchanged file (the sidecar
+  holds its sha256) under its own settings, `None` otherwise — parity is not
+  claimed on data that moved, and the unsigned sidecar makes it evidence about
+  the install, not the warehouse. Warehouse stratum types (NUMERIC, dates,
+  UUIDs, numpy scalars) are written order-preserving; paired methods are
+  refused. Parity is proven per family at rel 1e-9: t-test, z-test, ratio-delta,
+  CUPED, a stratified bootstrap, and the three independent bootstrap families
+  with the pipeline's derived seed. The sequential (always-valid) mode is
+  refused. **No statistical number moves**: `analyze_cutoff`'s per-pair body
+  was extracted unchanged into `pipeline.analyze.compare_pairs`, which both
+  paths now call.
 - **M17 APP-4: `abk serve`, the hosted door.** It serves one or more projects
   behind a company gateway, **read-only**: `/mcp` (Streamable HTTP, stateless,
   JSON responses, the same tools as `abk mcp`), `/api/v1` (GET-only JSON over

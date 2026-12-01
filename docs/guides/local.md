@@ -1,0 +1,121 @@
+# Exploring locally (abk export + abkit.local)
+
+Sometimes you want to look at an experiment in a way nobody pre-registered: by
+platform, by country, by a cohort you only thought of today. abkit lets you do
+that **on your own machine with the team's method**, and it marks every such
+number as exploratory, so it is never mistaken for the experiment's decision.
+
+The export carries the unit key, so you can join any attribute of your own (a
+platform, a country) onto it by `unit` and split by that column.
+
+The flow has two steps:
+
+1. `abk export` writes one cutoff's **per-unit file** (one row per unit) and a
+   **sidecar** describing it.
+2. `abkit.local.compare_file` runs the pipeline's own comparison code over that
+   file and returns an `ExploratoryResult`.
+
+Both run locally. Nothing is written to the warehouse or to `_ab_*`.
+
+## 1. Export a cutoff
+
+```bash
+abk export --select signup_test --metric arpu --out arpu.csv
+```
+
+| Option | Meaning |
+|---|---|
+| `--select`, `-s` | The experiment (must match exactly one) |
+| `--metric` | The comparison's metric |
+| `--at` | The cutoff, as its full UTC end instant (`'2024-07-03 00:00:00'`; a bare date is refused, because a date in the config means local midnight). Default: the latest computed cutoff. Anything that is not a cutoff of the experiment's grid is refused, and the error lists the nearest ones |
+| `--out` | `.csv`, or `.parquet` with `pip install 'ab-analysis-kit[parquet]'` |
+| `--profile` | Profile name (default: `profiles.yml`'s `default_profile`) |
+
+`abk export` is read-only and takes no lock. It opens its connection without
+`CREATE … IF NOT EXISTS`, so it works for a read-only warehouse user. It loads
+the cutoff exactly as `abk run` does (same cohort, same window). The file and
+its sidecar are written together: a failed export leaves the previous pair as it
+was, never new data beside an old sidecar.
+
+**The file** has the columns `unit`, `variant`, the metric's columns (`value`;
+`count`, `nobs`; or `numerator`, `denominator`), then `covariate` (CUPED, already
+joined, 0.0 for a unit with no pre-period) and `stratum` when the metric has
+them. Units are sorted the way the pipeline sorts them. Floats are written so
+that they read back as the same number. A stratum keeps its order: a NUMERIC
+stratum becomes a number, a date its ISO text, a UUID its canonical text.
+
+**The sidecar** (`arpu.csv.abk.json`) records the experiment, metric, cutoff,
+arm pairs, the comparison's settings (method, params, `method_config_id`,
+effective alpha, `min_units_per_arm`), the stratum's type and the file's sha256.
+A bootstrap needs the cutoff: its seed is derived from it, exactly as in
+`abk run`.
+
+**Certification.** After writing, the export reads the file back, computes it
+the way `compare_file` will, and compares that with the persisted row:
+- **Certified** when they match. The sidecar records the row's numbers.
+- **Not certified** when the warehouse has moved since `abk run` (late events,
+  a cohort that kept growing), or when there is no row at that cutoff. The
+  command says which.
+
+## 2. Compare
+
+```python
+from abkit.local import compare_file, compare_segments
+
+result = compare_file("arpu.csv")          # settings come from the sidecar
+for pair in result.pairs:
+    print(pair.name_1, pair.name_2, pair.effect, pair.left_bound, pair.right_bound)
+
+# split by any column of the file — e.g. one you joined on by `unit`
+by_platform = compare_segments("arpu_with_platform.csv", column="platform")
+```
+
+An `ExploratoryResult` carries:
+
+| Field | Meaning |
+|---|---|
+| `exploratory` / `decision_valid` | Always `True` / `False`. Not corrected for multiplicity, and not a decision: the confirmatory readout is the one `abk run` persists |
+| `pairs` | One result per declared arm pair: effect, p-value, bounds, sizes. A pair below `min_units_per_arm` is `withheld`, as in the pipeline |
+| `reproduces_row` | A self-consistency check of the file and its sidecar. `True`: this install, on the unchanged file, under the settings it was exported with, gives the numbers the export recorded from the persisted row. `False`: it gives other numbers, meaning this abkit computes the method differently (check the version), or the sidecar's recorded rows were edited. `None` in every other case: no sidecar, an uncertified export, a file changed since export (its digest differs), other settings or remapped columns. `reproduces_note` says which. The sidecar is not signed, so this is evidence about the install, not about the warehouse |
+| `settings`, `method_config_id`, `algorithm_version` | What it was computed with |
+| `settings_verified` | `None`: the settings were not checked on this machine (a hosted server can sign them; only it can check the signature) |
+
+`compare_segments(path, column=...)` runs the same comparison once per distinct
+value of a column. Every result is exploratory and none claims to reproduce a
+row. Each segment draws its own bootstrap seed. More than `max_segments`
+(default 20) distinct values is refused, not truncated: a subset of segments
+would read as the whole breakdown.
+
+**Bringing your own file.** Any CSV or Parquet with one row per unit works.
+Get the settings from the project, and map columns named differently:
+
+```python
+from abkit.local import compare_file, settings_for
+
+settings = settings_for("/path/to/project", "signup_test", "arpu")
+result = compare_file(
+    "my_units.csv",
+    settings,
+    sidecar=False,
+    columns={"unit": "user_id", "variant": "arm", "value": "gross"},
+    stratum_type="int",  # how to read a CSV's stratum column, when there is one
+)
+```
+
+Without a sidecar there is no cutoff, so a bootstrap method is refused: its seed
+could not match the pipeline's.
+
+## What is refused
+
+- **The sequential (always-valid) mode.** Its interval width is anchored at the
+  series' first usable look, which one cutoff cannot reproduce. Both
+  `abk export` and `compare_file` refuse it rather than show a fixed interval
+  as if it were that one.
+- **Settings whose `method_config_id` does not match the method they name** on
+  this install. That means the dict was edited, or this abkit computes the
+  method differently. It is an integrity and version check, not proof that the
+  numbers came from the team's settings.
+- A paired method (`paired-t-test`, …): it needs one unit observed under both
+  arms, and the pipeline refuses it for the same reason.
+- A file with a duplicated unit in one arm, an arm the settings do not declare,
+  a non-numeric metric cell, or text that is not UTF-8.

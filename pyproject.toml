@@ -54,6 +54,10 @@ orchestration = ["prefect>=3.0"]
 # command run without it. SDK v2 renames FastMCP, so the pin stops before it.
 serve = ["mcp>=1.27,<2", "uvicorn>=0.31.1"]
 
+# Parquet per-unit files for the local path (m17 APP-7a): `abk export --out x.parquet`
+# and `abkit.local.compare_file`. CSV needs nothing; pyarrow is imported lazily.
+parquet = ["pyarrow>=14"]
+
 # All runtime extras
 all = [
     "clickhouse-driver>=0.2.0",
@@ -62,6 +66,7 @@ all = [
     "prefect>=3.0",
     "mcp>=1.27,<2",
     "uvicorn>=0.31.1",
+    "pyarrow>=14",
 ]
 
 # Development dependencies
@@ -72,6 +77,8 @@ dev = [
     "requests-mock>=1.12",
     # the MCP doors' tests (`[serve]`'s SDK; the doors import it lazily)
     "mcp>=1.27,<2",
+    # the local path's Parquet leg (`[parquet]`, imported lazily)
+    "pyarrow>=14",
     # Pinned to the exact pre-commit versions so local pre-commit and CI never
     # diverge on formatting/type-check results (ROADMAP tooling debt; M6 WP1).
     "black==24.4.2",   # == .pre-commit-config.yaml psf/black rev

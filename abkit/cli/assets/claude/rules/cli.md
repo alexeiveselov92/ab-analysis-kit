@@ -19,6 +19,7 @@ task = one `abk` invocation), so a broken run fails the job instead of exiting 0
 | `abk plan --select <exp>` | Read-only pre-launch sizing: required-N / achievable-MDE / power (see `plan.md`) |
 | `abk mcp` | Serve this project to an agent over MCP (stdio, read-only; needs the `serve` extra) |
 | `abk serve` | Host projects behind a gateway: `/mcp` + `/api/v1`, read-only, one token per door (`ABK_SERVE_MCP_TOKEN`, `ABK_SERVE_WEB_TOKEN`) |
+| `abk export` | Write one cutoff's per-unit file + `.abk.json` sidecar for local exploration with `abkit.local` (read-only, no lock) |
 | `abk unlock --select <exp>` | Clear a stuck pipeline / validate lock |
 | `abk clean --select <exp>` | Prune internal rows that no longer match the config |
 | `abk verify-incremental --select <exp>` | Reconcile the incremental read path against full recompute across the whole computed series — the gate for `compute.incremental_reads`; read-only, no lock, non-zero exit on any divergence |
@@ -342,6 +343,26 @@ or in `.mcp.json`: `{"mcpServers": {"abkit": {"command": "abk", "args": ["mcp"]}
 A verdict is a ship decision only for a `vs_control` pair; planning numbers are
 per CONTROL arm unless a field says total. Nothing it serves writes — runs,
 validation and edits stay with the CLI.
+
+## `abk export` + `abkit.local` — explore a breakdown locally
+
+```bash
+abk export --select <exp> --metric <m> [--at '<UTC cutoff>'] --out units.csv
+```
+
+writes one row per unit (arm, metric columns, the CUPED covariate joined, the
+stratum) and a `units.csv.abk.json` sidecar (settings + cutoff). Then, in
+Python, `abkit.local.compare_file("units.csv")` runs the pipeline's own
+comparison over it, and `compare_segments("units.csv", column=...)` runs it per
+value of a column. **Every result is exploratory**: `decision_valid` is
+`False`, it is uncorrected for multiplicity, and it must never be reported as
+the experiment's verdict (that is `abk run`'s persisted readout).
+`reproduces_row` checks the file against its own (unsigned) sidecar: `True`/`False`
+only for a certified, unchanged export under its own settings, `None` otherwise —
+it is evidence about this install, not about the warehouse. Paired methods are
+refused.
+The sequential (always-valid) mode is refused. Full guide: the docs'
+"Exploring locally".
 
 ## `abk plan`
 

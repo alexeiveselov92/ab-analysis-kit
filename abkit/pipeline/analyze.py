@@ -15,6 +15,7 @@ writes NULLed test columns with ``insufficient_data=1``).
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -202,18 +203,68 @@ def analyze_cutoff(
             f"method '{comparison.method.name}' expects a '{method_cls.input_kind}' "
             f"metric, got '{metric.type}' — declared in metrics/{metric.name}.yml"
         )
-    needs_seed = any(spec.name == "seed" for spec in method_cls.param_specs)
     alpha = comparison_alpha(comparison, alphas)
-    min_units = project.limits.min_units_per_arm
+
+    def seed_for(name_1: str, name_2: str, n_samples: Any) -> int:
+        return derive_seed(experiment.name, metric.name, name_1, name_2, end_ts, n_samples)
+
+    return compare_pairs(
+        method_name=comparison.method.name,
+        params=comparison.method.params,
+        alpha=alpha,
+        pairs=experiment.contrast_pairs(),
+        min_units=project.limits.min_units_per_arm,
+        loaded=loaded,
+        seed_for=seed_for,
+        sequential_tau2=sequential_tau2,
+    )
+
+
+def compare_pairs(
+    *,
+    method_name: str,
+    params: Mapping[str, Any],
+    alpha: float,
+    pairs: Sequence[tuple[str, str]],
+    min_units: int,
+    loaded: MetricLoadResult,
+    seed_for: Callable[[str, str, Any], int] | None,
+    sequential_tau2: dict[tuple[str, str], float] | None = None,
+) -> list[PairOutcome]:
+    """The per-pair body of :func:`analyze_cutoff`, free of the config models.
+
+    It is the ONE implementation the pipeline and the local exploratory path
+    (``abkit.local.compare_file``, m17 APP-7a) both run, so a file exported at a
+    cutoff reproduces the persisted row by construction rather than by a second
+    transcription that could drift.
+
+    ``seed_for(name_1, name_2, n_samples)`` derives a resampling method's
+    per-row seed (the pipeline passes ``derive_seed`` over the row identity);
+    ``None`` refuses a resampling method rather than drawing an unanchored seed.
+    """
+    method_cls = get_method_class(method_name)
+    if method_cls.is_paired:
+        # Here as well as in analyze_cutoff: this body is also the local path's,
+        # whose settings never passed level-2 validation, and a paired method
+        # over two independent arms pairs units by POSITION — a confident,
+        # meaningless number.
+        raise AnalyzeError(
+            f"method '{method_name}' is a paired design — it needs one unit observed "
+            "under both arms, not two independent arms"
+        )
+    needs_seed = any(spec.name == "seed" for spec in method_cls.param_specs)
+    if needs_seed and seed_for is None:
+        raise AnalyzeError(
+            f"method '{method_name}' resamples and needs the row identity to derive "
+            "its seed — none was given"
+        )
 
     reusable = None
     if not needs_seed:
-        reusable = create_method(
-            comparison.method.name, alpha=alpha, params=dict(comparison.method.params)
-        )
+        reusable = create_method(method_name, alpha=alpha, params=dict(params))
 
     outcomes: list[PairOutcome] = []
-    for name_1, name_2 in experiment.contrast_pairs():
+    for name_1, name_2 in pairs:
         size_1 = loaded.size(name_1)
         size_2 = loaded.size(name_2)
         if size_1 < min_units or size_2 < min_units:
@@ -236,17 +287,11 @@ def analyze_cutoff(
         group_2 = build_container(method_cls.input_kind, name_2, loaded)
 
         if needs_seed:
+            assert seed_for is not None  # refused above
             # Deterministic per-row seed: byte-stable re-runs; identity-excluded.
-            params = dict(comparison.method.params)
-            params["seed"] = derive_seed(
-                experiment.name,
-                metric.name,
-                name_1,
-                name_2,
-                end_ts,
-                params.get("n_samples", 1000),
-            )
-            method = create_method(comparison.method.name, alpha=alpha, params=params)
+            seeded = dict(params)
+            seeded["seed"] = seed_for(name_1, name_2, seeded.get("n_samples", 1000))
+            method = create_method(method_name, alpha=alpha, params=seeded)
         else:
             method = reusable
 

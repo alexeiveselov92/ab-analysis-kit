@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4 merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4 and APP-7a merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -913,6 +913,53 @@ There is no visible change.
 - On live data, parity is **not** claimed: late data and a live cohort move.
   `reproduces_row` is `None` there.
 - `abkit.stats` purity holds.
+
+**As built (APP-7a).** Deltas from the scope above, each deliberate:
+- **One per-pair implementation.** `analyze_cutoff`'s loop was extracted
+  unchanged into `pipeline.analyze.compare_pairs`, which both the pipeline and
+  `abkit.local` call. Parity holds by construction rather than by a second
+  transcription, and the paired-design refusal now lives in it too. A local
+  settings dict never passed level 2, and a paired method over two independent
+  arms pairs units by position.
+- **`settings_for(root, experiment, metric)` takes no `method`.** The config
+  refuses a metric referenced twice, so one metric has one comparison.
+- **The export certifies the FILE, read back.** It uses the same path
+  `compare_file` runs, not the in-memory load. The first build certified the
+  load and was blind to round-trip defects: at an empty cutoff the header
+  dropped the covariate column, yet the export was certified, and
+  `compare_file` then refused the file. The header now follows the settings
+  (`uses_covariate`/`has_stratum`), never the data.
+- **The file and the sidecar land atomically, as a pair.**
+  - Both are written under temporary names and renamed into place.
+  - A previous sidecar is removed before the new data appears, so a crash
+    leaves new data with no sidecar, never with an old one. An old one would
+    carry the wrong cutoff, the wrong rows and the wrong seed.
+  - The sidecar records the file's sha256.
+- **`reproduces_row` is a self-consistency check, and is worded as one.**
+  - The sidecar is caller-side and unsigned.
+  - `True`/`False` only for an unchanged file (the digest matches) under its
+    own settings and columns; anything that could make the check vacuous
+    answers `None`.
+  - `False` therefore means "this install computes the method differently",
+    or that the recorded rows were edited.
+  - APP-7b, when it signs settings, should sign `{end_ts, rows, file_sha256}`
+    as well, or the published claim stays install-level.
+- **The sidecar is additive-only within format 1.** Unknown keys are kept in
+  `extra`, and `signature` is reserved for APP-7b, so a newer writer does not
+  break a `0.10.0` reader.
+- **Warehouse stratum types are carried in order.**
+  - Each type is mapped order-preserving and injective, which is all
+    `np.unique` reads:
+    - NUMERIC becomes int or float;
+    - a date or naive datetime becomes its ISO text;
+    - a UUID becomes its canonical text;
+    - a numpy scalar is unwrapped.
+  - A merge (two Decimals mapping to one float) is refused.
+- **A p-value is compared relatively all the way down** (`abs_tol=0`). The
+  M9 `1e-12` floor would call `1e-30` and `9e-13` the same, which is exactly
+  the tail a version skew moves.
+- **`settings_verified` is not an init field.** A caller cannot construct a
+  "verified" result.
 
 ### APP-7b — the server-side half (after APP-3)
 
