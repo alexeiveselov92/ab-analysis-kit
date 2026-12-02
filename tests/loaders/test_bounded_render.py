@@ -8,6 +8,7 @@ paid, and a render that is within bounds identical to the in-process one.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import threading
@@ -148,3 +149,89 @@ def test_the_scope_is_this_thread_only(monkeypatch):
         worker.join()
     assert other == ["ok"]
     assert QueryTemplate().render("ok", {}) == "ok"  # and not after the scope
+
+
+def test_a_process_wide_bound_covers_every_render_while_it_is_open(monkeypatch):
+    calls: list = []
+    real = qt._render_in_child
+
+    def spy(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(qt, "_render_in_child", spy)
+    with qt.bound_every_render():
+        other: list = []
+        worker = threading.Thread(target=lambda: other.append(QueryTemplate().render("a", {})))
+        worker.start()
+        worker.join()
+        assert QueryTemplate().render("b", {}) == "b"
+    assert other == ["a"] and len(calls) == 2  # this thread AND another one
+    QueryTemplate().render("c", {})
+    assert len(calls) == 2, "the bound ends with its scope"
+
+
+def test_a_non_ascii_sql_under_the_cap_is_not_refused():
+    """The cap is the SQL's UTF-8 size; JSON escaping must not count against it
+    (a 1.4 MB Cyrillic SQL was refused as "exceeded its bounds")."""
+    text = "SELECT '" + "ж" * 700_000 + "'"
+    with bounded_renders():
+        assert QueryTemplate().render(text, {}) == text
+
+
+def test_a_lower_hard_limit_on_the_host_is_respected_not_fatal():
+    """A host's own hard limit below the configured bound (systemd LimitCPU=,
+    `ulimit -t`) clamps the child's limit; raising it would kill every render."""
+    probe = (
+        "import resource\n"
+        "resource.setrlimit(resource.RLIMIT_CPU, (30, 30))\n"
+        "from abkit.loaders.query_template import QueryTemplate, RenderBounds, bounded_renders\n"
+        "with bounded_renders(RenderBounds(cpu_seconds=60)):\n"
+        "    print(QueryTemplate().render('SELECT 1', {}))\n"
+    )
+    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "SELECT 1"
+
+
+def test_too_many_children_at_once_are_refused_not_queued_forever(monkeypatch):
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(qt, "_CHILD_SLOTS", slots)
+    slots.acquire()
+    try:
+        with (
+            bounded_renders(RenderBounds(wall_seconds=0.3)),
+            pytest.raises(TemplateRenderError, match="busy rendering"),
+        ):
+            QueryTemplate().render("SELECT 1", {})
+    finally:
+        slots.release()
+
+
+def test_the_child_is_told_where_jinja_lives(monkeypatch):
+    """`-I` drops PYTHONPATH and the user site; the parent hands the child its
+    own jinja/markupsafe locations so such an install still renders."""
+    import jinja2
+
+    sent: dict = {}
+    real = subprocess.run
+
+    def spy(argv, **kwargs):
+        sent.update(json.loads(kwargs["input"]))
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(qt.subprocess, "run", spy)
+    with bounded_renders():
+        QueryTemplate().render("SELECT 1", {})
+    import os
+
+    assert os.path.dirname(os.path.dirname(jinja2.__file__)) in sent["paths"]
+
+
+def test_escaping_never_counts_against_the_cap():
+    """A control character is ONE byte of SQL and SIX characters of JSON
+    (\\u0001) whatever `ensure_ascii` says, so the parent's check of the reply
+    must leave room for the escape — the child has already capped the bytes."""
+    text = "SELECT '" + "\x01" * 400_000 + "'"
+    with bounded_renders():
+        assert QueryTemplate().render(text, {}) == text

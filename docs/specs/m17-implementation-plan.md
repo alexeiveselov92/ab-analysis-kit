@@ -1195,6 +1195,14 @@ Q4); everything else shipped. Deltas from the scope above, each deliberate:
   every render runs in a child process (`python -I`, empty environment, 5 s
   CPU, 512 MB address space, 20 s wall, 2 MB of output). The jobs a proposal
   later runs are ordinary `abk` processes, bounded by the container.
+  Its review found the first cut bounded only the VALIDATION: a template can
+  branch on the fixture built-ins and explode in a later report or plan
+  render, so `abk serve` now bounds every render for its lifetime
+  (`bound_every_render`). It also added a 4-child semaphore, a non-waiting
+  hosted `editor_lock` (a burst of proposals queued one thread each and
+  starved every door), clamping to the host's hard limits, jinja's import
+  paths for the `-I` child, and room for JSON escaping in the size check (a
+  1.4 MB Cyrillic SQL had been refused).
 - **Named limitation:** a move upstream that also RENAMES the file and rewrites
   most of it is not recognised as resurrecting a locally deleted experiment.
 - **Refusals name files relative to the project** and drop the dashboard's

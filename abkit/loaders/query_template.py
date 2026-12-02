@@ -19,6 +19,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -101,6 +102,14 @@ DEFAULT_RENDER_BOUNDS = RenderBounds()
 
 _BOUNDS: ContextVar[RenderBounds | None] = ContextVar("abkit_render_bounds", default=None)
 
+#: the PROCESS-wide bounds (:func:`bound_every_render`); a scope's own win
+_PROCESS_BOUNDS: RenderBounds | None = None
+
+#: at most this many bounded children at once, process-wide: each may take its
+#: whole memory bound, so concurrent proposals and reads cannot multiply it
+MAX_CHILDREN = 4
+_CHILD_SLOTS = threading.BoundedSemaphore(MAX_CHILDREN)
+
 #: the child process's script (run BY PATH: importing ``abkit.loaders`` would
 #: import numpy and scipy into every render)
 _CHILD = Path(__file__).with_name("_render_child.py")
@@ -126,20 +135,61 @@ def bounded_renders(bounds: RenderBounds | None = None) -> Iterator[RenderBounds
         _BOUNDS.reset(token)
 
 
+@contextmanager
+def bound_every_render(bounds: RenderBounds | None = None) -> Iterator[RenderBounds]:
+    """Bound EVERY render in this process while the scope is open.
+
+    ``abk serve`` holds it for its lifetime. A template accepted by a bounded
+    validation is not thereby harmless: it can branch on the built-ins
+    (``data_database`` is ``__data__`` only in the validation fixture) and
+    spend nothing there, then explode when a report, a plan or
+    ``get_unit_query`` renders it with real values. So on the hosted door no
+    template renders in the server process at all.
+    """
+    global _PROCESS_BOUNDS
+    previous = _PROCESS_BOUNDS
+    _PROCESS_BOUNDS = bounds or DEFAULT_RENDER_BOUNDS
+    try:
+        yield _PROCESS_BOUNDS
+    finally:
+        _PROCESS_BOUNDS = previous
+
+
+def _import_paths() -> list[str]:
+    """Where jinja and markupsafe were imported from, for the ``-I`` child: an
+    isolated interpreter ignores PYTHONPATH and the user site, and an install
+    that lives there would otherwise fail every bounded render."""
+    import jinja2
+    import markupsafe
+
+    paths = [os.path.dirname(os.path.dirname(m.__file__ or "")) for m in (jinja2, markupsafe)]
+    return list(dict.fromkeys(p for p in paths if p))
+
+
 def _render_in_child(query: str, template_globals: dict[str, Any], bounds: RenderBounds) -> str:
     """Render *query* in a fresh, limited interpreter; its error, or its SQL."""
     try:
         payload = json.dumps(
-            {"query": query, "globals": template_globals, "bounds": asdict(bounds)}
+            {
+                "query": query,
+                "globals": template_globals,
+                "bounds": asdict(bounds),
+                "paths": _import_paths(),
+            }
         )
     except (TypeError, ValueError) as exc:  # a non-JSON built-in: a caller bug
         raise TemplateRenderError(f"a bounded render takes JSON built-ins only: {exc}") from exc
+    if not _CHILD_SLOTS.acquire(timeout=bounds.wall_seconds):
+        raise TemplateRenderError(
+            "the server is busy rendering other SQL templates — retry in a moment"
+        )
     try:
         done = subprocess.run(
             [sys.executable, "-I", str(_CHILD)],
             input=payload,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=bounds.wall_seconds,
             env={},
             cwd=os.path.dirname(_CHILD),
@@ -148,17 +198,28 @@ def _render_in_child(query: str, template_globals: dict[str, Any], bounds: Rende
         raise TemplateRenderError(
             f"the SQL template did not render within {bounds.wall_seconds:g}s"
         ) from None
+    finally:
+        _CHILD_SLOTS.release()
     reply: dict[str, Any] | None = None
-    if done.returncode == 0 and len(done.stdout) <= bounds.max_output_bytes + 4096:
+    # The child has already capped the SQL in UTF-8 bytes; JSON escaping can
+    # still grow it (a control character becomes six), hence the slack.
+    if done.returncode == 0 and len(done.stdout) <= 6 * bounds.max_output_bytes + 4096:
         try:
             reply = json.loads(done.stdout)
         except ValueError:
             reply = None
     if not isinstance(reply, dict):
         # killed by RLIMIT_CPU (SIGXCPU), out of address space mid-allocation,
-        # or anything else that did not end in a clean reply
+        # or a child that could not start at all — the operator's log says which
+        tail = (done.stderr or "").strip()[-2000:]
+        print(
+            f"abkit: a bounded SQL render failed (exit {done.returncode})"
+            + (f": {tail}" if tail else ""),
+            file=sys.stderr,
+            flush=True,
+        )
         raise TemplateRenderError(
-            "rendering the SQL template exceeded its bounds "
+            "rendering the SQL template failed or exceeded its bounds "
             f"({bounds.cpu_seconds}s CPU, {bounds.memory_bytes // (1024 * 1024)} MB)"
         )
     if "error" in reply:
@@ -376,7 +437,7 @@ class QueryTemplate:
                 )
             template_context.update(context)
 
-        bounds = _BOUNDS.get()
+        bounds = _BOUNDS.get() or _PROCESS_BOUNDS
         if bounds is not None:
             return _render_in_child(query, template_context, bounds)
         try:

@@ -2311,8 +2311,18 @@ two-process lock race) is deferred to a Docker-equipped environment.
   towers still allocate gigabytes. The bound is `bounded_renders()`: inside it
   every `QueryTemplate.render` runs `abkit/loaders/_render_child.py` BY PATH
   (`python -I`, empty env, `RLIMIT_CPU`/`RLIMIT_AS`/`RLIMIT_NPROC`, a wall
-  timeout, an output cap). `writes._propose` enters it; the CLI and the
-  localhost dashboard do not. The child loads `query_template.py` by path,
+  timeout, an output cap, a 4-child semaphore). `writes._propose` enters it,
+  AND `abk serve`'s lifespan holds `bound_every_render()` for the app's life:
+  a template can branch on the built-ins (`data_database` is `__data__` only
+  in the validation fixture), pass a bounded validation and explode in a
+  later report/plan/`get_unit_query` render, so the serving process renders
+  nothing in-process. The CLI, the localhost dashboard and `abk run` jobs do
+  not bound. Limits are CLAMPED to the host's hard limits (raising one kills
+  every render), the child is handed jinja's import paths (`-I` drops
+  PYTHONPATH/user site), the reply check leaves 6× room for JSON escaping, and
+  a failed child's stderr goes to the server log. The hosted `_edit` takes
+  `editor_lock` non-blocking (`pool_wait`): a queued change held a request
+  thread each. The child loads `query_template.py` by path,
   because importing `abkit.loaders` pulls in numpy and scipy (0.8 s, ~100 MB per
   render). `RLIMIT_FSIZE` is deliberately absent: at 0 it fails the reply
   write when stdout is a regular file. `jinja2>=3.1.6` is a SECURITY floor:

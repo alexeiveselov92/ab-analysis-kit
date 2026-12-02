@@ -28,6 +28,7 @@ nothing that names a project or a mode.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import json
 import sys
@@ -252,11 +253,18 @@ def build_app(
 
     @asynccontextmanager
     async def lifespan(app: Any) -> Any:
+        from abkit.loaders.query_template import bound_every_render  # noqa: PLC0415
+
         if refresher is not None and settings.checkout_refresh is not None:
             refresher.start(settings.checkout_refresh)
         try:
-            async with original(app) as state:
-                yield state
+            # No SQL template renders in this process for the app's lifetime:
+            # a proposal can land a template that is cheap under the
+            # validation fixture and explodes under real built-ins (a report,
+            # a plan, get_unit_query). Every render runs in a bounded child.
+            with bound_every_render():
+                async with original(app) as state:
+                    yield state
         finally:
             if refresher is not None:
                 refresher.stop()

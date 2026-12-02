@@ -22,18 +22,25 @@ def _limit(bounds: dict) -> None:
         import resource
     except ImportError:  # not on this platform: the parent's wall timeout remains
         return
-    cpu = int(bounds["cpu_seconds"])
-    memory = int(bounds["memory_bytes"])
-    resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
-    resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
+
+    def cap(which: int, want: int) -> None:
+        # never ABOVE a hard limit the host already set (raising one is refused)
+        _soft, hard = resource.getrlimit(which)
+        value = want if hard == resource.RLIM_INFINITY else min(want, hard)
+        resource.setrlimit(which, (value, value))
+
+    cap(resource.RLIMIT_CPU, int(bounds["cpu_seconds"]))
+    cap(resource.RLIMIT_AS, int(bounds["memory_bytes"]))
     if hasattr(resource, "RLIMIT_NPROC"):
-        resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))  # and starts no process
+        cap(resource.RLIMIT_NPROC, 0)  # it starts no process
 
 
 def main() -> None:
     request = json.loads(sys.stdin.read())
     bounds = request["bounds"]
     _limit(bounds)
+    # jinja's own location, from the parent: `-I` ignores PYTHONPATH/user site
+    sys.path[:0] = [p for p in request.get("paths", []) if isinstance(p, str)]
     here = Path(__file__).resolve().parent
     spec = importlib.util.spec_from_file_location("_abk_query_template", here / "query_template.py")
     assert spec is not None and spec.loader is not None
@@ -54,7 +61,8 @@ def main() -> None:
             reply = {"error": f"the rendered SQL is larger than {bounds['max_output_bytes']} bytes"}
         else:
             reply = {"sql": sql}
-    sys.stdout.write(json.dumps(reply))
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.write(json.dumps(reply, ensure_ascii=False))
 
 
 if __name__ == "__main__":
