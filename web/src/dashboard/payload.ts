@@ -205,6 +205,9 @@ export interface JobSnapshot {
   dropped: number;
   truncated: boolean;
   lines: string[];
+  /** hosted door only (m17 APP-8): another replica's job, answered from its
+   * record's tail — no offsets, and not stoppable from here */
+  remote?: boolean;
 }
 
 // ----------------------------------------------------------------------------
@@ -314,19 +317,37 @@ export interface SelectionReply {
 // The hosted web (m17 APP-8) — /api/v1, abkit/serve/api_v1.py
 // ----------------------------------------------------------------------------
 
-/** `POST …/unlock/preview` — the lock rows as they stand, and the token. */
-export interface UnlockPreview {
-  experiment: string;
-  locks: Record<string, { locked_by: string | null; started_at: string | null } | null>;
+/** A job a preview names (`writes._summary`). */
+export interface JobBrief {
+  job_id: string;
+  kind: string;
+  experiment: string | null;
+  actor: string | null;
+  replica: string | null;
+  started_at: string | null;
+}
+
+/** What both previews carry (`writes._preview`). */
+export interface PreviewCommon {
   confirm_token: string;
+  expires_in_seconds: number;
+  abandon_jobs: string[];
+  /** running jobs that would make the confirm refuse */
+  blocking_jobs: JobBrief[];
+  /** running records older than the stale bound (they no longer block) */
+  stale_jobs: JobBrief[];
   note: string;
 }
 
+/** `POST …/unlock/preview` — the lock rows as they stand, and the token. */
+export interface UnlockPreview extends PreviewCommon {
+  experiment: string;
+  locks: Record<string, { locked_by: string | null; started_at: string | null } | null>;
+}
+
 /** `POST …/clean/preview` — the dry-run job (its log lists what would go). */
-export interface CleanPreview {
+export interface CleanPreview extends PreviewCommon {
   job_id: string;
-  confirm_token: string;
-  note: string;
 }
 
 /** `GET /api/v1/me` (`control.writes.whoami`). */

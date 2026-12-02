@@ -172,10 +172,10 @@ test('the platform never offers Explore, a forced save, or the localhost token w
 });
 
 for (const [role, expected] of [
-  ['reader', { Run: false, Unlock: false, 'Clean…': false, 'Edit YAML': false, 'New experiment': false, Audit: false }],
-  ['analyst', { Run: true, Unlock: false, 'Clean…': false, 'Edit YAML': true, 'New experiment': true, Audit: true }],
-  ['operator', { Run: true, Unlock: true, 'Clean…': false, 'Edit YAML': true, 'New experiment': true, Audit: true }],
-  ['admin', { Run: true, Unlock: true, 'Clean…': true, 'Edit YAML': true, 'New experiment': true, Audit: true }],
+  ['reader', { Run: false, Unlock: false, 'Clean…': false, 'Edit YAML': false, 'New experiment': false, Audit: false, 'Delete…': false, 'Pull configs': false }],
+  ['analyst', { Run: true, Unlock: false, 'Clean…': false, 'Edit YAML': true, 'New experiment': true, Audit: true, 'Delete…': false, 'Pull configs': true }],
+  ['operator', { Run: true, Unlock: true, 'Clean…': false, 'Edit YAML': true, 'New experiment': true, Audit: true, 'Delete…': false, 'Pull configs': true }],
+  ['admin', { Run: true, Unlock: true, 'Clean…': true, 'Edit YAML': true, 'New experiment': true, Audit: true, 'Delete…': true, 'Pull configs': true }],
 ]) {
   test(`a ${role} sees the buttons their role can use`, async () => {
     const { mount } = await booted({ role });
@@ -243,7 +243,44 @@ test('Unlock previews, shows who holds the lock, and spends THAT token', async (
   assert.equal(posts(calls).length, 1, 'a preview only — nothing unlocked yet');
   press(row(mount), 'Unlock anyway');
   await until(() => posts(calls).length === 2);
+  assert.equal(posts(calls)[1].key, 'POST /projects/demo/experiments/exp/unlock');
   assert.deepEqual(posts(calls)[1].body, { confirm_token: 'tok-u' });
+});
+
+test('a job whose replica died can be abandoned, but only by a second explicit press', async () => {
+  const blocking = [{ job_id: 'dead1', kind: 'run', experiment: 'exp', actor: 'a@x.io', replica: 'gone:1', started_at: '2026-01-01T00:00:00Z' }];
+  const { mount, calls } = await booted({
+    role: 'operator',
+    routes: {
+      'POST /projects/demo/experiments/exp/unlock/preview': (call) => ({
+        experiment: 'exp',
+        locks: { run: null, validate: null },
+        confirm_token: call.body.abandon_jobs ? 'tok-ab' : 'tok-1',
+        note: 'n',
+        blocking_jobs: call.body.abandon_jobs ? [] : blocking,
+        stale_jobs: [],
+        abandon_jobs: call.body.abandon_jobs ?? [],
+        expires_in_seconds: 600,
+      }),
+      'POST /projects/demo/experiments/exp/unlock': { job_id: 'ju' },
+      'GET /projects/demo/jobs/ju/log': makeJobSnapshot({ id: 'ju', status: 'done' }),
+    },
+  });
+  await expand(mount);
+  press(row(mount), 'Unlock');
+  await until(() => row(mount).querySelector('.abk-confirm-text').textContent.includes('dead1 on gone:1'));
+  assert.deepEqual(posts(calls)[0].body, {}, 'the first preview abandons nothing');
+  const abandon = () =>
+    [...row(mount).querySelectorAll('button')].find((x) => x.textContent === 'Abandon them and preview again');
+  assert.equal(abandon().style.display, '', 'offered while a job blocks');
+  press(row(mount), 'Abandon them and preview again');
+  await until(() => posts(calls).length === 2);
+  assert.deepEqual(posts(calls)[1].body, { abandon_jobs: ['dead1'] });
+  await until(() => !row(mount).querySelector('.abk-confirm-text').textContent.includes('dead1'));
+  assert.equal(abandon().style.display, 'none', 'nothing left to abandon');
+  press(row(mount), 'Unlock anyway');
+  await until(() => posts(calls).length === 3);
+  assert.deepEqual(posts(calls)[2].body, { confirm_token: 'tok-ab' });
 });
 
 test('Clean follows the dry run in the drawer, then spends its token', async () => {
@@ -263,6 +300,44 @@ test('Clean follows the dry run in the drawer, then spends its token', async () 
   await until(() => posts(calls).length === 2);
   assert.equal(posts(calls)[1].key, 'POST /projects/demo/experiments/exp/clean');
   assert.deepEqual(posts(calls)[1].body, { confirm_token: 'tok-c' });
+});
+
+test('a refused confirm keeps the token: a running dry run costs a wait, not a new one', async () => {
+  let attempts = 0;
+  const { mount, calls } = await booted({
+    routes: {
+      'POST /projects/demo/experiments/exp/clean/preview': { job_id: 'dry', confirm_token: 'tok-c', note: '', blocking_jobs: [] },
+      'GET /projects/demo/jobs/dry/log': makeJobSnapshot({ id: 'dry', status: 'running' }),
+      'POST /projects/demo/experiments/exp/clean': () =>
+        attempts++ === 0 ? { __status: 400, error: 'a pipeline job is already running' } : { job_id: 'jc' },
+      'GET /projects/demo/jobs/jc/log': makeJobSnapshot({ id: 'jc', status: 'done' }),
+    },
+  });
+  await expand(mount);
+  press(row(mount), 'Clean…');
+  await until(() => row(mount).querySelector('.abk-confirm').style.display === '');
+  press(row(mount), 'Clean anyway');
+  await until(() => row(mount).querySelector('.abk-row-msg').textContent.includes('already running'));
+  assert.equal(row(mount).querySelector('.abk-confirm').style.display, '', 'the box stays');
+  press(row(mount), 'Clean anyway');
+  await until(() => posts(calls).filter((c) => c.key.endsWith('/clean')).length === 2);
+  const cleans = posts(calls).filter((c) => c.key.endsWith('/clean'));
+  assert.deepEqual(cleans[1].body, { confirm_token: 'tok-c' });
+  assert.equal(posts(calls).filter((c) => c.key.endsWith('/clean/preview')).length, 1);
+});
+
+test("another replica's job shows its record, and no Stop", async () => {
+  const { mount } = await booted({
+    routes: {
+      'POST /projects/demo/experiments/exp/run': { job_id: 'jr' },
+      'GET /projects/demo/jobs/jr/log': { ...makeJobSnapshot({ id: 'jr', status: 'running', truncated: false }), remote: true },
+    },
+  });
+  press(row(mount), 'Run');
+  await until(() => mount.querySelector('.abk-drawer-status').textContent.includes('another replica'));
+  const stop = [...mount.querySelectorAll('.abk-drawer button')].find((b) => b.textContent === 'Stop');
+  assert.equal(stop.style.display, 'none');
+  assert.ok(!mount.querySelector('.abk-drawer-status').textContent.includes('discarded'));
 });
 
 test('an edit is a proposal against the digest it opened, and is never forced', async () => {
@@ -299,6 +374,22 @@ test('a delete is refused when the file moved between opening and previewing', a
   assert.ok(!posts(calls).some((c) => c.key === 'POST /projects/demo/experiments/exp/delete'));
 });
 
+test('an editor whose file never loaded cannot delete it', async () => {
+  const { mount, calls } = await booted({
+    routes: {
+      'GET /projects/demo/experiments/exp/source': { __status: 500, error: 'boom' },
+      'POST /projects/demo/experiments/exp/delete/preview': { confirm_token: 'tok-d', digest: 'd0' },
+    },
+  });
+  await expand(mount);
+  press(row(mount), 'Edit YAML');
+  await until(() => row(mount).querySelector('.abk-editor-msg').textContent.includes('could not read'));
+  press(row(mount), 'Delete…');
+  press(row(mount), 'Delete anyway');
+  await until(() => row(mount).querySelector('.abk-editor-msg').textContent.includes('never shown'));
+  assert.equal(posts(calls).length, 0);
+});
+
 test('a delete spends the preview token when the digests agree', async () => {
   let boards = 0;
   const { mount, calls } = await booted({
@@ -326,12 +417,30 @@ test('a delete spends the preview token when the digests agree', async () => {
 
 test('Pull configs refreshes the checkout, then re-reads the board', async () => {
   const { mount, calls } = await booted({
-    routes: { 'POST /projects/demo/refresh': { moved: false, before: 'a', after: 'a' } },
+    routes: { 'POST /projects/demo/refresh': { moved: false, before: 'a', after: 'a', warnings: {}, reload_failed: [] } },
   });
   press(mount, 'Pull configs');
   await until(() => mount.querySelector('.abk-banner').textContent.includes('already up to date'));
   const keys = calls.map((c) => c.key);
   assert.ok(keys.lastIndexOf('GET /projects/demo/board') > keys.indexOf('POST /projects/demo/refresh'));
+});
+
+test('a pulled config that does not load is said out loud', async () => {
+  const { mount } = await booted({
+    routes: {
+      'POST /projects/demo/refresh': {
+        moved: true,
+        before: 'a',
+        after: 'b',
+        warnings: { demo: ['experiments/x.yml: bad YAML'] },
+        reload_failed: ['demo'],
+      },
+    },
+  });
+  press(mount, 'Pull configs');
+  await until(() => mount.querySelector('.abk-banner').textContent.includes('does not load'));
+  assert.match(mount.querySelector('.abk-banner').textContent, /previous one stays served/);
+  assert.match(mount.querySelector('.abk-banner').textContent, /demo: experiments\/x\.yml: bad YAML/);
 });
 
 test('the report link is the hosted report page', async () => {
@@ -350,6 +459,11 @@ test('a ?project= picks the project, and a switcher lists every one', async () =
   assert.ok(calls.some((c) => c.key === 'GET /projects/other/board'));
   const options = [...mount.querySelectorAll('.abk-project-select option')].map((o) => o.value);
   assert.deepEqual(options, ['demo', 'other']);
+});
+
+test('an unknown ?project= says so instead of silently showing another', async () => {
+  const { mount } = await booted({ url: `${ORIGIN}/?project=nope` });
+  assert.match(mount.querySelector('.abk-warning').textContent, /no project named “nope” — showing demo/);
 });
 
 test('the audit view renders server text as text', async () => {

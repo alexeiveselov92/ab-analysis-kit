@@ -1272,6 +1272,35 @@ Q4); everything else shipped. Deltas from the scope above, each deliberate:
   moved file, the project switcher and hostile text staying text. The served
   shell is pinned in Python to inline exactly that bundle. No real browser
   runs in CI.
+- **The review round** (two lenses — the HTTP surface, the client and its
+  contract — each finding refuted before it counted) fixed eleven:
+  - **major:** the web's `/row` sent a row's raw error — a warehouse message
+    that can quote SQL, a host or a user — to ANY web caller, while the MCP
+    read cut it to the type. Both doors now call one
+    `reads.redact_row_error`.
+  - A POST body nested past the parser's stack was a 500 with a traceback per
+    call; it is a 400.
+  - `stop` left no audit row for an unknown id or a timed-out call. It is now
+    one audited block, like every other write.
+  - The live job log carried the CLI's `::abk-result::` lines, which the
+    record tail and `get_job` strip; it strips them too.
+  - Another replica's job read "0 earlier line(s) discarded" and offered a
+    Stop the server always refuses. The log is flagged `remote`, and the
+    drawer says so and hides Stop.
+  - Pull configs dropped a failed reload: a pull whose YAML does not load is
+    a 200 from git's point of view, and the board still shows the old
+    selection. The refresh reply's `reload_failed` and warnings now reach the
+    banner.
+  - Unlock and Clean had no way past a job whose replica died. A preview's
+    `blocking_jobs` are now listed in the confirm box, with an explicit
+    second button that previews again abandoning them.
+  - A confirm refused while the dry run still ran threw the token away; a
+    refused confirm keeps it (only an `ok` spends a token).
+  - A delete from an editor whose load had failed skipped the digest check
+    (the file was never shown); it is refused.
+  - An unknown `?project=` fell back silently; it now says so.
+  - Two tests could not fail: the Unlock confirm's ROUTE was not asserted, and
+    the role matrix never checked Delete or Pull configs.
 
 ### APP-9 — exit gate + release
 

@@ -403,7 +403,9 @@ def _row(handle: Any, name: str, window: str | None) -> Any:
     from abkit.control import queries  # noqa: PLC0415
     from abkit.tuning.dashboard_server import DEFAULT_WINDOW_PRESET  # noqa: PLC0415
 
-    return queries.experiment_row(handle, name, window or DEFAULT_WINDOW_PRESET)
+    return reads.redact_row_error(
+        handle, queries.experiment_row(handle, name, window or DEFAULT_WINDOW_PRESET)
+    )
 
 
 def _required(params: dict[str, Any], name: str) -> Any:
@@ -484,7 +486,9 @@ def _parse_body(route: _Route, raw: bytes) -> dict[str, Any]:
     else:
         try:
             data = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+            # RecursionError: `[[[[…` nested past the parser's stack is a bad
+            # body, not a server bug (and must not print a traceback per call)
             raise InvalidRequestError("the request body is not valid JSON") from None
     if not isinstance(data, dict):
         raise InvalidRequestError("the request body must be a JSON object")

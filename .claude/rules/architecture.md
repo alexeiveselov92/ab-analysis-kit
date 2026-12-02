@@ -2381,9 +2381,16 @@ two-process lock race) is deferred to a Docker-equipped environment.
 - **`--enable-writes` with the web token set needs `--web-identity-header`.**
 - **Every hosted checkout honours `pool_wait`**, `queries.experiment_row` and
   `report_payload` included. Before APP-8 they waited for a slot.
-- **A job's log from another replica is its record's tail**: `truncated`, all
-  at once, then nothing. A record has no offsets. The log goes to whoever ran
-  the job, an admin, or a door exposing errors.
+- **A job's log from another replica is its record's tail**, flagged
+  `remote`: all at once, then nothing, with no Stop in the drawer. A record has
+  no offsets. The live log drops `::abk-result::` lines like the record does.
+  The log goes to whoever ran the job, an admin, or a door exposing errors.
+- **A row leaves the hosted door only through `reads.redact_row_error`.** The
+  first `/row` skipped it, which sent a raw warehouse message to anonymous web
+  callers while MCP withheld the same text. A new door that hands out rows
+  calls the helper.
+- **A refused confirm does not spend its token** (only an `ok` audit row
+  does), so the page keeps the token when the server refuses one.
 
 ## The stats core (`abkit.stats`) — the implemented system
 

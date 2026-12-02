@@ -482,9 +482,9 @@ def get_job_log(
 
     Live off this replica's registry when it runs the job — the same ABSOLUTE
     offsets the localhost drawer polls. A job another replica ran (or one this
-    replica already forgot) answers with its RECORD's tail: ``truncated`` and
-    every line at once, since a record keeps only the last lines and has no
-    offsets of its own. The log can quote SQL, so the rules of :func:`get_job`
+    replica already forgot) answers with its RECORD's tail, all at once and
+    flagged ``remote`` — a record keeps only the last lines and has no offsets
+    of its own. The log can quote SQL, so the rules of :func:`get_job`
     apply: it goes to whoever ran the job, an admin, or a door exposing errors.
     """
     who = _reader(handle, ctx, identity, "get_job_log")
@@ -496,6 +496,13 @@ def get_job_log(
     live = handle.jobs.get(job_id)
     if live is not None:
         snapshot = handle.jobs.snapshot(live, offset)
+        # the CLI's machine line is the platform's, not the reader's (get_job
+        # and the record tail drop it too, so the drawer reads the same text
+        # whichever replica answers)
+        snapshot["lines"] = [
+            line for line in snapshot["lines"] if not line.startswith("::abk-result::")
+        ]
+        snapshot["remote"] = False
     else:
         tail = record.get("log_tail") or []
         snapshot = {
@@ -509,8 +516,11 @@ def get_job_log(
             # a record's tail is all there is: hand it over once, then nothing
             "next_offset": max(offset, len(tail)),
             "dropped": 0,
-            "truncated": True,
+            "truncated": False,
             "lines": list(tail[offset:]) if offset < len(tail) else [],
+            # not this replica's process: the drawer offers no Stop and says
+            # it is showing the record's last lines
+            "remote": True,
         }
     if not (handle.errors_exposed or record.get("actor") == who or ctx.roles.allows(who, "admin")):
         withheld = "(withheld: the log can quote SQL; ask whoever ran the job)"
@@ -530,28 +540,33 @@ def stop_job(
     The person who started it may stop it; anyone else needs the operator role
     — the role that may also force a lock, which is what stopping someone's
     run amounts to. A job running on ANOTHER replica is refused with its name:
-    the process is not here, and the record is not a handle on it.
+    the process is not here, and the record is not a handle on it. Every
+    attempt past the identity check is ONE audit row (``stop``), refusals
+    included — an unknown id and a call that already timed out too.
     """
     who = _reader(handle, ctx, identity, "stop_job")
     record = ctx.store(handle).get_job(job_id)
     if record is None:
-        raise NotFoundError(f"no job {job_id!r} in project {handle.name!r}")
-    role: Role = "analyst" if record.get("actor") == who else "operator"
-    actor = require(handle, ctx, who, role, "stop", record.get("experiment"))
-    if handle.jobs.get(job_id) is None:
-        # audited like the local refusals actions.stop_job makes itself
         with actions._audited(
-            handle, actor, "stop", record.get("experiment")
+            handle, Actor(identity=who, via=ctx.via), "stop", None
         ) as audit:  # noqa: SLF001
             audit["job_id"] = job_id
+            raise NotFoundError(f"no job {job_id!r} in project {handle.name!r}")
+    role: Role = "analyst" if record.get("actor") == who else "operator"
+    actor = require(handle, ctx, who, role, "stop", record.get("experiment"))
+    with actions._audited(handle, actor, "stop", record.get("experiment")) as audit:  # noqa: SLF001
+        audit["job_id"] = job_id
+        if handle.jobs.get(job_id) is None:
             if record.get("status") == "running":
                 raise ConflictError(
                     f"job {job_id} runs on replica {record.get('replica')}, not this one — "
                     "stop it there"
                 )
             raise InvalidRequestError(f"job {job_id} is not running")
-    _not_timed_out(cancelled, "stop")
-    return actions.stop_job(handle, actor, job_id)
+        _not_timed_out(cancelled, "stop")
+        if not handle.jobs.stop(job_id):
+            raise InvalidRequestError(f"job {job_id} is not running")
+        return {"ok": True}
 
 
 #: the most audit rows one read returns

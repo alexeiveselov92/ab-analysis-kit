@@ -68,6 +68,7 @@ import type {
   ExperimentRow,
   ExploreReply,
   JobSnapshot,
+  JobBrief,
   JobSummary,
   JobsReply,
   RowRollup,
@@ -186,9 +187,9 @@ export type Maintenance =
     }
   | {
       kind: 'confirmed';
-      previewUnlock(name: string): Promise<UnlockPreview>;
+      previewUnlock(name: string, abandon: string[]): Promise<UnlockPreview>;
       unlock(name: string, token: string): Promise<SpawnReply>;
-      previewClean(name: string): Promise<CleanPreview>;
+      previewClean(name: string, abandon: string[]): Promise<CleanPreview>;
       clean(name: string, token: string): Promise<SpawnReply>;
     };
 
@@ -778,10 +779,13 @@ export function render(payload: DashboardPayload, mount: HTMLElement, backend: B
       if (snapshot.truncated) {
         bits.push(`${snapshot.dropped} earlier line(s) discarded — the buffer is capped`);
       }
+      // the hosted door: another replica's job, read off its record
+      const remote = snapshot.remote === true;
+      if (remote) bits.push('another replica runs it — its record’s last lines');
       status.textContent = bits.join(' · ');
       status.className = `abk-drawer-status abk-job-${snapshot.status}`;
-      stopBtn.style.display = snapshot.status === 'running' ? '' : 'none';
-      stopBtn.disabled = snapshot.status !== 'running';
+      stopBtn.style.display = snapshot.status === 'running' && !remote ? '' : 'none';
+      stopBtn.disabled = snapshot.status !== 'running' || remote;
       appendLines(snapshot.lines);
       offset = snapshot.next_offset;
       if (snapshot.url !== null && snapshot.status === 'running') {
@@ -1409,65 +1413,112 @@ export function render(payload: DashboardPayload, mount: HTMLElement, backend: B
         // The hosted two steps. The confirm box shows what the PREVIEW said —
         // who holds the lock, or the dry run's job, whose log lists exactly
         // what clean would delete — and its Yes spends the preview's token.
-        let pending: { what: 'unlock' | 'clean'; token: string } | null = null;
-        const ask = (what: 'unlock' | 'clean', token: string, text: string, yes: string): void => {
-          pending = { what, token };
-          confirmText.textContent = text;
+        //
+        // A preview also names the jobs that would make the action refuse
+        // (running on some replica). A job whose replica died stays
+        // `running` in its record, so the box lists them and offers to
+        // preview again ABANDONING them — a human's call, which is why it is
+        // a second, explicit button and never the default.
+        type Step = { what: 'unlock' | 'clean'; token: string; abandon: string[] };
+        let pending: Step | null = null;
+        let preview = (_abandon: string[]): void => undefined;
+        const abandonBtn = button('abk-btn', 'Abandon them and preview again');
+        abandonBtn.style.display = 'none';
+        confirmBtns.insertBefore(abandonBtn, confirmNo);
+
+        const ask = (step: Step, text: string, yes: string, blocking: JobBrief[]): void => {
+          pending = step;
+          const lines = [text];
+          if (blocking.length > 0) {
+            lines.push(
+              'Refused while these jobs run — if their replica is gone, abandon them:',
+              ...blocking.map(
+                (job) => `· ${job.kind} ${job.job_id} on ${job.replica ?? '?'} since ${job.started_at ?? '?'}`,
+              ),
+            );
+          }
+          confirmText.textContent = lines.join('\n');
           confirmYes.textContent = yes;
+          abandonBtn.style.display = blocking.length > 0 ? '' : 'none';
+          abandonBtn.onclick = (): void => {
+            confirm.style.display = 'none';
+            preview([...step.abandon, ...blocking.map((job) => job.job_id)]);
+          };
           confirm.style.display = '';
         };
+
         unlockBtn.addEventListener('click', () => {
-          unlockBtn.disabled = true;
-          setMsg('checking the lock…');
-          void ops
-            .previewUnlock(entry.name)
-            .then((preview) => {
-              unlockBtn.disabled = false;
-              setMsg('');
-              const held = Object.entries(preview.locks)
-                .filter(([, lock]) => lock !== null)
-                .map(([kind, lock]) => `${kind}: held by ${lock?.locked_by ?? 'unknown'} since ${lock?.started_at ?? '?'}`);
-              ask(
-                'unlock',
-                preview.confirm_token,
-                `${held.length === 0 ? 'No lock is held right now.' : held.join('\n')}\n${preview.note}`,
-                'Unlock anyway',
-              );
-            })
-            .catch((err: unknown) => {
-              unlockBtn.disabled = false;
-              setMsg(`unlock refused: ${message(err)}`, 'err');
-            });
+          preview = (abandon: string[]): void => {
+            unlockBtn.disabled = true;
+            setMsg('checking the lock…');
+            void ops
+              .previewUnlock(entry.name, abandon)
+              .then((reply) => {
+                unlockBtn.disabled = false;
+                setMsg('');
+                const held = Object.entries(reply.locks)
+                  .filter(([, lock]) => lock !== null)
+                  .map(([kind, lock]) => `${kind}: held by ${lock?.locked_by ?? 'unknown'} since ${lock?.started_at ?? '?'}`);
+                ask(
+                  { what: 'unlock', token: reply.confirm_token, abandon },
+                  `${held.length === 0 ? 'No lock is held right now.' : held.join('\n')}\n${reply.note}`,
+                  'Unlock anyway',
+                  reply.blocking_jobs ?? [],
+                );
+              })
+              .catch((err: unknown) => {
+                unlockBtn.disabled = false;
+                setMsg(`unlock refused: ${message(err)}`, 'err');
+              });
+          };
+          preview([]);
         });
         cleanBtn.addEventListener('click', () => {
-          cleanBtn.disabled = true;
-          setMsg('starting the dry run…');
-          void ops
-            .previewClean(entry.name)
-            .then((preview) => {
-              cleanBtn.disabled = false;
-              setMsg('');
-              drawer.follow(preview.job_id);
-              ask(
-                'clean',
-                preview.confirm_token,
-                'The job drawer shows `abk clean` WITHOUT --execute: its log lists exactly what ' +
-                  'Clean would DELETE. Read it when it finishes, then confirm. There is no undo.',
-                'Clean anyway',
-              );
-            })
-            .catch((err: unknown) => {
-              cleanBtn.disabled = false;
-              setMsg(`clean refused: ${message(err)}`, 'err');
-            });
+          preview = (abandon: string[]): void => {
+            cleanBtn.disabled = true;
+            setMsg('starting the dry run…');
+            void ops
+              .previewClean(entry.name, abandon)
+              .then((reply) => {
+                cleanBtn.disabled = false;
+                setMsg('');
+                drawer.follow(reply.job_id);
+                ask(
+                  { what: 'clean', token: reply.confirm_token, abandon },
+                  'The job drawer shows `abk clean` WITHOUT --execute: its log lists exactly what ' +
+                    'Clean would DELETE. Read it when it finishes, then confirm. There is no undo.',
+                  'Clean anyway',
+                  reply.blocking_jobs ?? [],
+                );
+              })
+              .catch((err: unknown) => {
+                cleanBtn.disabled = false;
+                setMsg(`clean refused: ${message(err)}`, 'err');
+              });
+          };
+          preview([]);
         });
         confirmYes.addEventListener('click', () => {
-          confirm.style.display = 'none';
           const step = pending;
-          pending = null;
           if (step === null) return;
-          if (step.what === 'unlock') spawn(() => ops.unlock(entry.name, step.token), 'unlock');
-          else spawn(() => ops.clean(entry.name, step.token), 'clean');
+          confirm.style.display = 'none';
+          pending = null;
+          setMsg(`starting ${step.what}…`);
+          const start =
+            step.what === 'unlock' ? ops.unlock(entry.name, step.token) : ops.clean(entry.name, step.token);
+          void start
+            .then((reply) => {
+              setMsg('');
+              drawer.follow(reply.job_id);
+            })
+            .catch((err: unknown) => {
+              // A refused confirm did not spend the token (only an `ok` does):
+              // keep it, so "the dry run is still running" costs a wait, not
+              // a second dry run.
+              pending = step;
+              confirm.style.display = '';
+              setMsg(`${step.what} refused: ${message(err)}`, 'err');
+            });
         });
       }
       if (backend.can.unlock || backend.can.clean || backend.can.edit) {

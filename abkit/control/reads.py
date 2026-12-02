@@ -58,17 +58,27 @@ def list_experiments(handle: ProjectHandle) -> dict[str, Any]:
 
     rows = []
     for _path, experiment in handle.served_experiments():
-        row = dict(experiment_row(handle, experiment.name, "all"))
+        row = redact_row_error(handle, dict(experiment_row(handle, experiment.name, "all")))
         row.pop("spark", None)
         row.pop("dir", None)
-        if row.get("error") and not handle.errors_exposed:
-            # The row builder records "<Type>: <message>", and a warehouse
-            # message can quote the metric SQL — withheld unless SQL is exposed.
-            row["error"] = f"{str(row['error']).split(':', 1)[0]} (details withheld by this server)"
         for key in _ROW_MS_FIELDS:
             row[key] = ms_to_iso(row.get(key))
         rows.append(row)
     return to_jsonable({"project": handle.name, "count": len(rows), "experiments": rows})
+
+
+def redact_row_error(handle: ProjectHandle, row: dict[str, Any]) -> dict[str, Any]:
+    """A dashboard row with its ``error`` cut to the exception TYPE on a door
+    that does not expose errors.
+
+    The row builder records ``"<Type>: <message>"``, and a warehouse message can
+    quote the metric SQL, a host or a user. Every door that hands a row out
+    calls this — the MCP read here and the web's ``/row`` (m17 APP-8) — so one
+    door cannot be weaker than the other about the same data.
+    """
+    if row.get("error") and not handle.errors_exposed:
+        row["error"] = f"{str(row['error']).split(':', 1)[0]} (details withheld by this server)"
+    return row
 
 
 def get_experiment(handle: ProjectHandle, name: str) -> dict[str, Any]:

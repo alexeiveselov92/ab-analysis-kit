@@ -329,7 +329,12 @@ convenience: every route checks the role again.
 - **There is no Explore.** The tuning cockpit is not hosted.
 - **Unlock and Clean take two steps.** Unlock first shows who holds the lock.
   Clean first runs `abk clean` without `--execute` in the job drawer, so its
-  log lists what would be deleted. Confirming spends that preview's token.
+  log lists what would be deleted. Confirming spends that preview's token; a
+  refused confirm (the dry run is still running) keeps it. If a running job
+  blocks the action and its replica is gone, the box lists it and offers to
+  preview again abandoning it.
+- **Pull configs says when the pulled YAML does not load.** git succeeded, the
+  previous config stays served, and the banner names the projects.
 - **An edit is a proposal.** It is never forced past a validation error:
   there is no "Save anyway".
 - **Stop is yours, or an operator's.** You may stop a job you started. Stopping

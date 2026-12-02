@@ -115,11 +115,24 @@ function jobsReply(records: JobRecord[]): JobsReply {
   };
 }
 
+/** `POST …/refresh` (`CheckoutRefresher.refresh`). */
+interface RefreshReply {
+  moved: boolean;
+  before: string | null;
+  after: string | null;
+  warnings: Record<string, string[]>;
+  reload_failed: string[];
+}
+
+const abandonBody = (abandon: string[]): Record<string, unknown> =>
+  abandon.length === 0 ? {} : { abandon_jobs: abandon };
+
 function platformBackend(
   api: ReturnType<typeof apiClient>,
   project: string,
   me: Me,
   projects: ProjectsReply,
+  notice: string | null,
 ): Backend {
   const enc = encodeURIComponent;
   const p = `/projects/${enc(project)}`;
@@ -164,9 +177,10 @@ function platformBackend(
   return {
     title: `abkit · ${project}`,
     notice:
-      me.writes && me.identity === null
+      notice ??
+      (me.writes && me.identity === null
         ? '⚠ the sign-in proxy sent no identity — this page can only read.'
-        : null,
+        : null),
     emptyText: 'No experiments in this project.',
     can: {
       run: me.writes && has('analyst'),
@@ -184,20 +198,35 @@ function platformBackend(
             label: 'Pull configs',
             title: 'fast-forward the checkout to its upstream, then re-read the project',
             run: async () => {
-              const moved = await post<{ moved: boolean; before: string; after: string }>(
-                `${p}/refresh`,
-              );
-              return selection(
-                moved.moved ? [] : ['the checkout was already up to date'],
-              );
+              const result = await post<RefreshReply>(`${p}/refresh`);
+              // A pull whose YAML does not load is a 200: git succeeded, and the
+              // PREVIOUS config stays served. The board cannot say so (its
+              // selection is the old one), so the refresh reply's own words go
+              // into the banner.
+              const notes: string[] = [];
+              if (result.reload_failed.length > 0) {
+                notes.push(
+                  `the pulled config does not load (${result.reload_failed.join(', ')}) — ` +
+                    'the previous one stays served',
+                );
+              }
+              for (const [name, lines] of Object.entries(result.warnings)) {
+                for (const line of lines) notes.push(`${name}: ${line}`);
+              }
+              if (!result.moved && notes.length === 0) {
+                notes.push('the checkout was already up to date');
+              }
+              return selection(notes);
             },
           }
         : null,
     maintenance: {
       kind: 'confirmed',
-      previewUnlock: (name) => post<UnlockPreview>(`${e(name)}/unlock/preview`),
+      previewUnlock: (name, abandon) =>
+        post<UnlockPreview>(`${e(name)}/unlock/preview`, abandonBody(abandon)),
       unlock: (name, token) => post<SpawnReply>(`${e(name)}/unlock`, { confirm_token: token }),
-      previewClean: (name) => post<CleanPreview>(`${e(name)}/clean/preview`),
+      previewClean: (name, abandon) =>
+        post<CleanPreview>(`${e(name)}/clean/preview`, abandonBody(abandon)),
       clean: (name, token) => post<SpawnReply>(`${e(name)}/clean`, { confirm_token: token }),
     },
     explore: null,
@@ -234,12 +263,15 @@ function platformBackend(
       return written(reply, '');
     },
     remove: async (name, digest): Promise<DeleteReply> => {
+      // The delete removes the file AS PREVIEWED; only a file this page has
+      // SHOWN may be deleted, so an editor whose load failed cannot delete.
+      if (digest === null) throw new Error('reopen the editor: the file was never shown here');
       const preview = await post<{ confirm_token: string; digest: string }>(
         `${e(name)}/delete/preview`,
       );
       // The token deletes the file AS PREVIEWED; this page asked about the file
       // AS OPENED. If the two differ, someone changed it in between.
-      if (digest !== null && preview.digest !== digest) {
+      if (preview.digest !== digest) {
         throw new Error('the file changed since you opened it — reopen the editor first');
       }
       const reply = await post<ProposalReply>(`${e(name)}/delete`, {
@@ -361,6 +393,10 @@ async function boot(config: PlatformConfig, mount: HTMLElement): Promise<void> {
   const asked = new URLSearchParams(window.location.search).get('project');
   const known = projects.projects.map((listed) => listed.name);
   const project = asked !== null && known.includes(asked) ? asked : known[0];
+  const notice =
+    asked !== null && !known.includes(asked)
+      ? `⚠ this server serves no project named “${asked}” — showing ${project}.`
+      : null;
   let board: DashboardPayload;
   try {
     board = await api<DashboardPayload>(`/projects/${encodeURIComponent(project)}/board`);
@@ -369,7 +405,7 @@ async function boot(config: PlatformConfig, mount: HTMLElement): Promise<void> {
     return;
   }
   mount.textContent = '';
-  render(board, mount, platformBackend(api, project, me, projects));
+  render(board, mount, platformBackend(api, project, me, projects, notice));
 }
 
 (window as unknown as { __ABK_PLATFORM__: { boot: typeof boot } }).__ABK_PLATFORM__ = { boot };

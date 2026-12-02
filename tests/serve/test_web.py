@@ -334,6 +334,60 @@ def test_a_malformed_body_is_a_400_naming_it(world, body, needle):
     assert store.list_jobs(100) == []
 
 
+def test_a_deeply_nested_body_is_a_400_not_a_crash(world):
+    client, *_ = world
+    reply = client.post(
+        f"/api/v1{E}/run",
+        content=b"[" * 100_000,
+        headers=headers(ANALYST, **{"X-Abk-Request": "1", "Content-Type": "application/json"}),
+    )
+    assert reply.status_code == 400 and "not valid JSON" in reply.json()["error"]
+
+
+def test_the_row_withholds_a_warehouse_message_like_the_mcp_read(world, monkeypatch):
+    """A row's error can quote SQL, a host or a user: the web's /row must cut it
+    to the type exactly as list_experiments does for the agents."""
+    import abkit.tuning.overview as overview
+
+    client, *_ = world
+
+    def boom(*_a, **_k):
+        raise RuntimeError("DB::Exception: SELECT secret_col FROM prod.users at db1:9000")
+
+    monkeypatch.setattr(overview, "_fill_row", boom)
+    row = get(client, f"{E}/row", who=None).json()
+    assert row["error"] == "RuntimeError (details withheld by this server)"
+    listed = get(client, f"{P}/experiments", who=None).json()["experiments"]
+    assert [r["error"] for r in listed] == [row["error"]]
+
+
+def test_a_missing_required_key_is_a_400_naming_it(world):
+    client, *_ = world
+    reply = post(client, f"{E}/unlock", {}, who=OPERATOR)
+    assert reply.status_code == 400 and "'confirm_token' is required" in reply.json()["error"]
+
+
+def test_a_full_pool_answers_the_row_at_once(world):
+    """The hosted handle never waits for a slot (APP-4): the web's row builds
+    through `queries.experiment_row`, which must honour that too."""
+    client, _store, _warehouse, registry = world
+    import contextlib
+
+    from abkit.control import BusyError
+
+    handle = registry.get("demo")
+    with contextlib.ExitStack() as held:
+        while True:  # hold EVERY slot of the pool
+            try:
+                held.enter_context(handle.require_pool().checkout(wait=False))
+            except BusyError:
+                break
+        started = time.monotonic()
+        reply = get(client, f"{E}/row")
+        assert reply.status_code == 503, reply.json()
+        assert time.monotonic() - started < 5
+
+
 def test_a_body_that_is_not_an_object_is_a_400(world):
     client, *_ = world
     reply = client.post(
@@ -398,7 +452,11 @@ def test_the_jobs_list_and_log_read_like_the_drawer_expects(world):
         "dropped",
         "truncated",
         "lines",
+        "remote",
     }
+    assert log["remote"] is False
+    # the CLI's machine line is the platform's, never the reader's
+    assert not any(line.startswith("::abk-result::") for line in log["lines"])
     after = get(client, f"{P}/jobs/{job_id}/log", offset=log["next_offset"]).json()
     assert after["lines"] == []
 
@@ -421,7 +479,8 @@ def test_a_log_from_another_replica_is_its_records_tail(world):
     with handle.jobs._lock:  # noqa: SLF001 — this replica forgets it, as another would
         handle.jobs._jobs = [j for j in handle.jobs._jobs if j.id != job_id]  # noqa: SLF001
     log = get(client, f"{P}/jobs/{job_id}/log").json()
-    assert log["truncated"] is True and any("stub run" in line for line in log["lines"])
+    assert log["remote"] is True and log["truncated"] is False
+    assert any("stub run" in line for line in log["lines"])
     assert get(client, f"{P}/jobs/{job_id}/log", offset=log["next_offset"]).json()["lines"] == []
 
 
@@ -441,6 +500,14 @@ def test_stop_is_the_starters_or_an_operators(project, monkeypatch):
         assert again.status_code == 400 and "not running" in again.json()["error"]
     finally:
         client.__exit__(None, None, None)
+
+
+def test_stopping_an_unknown_job_is_audited(world):
+    client, _store, warehouse, _ = world
+    reply = post(client, f"{P}/jobs/nope/stop")
+    assert reply.status_code == 404
+    [row] = [r for r in audit_rows(warehouse) if r["action"] == "stop"]
+    assert row["outcome"] == "refused" and row["via"] == "web" and row["actor"] == ANALYST
 
 
 def test_a_job_on_another_replica_is_not_stopped_here(world):
@@ -551,10 +618,19 @@ def test_a_timed_out_web_write_says_it_may_have_started(project, monkeypatch):
         return real(*args, **kwargs)
 
     monkeypatch.setattr(write_ops, "run_experiment", slow)
+    store = _writes.stores["demo"]
     try:
         reply = post(client, f"{E}/run")
         assert reply.status_code == 504 and "MAY already" in reply.json()["error"]
+        gate.set()  # the abandoned thread now reaches its gate — and must stop there
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not [
+            r for r in audit_rows(_warehouse) if r["action"] == "run"
+        ]:
+            time.sleep(0.05)
+        [row] = [r for r in audit_rows(_warehouse) if r["action"] == "run"]
+        assert row["outcome"] == "refused" and "timed out" in row["error"]
+        assert store.list_jobs(100) == []
     finally:
         gate.set()
-        time.sleep(0.2)
         client.__exit__(None, None, None)
