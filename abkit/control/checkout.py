@@ -10,67 +10,86 @@ callers keep it current:
 - the analyst-callable ``refresh_project`` write, after a proposal merged.
 
 **Fast-forward only.** ``git fetch`` then ``git merge --ff-only @{u}``: the
-checkout follows its upstream and never creates a commit. A checkout that has
-diverged, or whose uncommitted edits (a ``local``-mode proposal's file) collide
-with the incoming change, is refused by git, and the refusal is reported — the
-previous selection stays served. Nothing here resets, stashes or discards.
+checkout follows its upstream and never creates a commit. Nothing here resets,
+stashes or discards. Refused, with the previous selection still served:
+- a checkout that has diverged from its upstream;
+- an uncommitted edit the incoming change would overwrite (git refuses it);
+- an uncommitted DELETION of a file the incoming change touches. git does NOT
+  refuse that one — a missing file counts as clean, so the merge would write
+  it back and resurrect a ``local``-mode delete. It is checked here;
+- an ``index.lock`` left by an interrupted git command (a person must look).
 
-**Then re-resolve.** Every served project inside the same repository is
-reloaded through ``ProjectHandle.reload`` (the UI-1 discipline): it never
-raises, so a merged YAML that no longer parses keeps the previous selection and
-rides back as a warning.
+**Fetch outside, merge inside.** The network half runs with no lock but the
+repository's own. The local half — the busy check, the merge, the reload — runs
+under the repository's MERGE lock, which the hosted door's job spawns take too
+(:meth:`CheckoutRefresher.spawn_guard`), so no job can start between "nothing
+is running" and the merge: a job reads the project's SQL as it runs, and a
+merge under it would hand one run two versions of a metric. Other replicas read
+their own checkouts. Every project's ``editor_lock`` is held across merge +
+reload as well, so a ``local``-mode write cannot land in between.
 
-**Not under a running job.** A job reads the project's SQL files while it runs;
-a merge under it would hand one run two versions of a metric. A refresh is
-refused (``refresh_project``) or skipped (the loop) while this replica runs a
-job in any project of the repository. Other replicas read their own checkouts.
+**The merge is never killed by a short timeout.** A SIGKILL mid-checkout
+leaves ``index.lock`` and a half-written tree; it gets a generous floor of its
+own instead of what the fetch left.
 
-**Serialized.** One lock per repository, so two refreshes never race git's own
-``index.lock``; and the repository's projects' ``editor_lock`` are held across
-merge + reload, so a ``local``-mode write cannot land between them.
+**Reload follows HEAD.** The selection is reloaded whenever HEAD differs from
+the HEAD it was last loaded at — after a failed step too — so a merge that
+landed before an error can never leave the served config behind the disk.
 
-No credential is ever prompted for (``GIT_TERMINAL_PROMPT=0``, ssh in batch
-mode), and git's own output is quoted only with any ``user:password@`` in a URL
-masked — a fetch error prints the remote, and a token can live in it.
+**Hardened invocation.** No credential prompt (``GIT_TERMINAL_PROMPT=0``; ssh in
+batch mode unless the operator configured ssh), no repository hooks
+(``core.hooksPath=/dev/null`` — a tracked hooks directory would otherwise run
+merged code on the server), no ``ABK_SERVE_*`` secret in git's environment.
+git's own output goes to the server log with any ``user:password@`` masked; a
+caller sees it only where the door exposes errors.
 """
 
 from __future__ import annotations
 
+import contextlib
 import re
 import subprocess
 import threading
-import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from abkit.control.errors import ConflictError, NotReadyError, UnavailableError
 
 if TYPE_CHECKING:
+    from abkit.control.actor import Actor
     from abkit.control.project import ProjectHandle
     from abkit.control.registry import ProjectRegistry
 
 #: The shortest --checkout-refresh interval: a fetch is a network round trip,
 #: and a loop tighter than this only adds load to the remote.
 MIN_INTERVAL_SECONDS = 10.0
-#: git's own budget for one command; a refresh is at most three of them.
+#: git's budget for one network or bookkeeping command.
 DEFAULT_GIT_TIMEOUT = 60.0
+#: The merge's own floor: killing a checkout halfway is worse than waiting.
+MERGE_TIMEOUT_FLOOR = 600.0
 _MAX_GIT_OUTPUT = 600
 _USERINFO_RE = re.compile(r"(://)[^/\s@]+@")
+#: Every git call: no repository hooks may run on the server.
+_HARDENING = ("-c", "core.hooksPath=/dev/null")
 
 
 class GitError(Exception):
-    """A git command failed; the message is git's own output, credentials masked.
+    """A git step failed.
 
     *transient* separates "git could not do it now" (no network, a timeout, git
     missing — retry later, a 503) from "git refused" (a diverged branch, a
-    colliding local edit — a person has to act, a 409).
+    colliding local edit — a person has to act, a 409). *public* says the
+    message is abkit's own wording; otherwise it is git's output (credentials
+    masked), which can name the remote and server paths, and a door that does
+    not expose errors shows a summary instead.
     """
 
-    def __init__(self, message: str, *, transient: bool = False) -> None:
+    def __init__(self, message: str, *, transient: bool = False, public: bool = False) -> None:
         super().__init__(message)
         self.transient = transient
+        self.public = public
 
 
 def _mask(text: str) -> str:
@@ -78,88 +97,126 @@ def _mask(text: str) -> str:
     return masked if len(masked) <= _MAX_GIT_OUTPUT else masked[:_MAX_GIT_OUTPUT] + "…"
 
 
-def git_env() -> dict[str, str]:
-    """The child environment: no ``ABK_SERVE_*`` secret, and no prompt that could hang."""
+def git_env(*, ssh_configured: bool = False) -> dict[str, str]:
+    """The child environment: no ``ABK_SERVE_*`` secret, and no prompt that could hang.
+
+    ``GIT_SSH_COMMAND`` outranks ``core.sshCommand`` and ``GIT_SSH``, so batch
+    mode is set only when the operator configured none of them: overriding a
+    deploy-key ``core.sshCommand`` would make every fetch fail authentication.
+    """
     from abkit.control.commands import subprocess_env
 
     env = subprocess_env()
     env["GIT_TERMINAL_PROMPT"] = "0"
-    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+    if not ssh_configured and "GIT_SSH_COMMAND" not in env and "GIT_SSH" not in env:
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
     return env
 
 
-def _git(root: Path, *args: str, timeout: float) -> str:
+def _git(
+    root: Path, *args: str, timeout: float, env: dict[str, str] | None = None, check: bool = True
+) -> str:
     try:
         done = subprocess.run(  # noqa: S603 - a fixed argv, no shell
-            ["git", "-C", str(root), *args],
+            ["git", *_HARDENING, "-C", str(root), *args],
             capture_output=True,
             text=True,
             timeout=timeout,
-            env=git_env(),
+            env=env if env is not None else git_env(),
             stdin=subprocess.DEVNULL,
         )
     except FileNotFoundError as exc:
-        raise GitError("git is not installed on this server", transient=True) from exc
+        raise GitError("git is not installed on this server", transient=True, public=True) from exc
     except subprocess.TimeoutExpired as exc:
-        raise GitError(f"git {args[0]} did not finish within {timeout:g}s", transient=True) from exc
-    if done.returncode != 0:
+        raise GitError(
+            f"git {args[0]} did not finish within {timeout:g}s", transient=True, public=True
+        ) from exc
+    if done.returncode != 0 and check:
         raise GitError(_mask(done.stderr or done.stdout or f"git {args[0]} failed"))
-    return done.stdout.strip()
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def _ssh_configured(repository: Path, timeout: float) -> bool:
+    return bool(
+        _git(repository, "config", "--get", "core.sshCommand", timeout=timeout, check=False)
+    )
 
 
 def repository_root(project_root: Path, *, timeout: float = DEFAULT_GIT_TIMEOUT) -> Path | None:
-    """The git work tree *project_root* lives in, or ``None`` when it is not one."""
-    try:
-        return Path(_git(project_root, "rev-parse", "--show-toplevel", timeout=timeout)).resolve()
-    except GitError:
-        return None
+    """The git work tree *project_root* lives in; ``None`` when it is not in one.
 
-
-@dataclass(frozen=True)
-class FastForward:
-    """What one fetch + fast-forward did to a repository."""
-
-    repository: Path
-    upstream: str
-    before: str
-    after: str
-
-    @property
-    def moved(self) -> bool:
-        return self.before != self.after
-
-
-def fast_forward(repository: Path, *, timeout: float = DEFAULT_GIT_TIMEOUT) -> FastForward:
-    """``git fetch`` + ``git merge --ff-only @{u}`` in *repository*.
-
-    Raises :class:`GitError` with git's own reason: no upstream, a detached
-    HEAD, a diverged branch, or uncommitted edits the incoming change touches.
+    "Not in one" is decided by looking for ``.git`` up the tree, not by git's
+    exit code: git also fails on a checkout it will not touch ("dubious
+    ownership" when the image runs as another uid), and calling THAT "not a
+    checkout" would hide the reason. Such a failure raises :class:`GitError`.
     """
-    deadline = time.monotonic() + timeout
+    resolved = project_root.resolve()
+    if not any((parent / ".git").exists() for parent in (resolved, *resolved.parents)):
+        return None
+    return Path(_git(resolved, "rev-parse", "--show-toplevel", timeout=timeout)).resolve()
 
-    def left() -> float:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise GitError(f"the refresh did not finish within {timeout:g}s", transient=True)
-        return remaining
 
-    try:
-        upstream = _git(
-            repository, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", timeout=left()
-        )
-    except GitError as exc:
+def head_of(repository: Path, *, timeout: float = DEFAULT_GIT_TIMEOUT) -> str:
+    return _git(repository, "rev-parse", "HEAD", timeout=timeout)
+
+
+def fetch_upstream(repository: Path, *, timeout: float = DEFAULT_GIT_TIMEOUT) -> str:
+    """``git fetch`` the branch's remote; return the upstream's name."""
+    env = git_env(ssh_configured=_ssh_configured(repository, timeout))
+    upstream = _git(
+        repository,
+        "rev-parse",
+        "--abbrev-ref",
+        "--symbolic-full-name",
+        "@{u}",
+        timeout=timeout,
+        check=False,
+        env=env,
+    )
+    if not upstream:
         raise GitError(
             "the checkout's branch tracks no upstream (or HEAD is detached) — a refresh "
-            f"follows the branch's upstream, so set one: {exc}"
-        ) from None
-    before = _git(repository, "rev-parse", "HEAD", timeout=left())
+            "follows the branch's upstream, so set one",
+            public=True,
+        )
     try:
-        _git(repository, "fetch", "--quiet", "--no-tags", timeout=left())
+        _git(repository, "fetch", "--quiet", "--no-tags", timeout=timeout, env=env)
     except GitError as exc:  # the remote, the network, a credential: not a person's edit
         raise GitError(f"git fetch failed: {exc}", transient=True) from None
-    _git(repository, "merge", "--ff-only", "--quiet", "@{u}", timeout=left())
-    after = _git(repository, "rev-parse", "HEAD", timeout=left())
-    return FastForward(repository=repository, upstream=upstream, before=before, after=after)
+    return upstream
+
+
+def merge_fast_forward(repository: Path, *, timeout: float = DEFAULT_GIT_TIMEOUT) -> None:
+    """``git merge --ff-only @{u}``, after the checks git itself does not make."""
+    lock_path = _git(repository, "rev-parse", "--git-path", "index.lock", timeout=timeout)
+    if (repository / lock_path).exists():
+        raise GitError(
+            "an interrupted git command left index.lock in the checkout — a person must "
+            "inspect it (git status) and remove the lock before it can be refreshed",
+            public=True,
+        )
+    incoming = set(
+        _git(repository, "diff", "--name-only", "HEAD", "@{u}", timeout=timeout).splitlines()
+    )
+    deleted = set(_git(repository, "ls-files", "--deleted", timeout=timeout).splitlines())
+    resurrected = sorted(incoming & deleted)
+    if resurrected:
+        raise GitError(
+            "the incoming change touches "
+            + ", ".join(resurrected[:5])
+            + (" …" if len(resurrected) > 5 else "")
+            + ", deleted in this checkout and not committed — git would bring it back. "
+            "Commit the deletion upstream, or restore the file, first",
+            public=True,
+        )
+    _git(
+        repository,
+        "merge",
+        "--ff-only",
+        "--quiet",
+        "@{u}",
+        timeout=max(timeout, MERGE_TIMEOUT_FLOOR),
+    )
 
 
 def _running_jobs(handle: ProjectHandle) -> list[str]:
@@ -182,92 +239,213 @@ class CheckoutRefresher:
     log: Callable[[str], None]
     git_timeout: float = DEFAULT_GIT_TIMEOUT
     _repo_of: dict[str, Path | None] = field(default_factory=dict)
-    _locks: dict[Path, threading.Lock] = field(default_factory=dict)
+    _loaded_head: dict[Path, str] = field(default_factory=dict)
+    _refresh_locks: dict[Path, threading.Lock] = field(default_factory=dict)
+    _merge_locks: dict[Path, threading.Lock] = field(default_factory=dict)
     _guard: threading.Lock = field(default_factory=threading.Lock)
     _stop: threading.Event = field(default_factory=threading.Event)
     _thread: threading.Thread | None = None
 
     def repository_of(self, handle: ProjectHandle) -> Path | None:
+        """The handle's repository, resolved once (a definite answer is cached;
+        a git failure is raised, and asked again next time)."""
         with self._guard:
-            if handle.name not in self._repo_of:
-                self._repo_of[handle.name] = repository_root(
-                    handle.project_root, timeout=self.git_timeout
-                )
-            return self._repo_of[handle.name]
+            if handle.name in self._repo_of:
+                return self._repo_of[handle.name]
+        repository = repository_root(handle.project_root, timeout=self.git_timeout)
+        with self._guard:
+            self._repo_of[handle.name] = repository
+            if repository is not None and repository not in self._loaded_head:
+                # the selection was loaded from the tree as it stands now
+                with contextlib.suppress(GitError):
+                    self._loaded_head[repository] = head_of(repository, timeout=self.git_timeout)
+        return repository
 
-    def _lock_for(self, repository: Path) -> threading.Lock:
+    def _locks(self, repository: Path) -> tuple[threading.Lock, threading.Lock]:
         with self._guard:
-            return self._locks.setdefault(repository, threading.Lock())
+            return (
+                self._refresh_locks.setdefault(repository, threading.Lock()),
+                self._merge_locks.setdefault(repository, threading.Lock()),
+            )
 
     def _siblings(self, repository: Path) -> list[ProjectHandle]:
         return sorted(
-            (h for h in self.registry.handles if self.repository_of(h) == repository),
+            (h for h in self.registry.handles if self._repo_of.get(h.name) == repository),
             key=lambda h: h.name,
         )
 
-    def refresh(self, handle: ProjectHandle, *, reload_always: bool = True) -> dict[str, Any]:
+    @contextlib.contextmanager
+    def spawn_guard(self, handle: ProjectHandle) -> Iterator[None]:
+        """Held by a job spawn: no merge can land between "idle?" and the spawn."""
+        try:
+            repository = self.repository_of(handle)
+        except GitError:
+            repository = None
+        if repository is None:
+            yield
+            return
+        _refresh, merge = self._locks(repository)
+        if not merge.acquire(timeout=self.git_timeout):
+            raise ConflictError("the checkout is being refreshed — retry in a moment")
+        try:
+            yield
+        finally:
+            merge.release()
+
+    def _raise(self, handle: ProjectHandle, exc: GitError, *, moved: bool) -> NoReturn:
+        """A git failure as the door may show it; git's own text goes to the log."""
+        tail = (
+            "the checkout moved anyway and the config was reloaded"
+            if moved
+            else "the previous config stays served"
+        )
+        if exc.public or handle.errors_exposed:
+            detail = str(exc)
+        elif exc.transient:
+            detail = "git could not reach the upstream or did not finish (the server log has why)"
+        else:
+            detail = (
+                "git refused the fast-forward — the checkout has diverged from its upstream, "
+                "or a local change collides with an incoming one (the server log has why)"
+            )
+        self.log(f"  [serve] checkout refresh of {handle.name} failed: {exc}")
+        error = UnavailableError if exc.transient else ConflictError
+        raise error(f"refresh failed, {tail}: {detail}") from exc
+
+    def refresh(
+        self,
+        handle: ProjectHandle,
+        *,
+        actor: Actor | None = None,
+        reload_always: bool = True,
+    ) -> dict[str, Any]:
         """Fast-forward *handle*'s repository and reload every project in it.
 
         Raises :class:`NotReadyError` (not a checkout), :class:`ConflictError`
-        (a job is running, or git refused the fast-forward) or
-        :class:`UnavailableError` (git itself failed: the network, a timeout).
+        (busy, or git refused) or :class:`UnavailableError` (git failed: the
+        network, a timeout).
         """
-        repository = self.repository_of(handle)
+        try:
+            repository = self.repository_of(handle)
+        except GitError as exc:
+            self._raise(handle, exc, moved=False)
         if repository is None:
             raise NotReadyError(
                 f"project {handle.name!r} is not in a git checkout — there is nothing to "
                 "refresh from"
             )
-        lock = self._lock_for(repository)
-        if not lock.acquire(blocking=False):
+        refresh_lock, merge_lock = self._locks(repository)
+        if not refresh_lock.acquire(blocking=False):
             raise ConflictError("a refresh of this checkout is already running — retry in a moment")
         try:
-            siblings = self._siblings(repository)
-            busy = [f"{h.name}: {job}" for h in siblings for job in _running_jobs(h)]
-            if busy:
-                raise ConflictError(
-                    "the checkout is not refreshed while a job reads it ("
-                    + "; ".join(busy)
-                    + ") — retry when it finishes"
+            try:
+                upstream = fetch_upstream(repository, timeout=self.git_timeout)
+            except GitError as exc:
+                self._raise(handle, exc, moved=False)
+            with merge_lock:
+                return self._merge_and_reload(
+                    handle, repository, upstream, actor, reload_always=reload_always
                 )
-            return self._merge_and_reload(repository, siblings, reload_always)
         finally:
-            lock.release()
+            refresh_lock.release()
 
     def _merge_and_reload(
-        self, repository: Path, siblings: Sequence[ProjectHandle], reload_always: bool
+        self,
+        handle: ProjectHandle,
+        repository: Path,
+        upstream: str,
+        actor: Actor | None,
+        *,
+        reload_always: bool,
     ) -> dict[str, Any]:
+        siblings = self._siblings(repository)
+        busy = [f"{h.name}: {job}" for h in siblings for job in _running_jobs(h)]
+        if busy:
+            raise ConflictError(
+                "the checkout is not refreshed while a job reads it ("
+                + "; ".join(busy)
+                + ") — retry when it finishes"
+            )
         held: list[threading.Lock] = []
+        failure: GitError | None = None
+        warnings: dict[str, list[str]] = {}
         try:
             for sibling in siblings:  # sorted by name: one lock order everywhere
-                sibling.editor_lock.acquire()
+                if not sibling.editor_lock.acquire(timeout=self.git_timeout):
+                    raise ConflictError(
+                        f"a config change to {sibling.name} is still being validated — "
+                        "retry in a moment"
+                    )
                 held.append(sibling.editor_lock)
+            before = self._loaded_head.get(repository)
             try:
-                result = fast_forward(repository, timeout=self.git_timeout)
+                merge_fast_forward(repository, timeout=self.git_timeout)
             except GitError as exc:
-                error = UnavailableError if exc.transient else ConflictError
-                raise error(f"refresh failed, the previous config stays served: {exc}") from exc
-            warnings: dict[str, list[str]] = {}
-            if result.moved or reload_always:
+                failure = exc
+            try:
+                after = head_of(repository, timeout=self.git_timeout)
+            except GitError:
+                after = None  # unknown: assume it moved, and reload
+            moved = after is None or after != before
+            if moved or (reload_always and failure is None):
                 for sibling in siblings:
                     warnings[sibling.name] = sibling.reload()
+                if after is not None:
+                    self._loaded_head[repository] = after
         finally:
             for lock in reversed(held):
                 lock.release()
-        if result.moved:
-            self.log(
-                f"  [serve] refreshed {repository.name}: {result.before[:12]} → "
-                f"{result.after[:12]} ({result.upstream}); reloaded "
-                + ", ".join(h.name for h in siblings)
-            )
+        if moved:
+            self._record_move(repository, siblings, before, after, upstream, actor, handle)
+        if failure is not None:
+            self._raise(handle, failure, moved=moved)
         return {
-            "upstream": result.upstream,
-            "before": result.before,
-            "after": result.after,
-            "moved": result.moved,
+            "upstream": upstream,
+            "before": before,
+            "after": after,
+            "moved": moved,
             "projects": [h.name for h in siblings],
             "warnings": {name: w for name, w in warnings.items() if w},
         }
+
+    def _record_move(
+        self,
+        repository: Path,
+        siblings: Sequence[ProjectHandle],
+        before: str | None,
+        after: str | None,
+        upstream: str,
+        actor: Actor | None,
+        requester: ProjectHandle,
+    ) -> None:
+        """A log line, and an audit row in every project whose served config moved.
+
+        The requester's own ``refresh_project`` row is written by its action;
+        every OTHER project of the repository (and every project, for the loop)
+        gets ``checkout_moved`` — its served config changed too.
+        """
+        from abkit.control import actions
+        from abkit.control.actor import Actor as ActorType
+
+        self.log(
+            f"  [serve] refreshed {repository.name}: {(before or '?')[:12]} → "
+            f"{(after or '?')[:12]} ({upstream}); reloaded " + ", ".join(h.name for h in siblings)
+        )
+        who = actor if actor is not None else ActorType(identity=None, via="system")
+        for sibling in siblings:
+            if actor is not None and sibling is requester:
+                continue
+            actions._emit(  # noqa: SLF001 — the one audit path
+                sibling,
+                actions.ActionEvent(
+                    actor=who,
+                    action="checkout_moved",
+                    project=sibling.name,
+                    target=None,
+                    outcome="ok",
+                    detail={"before": before, "after": after, "upstream": upstream},
+                ),
+            )
 
     # ── the --checkout-refresh loop ─────────────────────────────────────────
 
@@ -275,7 +453,11 @@ class CheckoutRefresher:
         """One pass over every repository; failures are logged, never raised."""
         seen: set[Path] = set()
         for handle in sorted(self.registry.handles, key=lambda h: h.name):
-            repository = self.repository_of(handle)
+            try:
+                repository = self.repository_of(handle)
+            except GitError as exc:
+                self.log(f"  [serve] checkout refresh of {handle.name} failed: {exc}")
+                continue
             if repository is None or repository in seen:
                 continue
             seen.add(repository)
@@ -294,7 +476,15 @@ class CheckoutRefresher:
         if interval < MIN_INTERVAL_SECONDS:
             raise ValueError(f"the refresh interval must be at least {MIN_INTERVAL_SECONDS:g}s")
         for handle in self.registry.handles:
-            if self.repository_of(handle) is None:
+            try:
+                outside = self.repository_of(handle) is None
+            except GitError as exc:
+                self.log(
+                    f"  [serve] --checkout-refresh: project {handle.name!r}: git cannot read "
+                    f"its checkout: {exc}"
+                )
+                continue
+            if outside:
                 self.log(
                     f"  [serve] --checkout-refresh: project {handle.name!r} is not in a git "
                     "checkout and is never refreshed"
@@ -326,12 +516,14 @@ def parse_interval_seconds(raw: str) -> float:
 
 
 __all__ = [
+    "MERGE_TIMEOUT_FLOOR",
     "MIN_INTERVAL_SECONDS",
     "CheckoutRefresher",
-    "FastForward",
     "GitError",
-    "fast_forward",
+    "fetch_upstream",
     "git_env",
+    "head_of",
+    "merge_fast_forward",
     "parse_interval_seconds",
     "repository_root",
 ]

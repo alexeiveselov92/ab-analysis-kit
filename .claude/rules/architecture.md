@@ -2297,22 +2297,36 @@ two-process lock race) is deferred to a Docker-equipped environment.
 - **The delete token carries the DIGEST of the file as previewed**, so a file
   edited between the two steps is refused, never deleted unseen. Single use is
   the APP-5 rule: `token_used` over `ok` audit rows with `detail.confirm`.
-- **The refresh is fast-forward only** (`checkout.fast_forward`: upstream →
-  fetch → `merge --ff-only @{u}`). It never resets or stashes. A diverged
-  checkout or an uncommitted file the merge would overwrite (a `local`-mode
-  change, typically) is a `ConflictError` and the old selection stays served.
-  `GitError.transient` separates "retry later" (network, timeout: 503) from
-  "a person must act" (409); never classify by message text.
-- **One lock per repository, and every project's `editor_lock` across merge +
-  reload**, taken in name order. Projects are grouped by `git rev-parse
-  --show-toplevel`, so two projects in one repository refresh together.
-- **A refresh is refused while THIS replica runs a job in the repository**
-  (a job reads SQL files as it runs). Other replicas read their own checkouts.
-- **git never prompts** (`GIT_TERMINAL_PROMPT=0`, ssh `BatchMode=yes`) and
-  never sees an `ABK_SERVE_*` secret; `user:password@` in its output is masked.
-- **The loop (`--checkout-refresh`) runs in the app's lifespan** and logs every
-  failure; a pass never raises. It needs no `--enable-writes`: a read-only
-  server must follow merges too.
+- **SQL templates render in Jinja's SANDBOX** (`loaders/query_template.py`).
+  A proposal is the first REMOTE text abkit renders on the server (the level-2
+  smoke), and the plain environment let `{{ cycler.__init__.__globals__.os… }}`
+  run code and read the server's secrets. The sandbox bounds reach, not CPU.
+- **A proposal may not carry** an `assignment.query_file` outside the project
+  (the model resolves `root / path`: an absolute path or `..` escapes, and
+  validation READS it) or YAML anchors/aliases (billion laughs). A rename needs
+  the admin role. Refusals pass `proposals.redact_paths`: no server path, no
+  dashboard "save it anyway" hint.
+- **The refresh: fetch outside, merge inside** (`checkout.py`). The fetch holds
+  only the repository's refresh lock. The busy check, merge and reload hold its
+  MERGE lock — which every hosted job spawn takes too
+  (`CheckoutRefresher.spawn_guard`, through `writes._steady`) — plus every
+  project's `editor_lock`, in name order. A busy check before the fetch was a
+  54-second window.
+- **Three refusals git does not make**: an uncommitted DELETION of an incoming
+  file (git writes it back and resurrects a `local` delete), a leftover
+  `index.lock`, and the merge never runs on the fetch's leftover budget (a
+  600-second floor; a SIGKILL mid-checkout leaves the lock). A diverged checkout
+  or a colliding edit is git's own refusal. Nothing resets or stashes.
+- **The reload follows HEAD**, not success: HEAD differing from the HEAD the
+  selection was loaded at reloads it, after a failure too.
+  `GitError.transient` → 503, else 409; `GitError.public` decides whether git's
+  text reaches a door that does not expose errors (it always reaches the log).
+- **Hardened git**: `core.hooksPath=/dev/null`, `GIT_TERMINAL_PROMPT=0`, batch
+  ssh only when the operator configured none, no `ABK_SERVE_*`. "Not a
+  checkout" means no `.git` up the tree; a checkout git refuses to read raises.
+- **A moved checkout is audited in every project it moved**: `checkout_moved`
+  rows (actor `system` for the loop — a new `Via`). The loop runs in the app's
+  lifespan, needs no `--enable-writes`, and never raises.
 
 ## The stats core (`abkit.stats`) — the implemented system
 

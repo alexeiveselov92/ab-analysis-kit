@@ -1139,14 +1139,46 @@ Q4); everything else shipped. Deltas from the scope above, each deliberate:
 - **The delete's token carries the file's digest**, so the confirm deletes only
   the text the preview showed.
 - **The refresh groups projects by repository** (`git rev-parse
-  --show-toplevel`): one lock per repository, every project in it reloaded,
-  and their editor locks held across merge + reload so a `local` write cannot
-  land in between. It is refused while this replica runs a job in the
-  repository. git failures are split by a flag, not by message text: transient
-  (network, timeout) is a 503, a refusal a person must resolve (diverged, a
-  colliding local edit) is a 409.
-- **Named limitation:** a job spawned in the instant between the refresh's
-  busy check and its merge is not refused (spawns take no editor lock).
+  --show-toplevel`). The fetch runs under the repository's refresh lock only;
+  the busy check, the merge and the reload run under its MERGE lock, which the
+  hosted door's job spawns take too (`spawn_guard`), plus every project's
+  editor lock. The first build checked "is a job running" before a 54-second
+  fetch, so a run started meanwhile had the merge land under it.
+- **Three refusals git does not make itself.** An uncommitted DELETION of a
+  file the incoming change touches (git counts a missing file as clean and
+  writes it back, which undid a confirmed `local` delete); an `index.lock` left
+  by an interrupted command; and the merge is never killed by the fetch's
+  leftover budget (a 600-second floor), because a SIGKILL mid-checkout is what
+  leaves that lock and a half-written tree.
+- **The reload follows HEAD, not the step that succeeded.** The selection is
+  reloaded whenever HEAD differs from the HEAD it was loaded at, failures
+  included; the first build skipped the reload when a step after the merge
+  failed, and the loop never repaired it.
+- **Hardened git.** No hooks (`core.hooksPath=/dev/null`), no prompts, batch
+  ssh only when the operator configured no ssh of their own, no `ABK_SERVE_*`
+  secret. git's output goes to the log; a caller sees a summary unless the
+  door exposes errors. "Not a checkout" is decided by looking for `.git`, so a
+  checkout git refuses to read (dubious ownership) is reported as that.
+- **Audited where the config moved.** Every other project of the repository —
+  and every project, for the loop (actor `system`, a new `Via`) — gets a
+  `checkout_moved` row.
+- **SQL templates render in Jinja's SANDBOX**, everywhere. A proposal is the
+  first remote text abkit renders on the server (the level-2 smoke), and the
+  plain environment let it reach the interpreter and the server's secrets — the
+  review's blocker. The sandbox bounds reach, not CPU; the role lists are the
+  trust boundary for cost.
+- **What a proposal may not carry:** an `assignment.query_file` outside the
+  project (the model resolves `root / path`, so an absolute path or `..`
+  escaped — a file-existence oracle), and YAML anchors/aliases (a 3 kB
+  "billion laughs" document cost minutes of CPU in validation).
+- **A rename needs the admin role**: it orphans the history exactly as a delete
+  does, and a delete is admin-only.
+- **Refusals name files relative to the project** and drop the dashboard's
+  "save it anyway" hint, which offers an action this door does not have.
+- **`get_experiment_source` and `list_proposals` are analyst-only and
+  registered with the proposal set**, not in the stakeholder read set of §3;
+  `get_experiment_source` returns inline assignment SQL whatever `--expose-sql`
+  says — whoever may replace a file may read it.
 
 ### APP-8 — the web on the platform
 

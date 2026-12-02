@@ -182,7 +182,7 @@ def build_server(
                 raise ToolError(
                     f"{tool} did not finish within {policy.timeout:g}s — it MAY already "
                     "have taken effect: check list_jobs (a job) or get_experiment_source "
-                    "(a config change) before retrying"
+                    "(a config change) before retrying; a refresh is safe to repeat"
                 ) from exc
             raise ToolError(
                 f"{tool} did not finish within {policy.timeout:g}s — narrow the request "

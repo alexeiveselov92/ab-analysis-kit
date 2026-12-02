@@ -34,7 +34,8 @@ number change).
     the project runs on any replica; a dead replica's job can be named in
     `abandon_jobs`. Runs are refused while maintenance runs.
   - **Every attempt is audited**: ok, refused, denied or error.
-  - **A write that times out** says it may already have started.
+  - **A write that times out** says it may already have taken effect, and
+    where to check.
   - **Requirements.** `--enable-writes` needs `ABK_SERVE_CONFIRM_SECRET`, an
     MCP identity header, and never runs with `--insecure-no-auth`.
 - **`ABK_RESULT_LINE=1`** makes `abk run` / `abk validate` print one
@@ -56,19 +57,28 @@ number change).
     project) and refuses the placeholder left unfilled.
   - **A delete is two steps**, the token bound to the person and to the file as
     previewed; it confirms once. Only the YAML goes.
+  - **A rename needs the admin role** (the history stays under the old name, as
+    after a delete).
+  - **Refused:** an `assignment.query_file` outside the project, YAML
+    anchors/aliases. Refusals name files relative to the project.
   - Each attempt is one audit row under the tool's own name.
 - **`abk serve --checkout-refresh <interval>` and the `refresh_project` tool**
   keep a served git checkout current: `git fetch` and a fast-forward to the
   branch's upstream, then the projects are re-read. A diverged checkout, a
-  colliding uncommitted file or a running job refuses it, and the previous
-  config stays served. git never prompts, and credentials in its output are
-  masked.
+  colliding uncommitted file, an uncommitted deletion of an incoming file, a
+  leftover `index.lock` or a running job refuses it, and the previous config
+  stays served; no job starts while a refresh merges. git never prompts, runs
+  no hooks, and its output reaches the caller only as a summary. Every project
+  a refresh moved gets a `checkout_moved` audit row.
 - **`abk serve --replicas N`** declares how many replicas serve the projects,
   so a single-box mode can be refused.
 
-### Changed
-- A hosted write that times out now says it "may already have taken effect"
-  and names both places to check (`list_jobs`, `get_experiment_source`).
+### Security
+- **SQL templates render in Jinja's sandbox.** A hosted proposal is rendered on
+  the server (the validation smoke), and a plain Jinja environment let template
+  text reach Python objects — code execution and the server's environment. The
+  sandbox refuses underscore attributes and unsafe callables; abkit's SQL
+  templating needs neither, and no rendered SQL changes.
 
 ## [0.10.0] - 2026-12-01
 

@@ -234,7 +234,80 @@ def test_a_change_is_validated_at_level_two_and_never_forced(world):
         who=ANALYST,
     )
     assert "not valid for this project" in reply["error"]
+    assert "save it anyway" not in reply["error"]  # the dashboard's hint: no such action here
     assert (world.project / EXP_FILE).read_text() == before["yaml"]
+
+
+def test_a_create_is_validated_at_level_two_and_never_forced(world):
+    text = source(world)["yaml"].replace(f"name: {EXP}", "name: other_one")
+    broken = text.replace("metric: example_arpu", "metric: no_such_metric")
+    reply = call(world.client, "propose_experiment_create", {"yaml": broken}, who=ANALYST)
+    assert "not valid for this project" in reply["error"]
+    assert not (world.project / "experiments" / "other_one.yml").exists()
+
+
+def test_a_template_cannot_reach_the_interpreter(world, tmp_path):
+    marker = tmp_path / "pwned"
+    before = source(world)
+    evil = before["yaml"].replace(
+        "  query_file: sql/example_assignment.sql",
+        "  query: \"{{ cycler.__init__.__globals__.os.system('touch " + str(marker) + "') }}\"",
+    )
+    reply = call(
+        world.client,
+        "propose_experiment_change",
+        {"name": EXP, "yaml": evil, "base_digest": before["digest"]},
+        who=ANALYST,
+    )
+    assert "error" in reply and "unsafe" in reply["error"]
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("query_file", ["/etc/hostname", "../outside.sql", "sql/nope.sql"])
+def test_the_yamls_own_query_file_stays_inside_the_project(world, query_file):
+    before = source(world)
+    text = before["yaml"].replace(
+        "query_file: sql/example_assignment.sql", f"query_file: {query_file}"
+    )
+    reply = call(
+        world.client,
+        "propose_experiment_change",
+        {"name": EXP, "yaml": text, "base_digest": before["digest"]},
+        who=ANALYST,
+    )
+    assert "assignment.query_file" in reply["error"]
+    assert str(world.project) not in reply["error"]
+
+
+def test_a_refusal_never_names_a_server_path(world):
+    text = source(world)["yaml"].replace(f"name: {EXP}", "name: other_one")
+    text = text.replace("metric: example_arpu", "metric: no_such_metric")
+    (world.project / "experiments" / "other_one.yml").write_text("name: [broken\n")
+    reply = call(world.client, "propose_experiment_create", {"yaml": text}, who=ANALYST)
+    assert "error" in reply and str(world.project) not in reply["error"]
+
+
+def test_yaml_aliases_are_refused(world):
+    before = source(world)
+    text = before["yaml"].replace("tags: [example]", "tags: &t [example]\ndescription2: *t")
+    reply = call(
+        world.client,
+        "propose_experiment_change",
+        {"name": EXP, "yaml": text, "base_digest": before["digest"]},
+        who=ANALYST,
+    )
+    assert "anchors and aliases" in reply["error"]
+
+
+def test_a_rename_needs_the_admin_role(world):
+    before = source(world)
+    renamed = before["yaml"].replace(f"name: {EXP}", "name: renamed_one")
+    args = {"name": EXP, "yaml": renamed, "base_digest": before["digest"]}
+    reply = call(world.client, "propose_experiment_change", args, who=ANALYST)
+    assert "needs the admin role" in reply["error"]
+    assert (world.project / EXP_FILE).read_text() == before["yaml"]
+    reply = call(world.client, "propose_experiment_change", args, who=ADMIN)
+    assert reply.get("applied") is True and reply["renamed_from"] == EXP, reply
 
 
 def test_an_identical_change_is_refused(world):
@@ -261,6 +334,33 @@ def test_a_change_is_refused_while_a_job_runs_on_the_experiment(world, monkeypat
     assert "running 'run' job" in reply["error"]
     wait_done(world.store, job["job_id"])
     assert (world.project / EXP_FILE).read_text() == before["yaml"]
+
+
+PROPOSAL_ROLES = {
+    "get_experiment_source": ({"name": EXP}, "analyst"),
+    "list_proposals": ({}, "analyst"),
+    "propose_experiment_change": ({"name": EXP, "yaml": "x: 1\n", "base_digest": "d"}, "analyst"),
+    "propose_experiment_create": ({"yaml": "x: 1\n"}, "analyst"),
+    "preview_delete_experiment": ({"name": EXP}, "admin"),
+    "propose_experiment_delete": ({"name": EXP, "confirm_token": "x"}, "admin"),
+    "refresh_project": ({}, "analyst"),
+}
+BELOW = {"analyst": READER, "operator": ANALYST, "admin": OPERATOR}
+
+
+def test_every_new_tools_role_is_the_declared_one(world):
+    from abkit.mcp.declarations import BY_NAME
+
+    assert set(PROPOSAL_ROLES) == {
+        t.name for t in BY_NAME.values() if t.proposals or t.name == "refresh_project"
+    }
+    for tool, (args, role) in PROPOSAL_ROLES.items():
+        assert BY_NAME[tool].role == role, tool
+        reply = call(world.client, tool, args, who=BELOW[role])
+        assert f"the {role} role" in reply.get("error", ""), (tool, reply)
+        if role != "analyst":
+            reply = call(world.client, tool, args, who=ANALYST)
+            assert f"the {role} role" in reply.get("error", ""), (tool, reply)
 
 
 def test_a_reader_cannot_propose_and_is_audited(world):
@@ -323,6 +423,7 @@ def test_a_draft_with_its_assignment_sql_becomes_an_experiment(world):
     assert "checkout_flow" in {row["name"] for row in listed["experiments"]}
     [row] = proposal_rows(world, "propose_experiment_create")
     assert row["outcome"] == "ok" and row["target"] == "checkout_flow"
+    assert not [r for r in audit_rows(world.warehouse) if r["action"] == "create"]  # ONE row
 
 
 def test_a_draft_can_point_at_an_assignment_file_in_the_project(world):
@@ -411,6 +512,7 @@ def test_a_delete_is_two_step_and_archives(world):
     assert (world.project / reply["archived"]).exists()
     [row] = [r for r in proposal_rows(world, "propose_experiment_delete") if r["outcome"] == "ok"]
     assert '"confirm"' in row["detail"]
+    assert not [r for r in audit_rows(world.warehouse) if r["action"] == "delete"]  # ONE row
 
 
 def test_a_delete_token_confirms_once(world):
@@ -454,7 +556,10 @@ def test_a_file_changed_after_the_preview_is_not_deleted(world):
         {"name": EXP, "confirm_token": preview["confirm_token"]},
         who=ADMIN,
     )
-    assert "changed on disk" in reply["error"]
+    assert (
+        "changed since the preview" in reply["error"]
+        and "preview_delete_experiment" in reply["error"]
+    )
     assert path.exists()
 
 
@@ -487,6 +592,9 @@ def test_refresh_fast_forwards_and_serves_the_merged_config(world):
     [row] = proposal_rows(world, "refresh_project")
     assert row["outcome"] == "ok" and head in row["detail"]
     assert any("refreshed" in line for line in world.logged)
+    # the requester's move is its own refresh_project row, by the person —
+    # not a second, anonymous checkout_moved row
+    assert not [r for r in audit_rows(world.warehouse) if r["action"] == "checkout_moved"]
 
 
 def test_refresh_with_nothing_new_reports_it(world):
@@ -579,14 +687,14 @@ def test_two_refreshes_never_run_git_at_once(world, monkeypatch):
     from abkit.control.errors import ConflictError
 
     entered, release = threading.Event(), threading.Event()
-    real = checkout.fast_forward
+    real = checkout.fetch_upstream
 
     def slow(repository, **kwargs):
         entered.set()
         release.wait(10)
         return real(repository, **kwargs)
 
-    monkeypatch.setattr(checkout, "fast_forward", slow)
+    monkeypatch.setattr(checkout, "fetch_upstream", slow)
     handle = world.registry.get("demo")
     first = threading.Thread(target=world.refresher.refresh, args=(handle,))
     first.start()
@@ -597,18 +705,180 @@ def test_two_refreshes_never_run_git_at_once(world, monkeypatch):
     first.join(10)
 
 
-def test_a_refresh_holds_the_editor_lock_across_merge_and_reload(world, monkeypatch):
+def test_the_fetch_holds_no_editor_lock_and_the_merge_and_reload_do(world, monkeypatch):
     handle = world.registry.get("demo")
-    seen: list[bool] = []
-    real = checkout.fast_forward
+    seen: dict[str, list[bool]] = {"fetch": [], "merge": [], "reload": []}
+    real_fetch, real_merge, real_reload = (
+        checkout.fetch_upstream,
+        checkout.merge_fast_forward,
+        handle.reload,
+    )
 
-    def probe(repository, **kwargs):
-        seen.append(handle.editor_lock.locked())
-        return real(repository, **kwargs)
+    _refresh, merge_lock = world.refresher._locks(world.refresher.repository_of(handle))
 
-    monkeypatch.setattr(checkout, "fast_forward", probe)
+    def fetch(repository, **kwargs):
+        seen["fetch"].append(handle.editor_lock.locked() or merge_lock.locked())
+        return real_fetch(repository, **kwargs)
+
+    def merge(repository, **kwargs):
+        seen["merge"].append(handle.editor_lock.locked() and merge_lock.locked())
+        return real_merge(repository, **kwargs)
+
+    def reload():
+        seen["reload"].append(handle.editor_lock.locked())
+        return real_reload()
+
+    monkeypatch.setattr(checkout, "fetch_upstream", fetch)
+    monkeypatch.setattr(checkout, "merge_fast_forward", merge)
+    monkeypatch.setattr(handle, "reload", reload)
     world.refresher.refresh(handle)
-    assert seen == [True]
+    assert seen == {"fetch": [False], "merge": [True], "reload": [True]}
+
+
+def test_a_job_started_during_the_fetch_blocks_the_merge(world, monkeypatch):
+    """The busy check runs AFTER the fetch, under the merge lock (review R1)."""
+    head = git(world.project, "rev-parse", "HEAD")
+    _push_change(world, "alpha: 0.05\n", "alpha: 0.02\n")
+    monkeypatch.setenv("STUB_SLEEP", "3")
+    real = checkout.fetch_upstream
+    job: dict = {}
+
+    def fetch_then_spawn(repository, **kwargs):
+        upstream = real(repository, **kwargs)
+        job.update(call(world.client, "run_experiment", {"name": EXP}, who=ANALYST))
+        return upstream
+
+    monkeypatch.setattr(checkout, "fetch_upstream", fetch_then_spawn)
+    reply = call(world.client, "refresh_project", {}, who=ANALYST)
+    assert "while a job reads it" in reply["error"]
+    assert git(world.project, "rev-parse", "HEAD") == head
+    wait_done(world.store, job["job_id"])
+
+
+def test_no_job_spawns_while_a_merge_holds_the_checkout(world):
+    from abkit.control.errors import ConflictError
+
+    handle = world.registry.get("demo")
+    repository = world.refresher.repository_of(handle)
+    _refresh, merge = world.refresher._locks(repository)
+    world.refresher.git_timeout = 0.2
+    with merge:
+        with pytest.raises(ConflictError, match="being refreshed"):
+            with world.refresher.spawn_guard(handle):
+                pass
+        reply = call(world.client, "run_experiment", {"name": EXP}, who=ANALYST)
+    assert "being refreshed" in reply["error"]
+
+
+def test_a_failure_after_the_merge_still_reloads(world, monkeypatch):
+    """The merge landed, then a later step failed: the served config follows
+    the disk anyway, and the loop does not leave it behind (review R2)."""
+    _push_change(world, "alpha: 0.05\n", "alpha: 0.02\n")
+    real = checkout.merge_fast_forward
+
+    def merge_then_fail(repository, **kwargs):
+        real(repository, **kwargs)
+        raise checkout.GitError("boom after the merge", transient=True)
+
+    monkeypatch.setattr(checkout, "merge_fast_forward", merge_then_fail)
+    reply = call(world.client, "refresh_project", {}, who=ANALYST)
+    assert "moved anyway and the config was reloaded" in reply["error"]
+    assert call(world.client, "get_experiment", {"name": EXP}, who=ANALYST)["alpha"] == 0.02
+
+
+def test_a_local_delete_is_not_resurrected_by_a_refresh(world):
+    """git would write a deleted-but-uncommitted file back (review R3)."""
+    _push_change(world, "alpha: 0.05\n", "alpha: 0.02\n")
+    preview = _preview(world)
+    assert call(
+        world.client,
+        "propose_experiment_delete",
+        {"name": EXP, "confirm_token": preview["confirm_token"]},
+        who=ADMIN,
+    ).get("applied")
+    reply = call(world.client, "refresh_project", {}, who=ANALYST)
+    assert "deleted in this checkout and not committed" in reply["error"]
+    assert not (world.project / EXP_FILE).exists()
+    assert EXP not in {
+        r["name"] for r in call(world.client, "list_experiments", {}, who=ANALYST)["experiments"]
+    }
+
+
+def test_a_leftover_index_lock_is_reported(world):
+    _push_change(world, "alpha: 0.05\n", "alpha: 0.02\n")
+    (world.project / ".git" / "index.lock").write_text("")
+    reply = call(world.client, "refresh_project", {}, who=ANALYST)
+    assert "index.lock" in reply["error"] and "previous config stays served" in reply["error"]
+
+
+def test_no_repository_hook_runs_on_the_server(world):
+    marker = world.project.parent / "hook-ran"
+    hook = world.project / ".git" / "hooks" / "post-merge"
+    hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    hook.chmod(0o755)
+    _push_change(world, "alpha: 0.05\n", "alpha: 0.02\n")
+    assert call(world.client, "refresh_project", {}, who=ANALYST)["moved"] is True
+    assert not marker.exists()
+
+
+def test_git_output_is_summarized_for_the_caller_and_logged_in_full(world):
+    _push_change(world, "alpha: 0.05\n", "alpha: 0.02\n")
+    readme = world.project / "README.md"
+    readme.write_text(readme.read_text() + "\nlocal note\n")
+    git(world.project, "commit", "-q", "-am", "a local commit")
+    reply = call(world.client, "refresh_project", {}, who=ANALYST)
+    assert "git refused the fast-forward" in reply["error"]
+    assert str(world.project) not in reply["error"]
+    assert any(
+        "Not possible to fast-forward" in line or "fast-forward" in line for line in world.logged
+    )
+
+
+def test_transient_and_refused_failures_are_told_apart(world, monkeypatch):
+    from abkit.control.errors import ConflictError, UnavailableError
+
+    handle = world.registry.get("demo")
+
+    def fails(transient):
+        def fetch(repository, **kwargs):
+            raise checkout.GitError("nope", transient=transient)
+
+        return fetch
+
+    monkeypatch.setattr(checkout, "fetch_upstream", fails(True))
+    with pytest.raises(UnavailableError):
+        world.refresher.refresh(handle)
+    monkeypatch.setattr(checkout, "fetch_upstream", fails(False))
+    with pytest.raises(ConflictError):
+        world.refresher.refresh(handle)
+    world.logged.clear()
+    world.refresher.refresh_all()
+    assert any("skipped" in line for line in world.logged)
+    monkeypatch.setattr(checkout, "fetch_upstream", fails(True))
+    world.logged.clear()
+    world.refresher.refresh_all()
+    assert any("failed" in line and "skipped" not in line for line in world.logged)
+
+
+def test_the_loop_audits_every_project_it_moved(world):
+    _push_change(world, "alpha: 0.05\n", "alpha: 0.02\n")
+    world.refresher.refresh_all()
+    [row] = [r for r in audit_rows(world.warehouse) if r["action"] == "checkout_moved"]
+    assert row["actor"] is None and row["via"] == "system" and row["outcome"] == "ok"
+
+
+def test_an_operators_ssh_configuration_is_respected(world):
+    git(world.project, "config", "core.sshCommand", "ssh -i /keys/deploy")
+    assert checkout._ssh_configured(world.project, 10)
+    assert "GIT_SSH_COMMAND" not in checkout.git_env(ssh_configured=True)
+
+
+def test_a_checkout_git_will_not_read_is_reported_not_called_absent(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(cli, ["init", "broken"]).exit_code == 0
+    (tmp_path / "broken" / ".git").write_text("gitdir: /nowhere\n")
+    with pytest.raises(checkout.GitError):
+        checkout.repository_root(tmp_path / "broken")
 
 
 # ── the units ───────────────────────────────────────────────────────────────
@@ -729,3 +999,18 @@ def test_no_proposal_takes_the_pipeline_lock_in_process(world, monkeypatch):
         {"name": EXP, "confirm_token": preview["confirm_token"]},
         who=ADMIN,
     )
+
+
+def test_redaction_strips_the_root_and_the_dashboards_hint(world):
+    from abkit.control.errors import InvalidRequestError
+    from abkit.control.proposals import redact_paths
+
+    handle = world.registry.get("demo")
+    root = str(handle.project_root.resolve())
+    with pytest.raises(InvalidRequestError) as caught:
+        with redact_paths(handle):
+            raise InvalidRequestError(
+                f"not found: {root}/sql/x.sql in {root}\n(save it anyway to keep the text — "
+                "`abk run` will refuse it until these are fixed)"
+            )
+    assert str(caught.value) == "not found: sql/x.sql in <project>"

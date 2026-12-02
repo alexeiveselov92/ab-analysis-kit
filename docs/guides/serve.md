@@ -4,8 +4,9 @@
 read-only JSON API (`/api/v1`) for the web and scripts, over one or more
 projects. By default it is **read-only**. With `--enable-writes` it can also run,
 validate, unlock and clean, as real `abk` processes, for people the gateway names
-and the role lists allow (see [Writes](#writes---enable-writes)). Editing
-experiment YAML stays with the CLI and the dashboard.
+and the role lists allow (see [Writes](#writes---enable-writes)). With
+`--config-writes local` on top, it can also change experiment YAML (see
+[Config changes](#config-changes---config-writes-local)).
 
 > **Read this first: the service trusts its caller.** It does not log anyone
 > in. The gateway in front of it authenticates the person and forwards their
@@ -114,7 +115,7 @@ replies, which name only the error's type; the details go to the server log.
 ## Writes (`--enable-writes`)
 
 By default the service only reads. With `--enable-writes`, `/mcp` also serves
-the write tools. Each one starts a real `abk` process, exactly as if it were
+the write tools. Each job starts a real `abk` process, exactly as if it were
 typed; the server itself never runs the pipeline or takes its lock.
 
 | Tool | Role | What it does |
@@ -124,6 +125,7 @@ typed; the server itself never runs the pipeline or takes its lock.
 | `preview_unlock` → `unlock` | operator | shows the experiment's locks and the jobs that would block, then force-releases the locks |
 | `preview_clean` → `clean` | admin | runs `abk clean` as a dry run, then `abk clean --execute` |
 | `get_job` / `list_jobs` | analyst | a job's record, from any replica |
+| `refresh_project` | analyst | brings the checkout up to date (no job; see [Keeping the checkout current](#keeping-the-checkout-current)) |
 
 **Writes need:**
 - a gateway that sends an identity, on `--mcp-identity-header`. A caller
@@ -168,7 +170,7 @@ to whoever ran the job and to admins, and withholds it from everyone else.
 
 **A write that times out may already have taken effect.** The reply says so:
 check `list_jobs` (a job) or `get_experiment_source` (a config change) before
-retrying.
+retrying. A refresh is safe to repeat.
 
 **Every attempt is audited** in `_ab_audit_log`, one row each:
 - `ok`, with the `job_id`;
@@ -185,7 +187,7 @@ tools that change an experiment's YAML. Metric YAML is not covered.
 
 | Tool | Role | What it does |
 |---|---|---|
-| `get_experiment_source` | analyst | the experiment's YAML and its `digest` |
+| `get_experiment_source` | analyst | the experiment's YAML (inline assignment SQL included, whatever `--expose-sql` says: whoever may replace a file may read it) and its `digest` |
 | `list_proposals` | analyst | open proposals (always empty in `local` mode) |
 | `propose_experiment_change` | analyst | replaces the whole YAML |
 | `propose_experiment_create` | analyst | adds a new experiment |
@@ -195,7 +197,7 @@ tools that change an experiment's YAML. Metric YAML is not covered.
 `abk dashboard`'s editor:
 1. the YAML is validated at both levels, the checks `abk run --steps validate`
    runs (no "save anyway");
-2. the previous file is archived verbatim under `experiments/.history/`;
+2. the previous file is archived verbatim in a `.history/` folder beside it;
 3. the new file is written and the project is re-read.
 
 So the checkout the server serves IS the source of truth, and the change is
@@ -207,7 +209,19 @@ it, is planned.
 **A change is written against what was read.** `propose_experiment_change`
 needs the `digest` that `get_experiment_source` returned, as `base_digest`. If
 the file changed in between, the change is refused and nothing is written. It
-is also refused while a job runs on the experiment.
+is also refused while a job runs on the experiment. A change that RENAMES the
+experiment needs the admin role: the persisted history stays under the old
+name, as after a delete.
+
+**What a proposal may not carry.**
+- An `assignment.query_file` outside the project (absolute, or with `..`).
+- YAML anchors and aliases (`&name` / `*name`).
+
+The SQL templates of a proposal are rendered in Jinja's sandbox (as every
+abkit template is): a template cannot reach Python objects, the environment or
+files. The sandbox bounds what a template can reach, not what it costs, so a
+role list should name people trusted to write an experiment's SQL. Refusals name
+files relative to the project, never by their server path.
 
 **A planned draft needs its assignment.** `plan_draft` returns YAML whose
 assignment query is a placeholder, and the placeholder is refused. Pass the
@@ -244,11 +258,22 @@ served, when:
   would be overwritten by the incoming one;
 - the branch has no upstream.
 
-A refresh is also refused while a job of this server runs in the repository,
-since the job reads the project's SQL files as it goes.
+- an uncommitted DELETION of a file the incoming change touches (git itself
+  would quietly write it back, undoing a `local`-mode delete);
+- an `index.lock` left by an interrupted git command — inspect the checkout
+  (`git status`) and remove the lock.
 
-git never prompts for a credential. Any `user:password@` in a URL that git
-prints is masked in the log.
+A refresh is also refused while a job of this server runs in the repository,
+since the job reads the project's SQL files as it goes; a job cannot start
+while a refresh merges. If anything fails after the checkout moved, the config
+is re-read anyway, so what is served never lags what is on disk.
+
+git never prompts for a credential (ssh runs in batch mode unless you configured
+`core.sshCommand`, `GIT_SSH` or `GIT_SSH_COMMAND`) and runs no repository hooks.
+Its own output goes to the server log, with any `user:password@` masked; a
+caller sees a summary. Every project whose config a refresh moved gets a
+`checkout_moved` audit row (by the person who asked, or by `system` for the
+timer).
 
 ## A local trial
 

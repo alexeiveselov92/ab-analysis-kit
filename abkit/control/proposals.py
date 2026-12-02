@@ -29,14 +29,16 @@ a placeholder left unfilled.
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import yaml
 
 from abkit.control import actions
-from abkit.control.errors import ConflictError, InvalidRequestError, NotFoundError
+from abkit.control.errors import ConflictError, ControlError, InvalidRequestError, NotFoundError
 from abkit.control.serialize import relative
 
 if TYPE_CHECKING:
@@ -67,6 +69,8 @@ class ConfigChange:
     summary: str
     #: a create's folder under the experiments directory
     folder: str = ""
+    #: the new name, when an update renames the experiment
+    renamed_to: str | None = None
 
 
 class ConfigStore(Protocol):
@@ -76,6 +80,9 @@ class ConfigStore(Protocol):
 
     def read(self, handle: ProjectHandle, path: str) -> str | None:
         """The current text of *path* in the source of truth, or ``None``."""
+
+    def exists(self, handle: ProjectHandle, path: str) -> bool:
+        """Whether *path* is a regular file in the source of truth (not read)."""
 
     def submit(
         self, handle: ProjectHandle, change: ConfigChange, actor: Actor, audit: dict[str, Any]
@@ -101,7 +108,27 @@ def _text(value: Any) -> str:
             f"'yaml' is larger than {MAX_SOURCE_BYTES} bytes — an experiment file that "
             "large cannot be read back for review"
         )
+    _refuse_aliases(value)
     return value if value.endswith("\n") else value + "\n"
+
+
+def _refuse_aliases(text: str) -> None:
+    """No YAML anchors/aliases in a proposal.
+
+    ``safe_load`` composes ``*alias`` chains cheaply, and validation then
+    EXPANDS them (error reprs, copies): a 3 kB "billion laughs" document costs
+    minutes of CPU and gigabytes of memory at depth 9. An experiment file never
+    needs them, so a remote caller may not send them.
+    """
+    try:
+        for event in yaml.parse(text, Loader=yaml.SafeLoader):
+            if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None):
+                raise InvalidRequestError(
+                    "YAML anchors and aliases (&name / *name) are not accepted in a proposal "
+                    "— write the values out"
+                )
+    except yaml.YAMLError as exc:
+        raise InvalidRequestError(f"the YAML does not parse: {exc}") from exc
 
 
 def _digest(value: Any) -> str:
@@ -121,6 +148,22 @@ def _parse(text: str) -> Any:
     except ValueError as exc:
         raise InvalidRequestError(str(exc)) from exc
     return config
+
+
+def _confined_query_file(handle: ProjectHandle, store: ConfigStore, config: Any) -> None:
+    """The YAML's own ``assignment.query_file`` stays inside the project.
+
+    The config model resolves it as ``project_root / query_file``, where an
+    absolute path or ``..`` escapes; validation then READS that file. Before
+    APP-6 only the operator wrote configs. Now a remote analyst does, so an
+    unconfined path would let one read — or probe for — any file the server can.
+    """
+    query_file = getattr(config.assignment, "query_file", None)
+    if query_file is None:
+        return
+    rel = _safe_rel_path(str(query_file), label="assignment.query_file")
+    if not store.exists(handle, rel):
+        raise InvalidRequestError(f"assignment.query_file {rel} is not in the {source_name(store)}")
 
 
 def experiment_rel_path(handle: ProjectHandle, name: str) -> str:
@@ -144,12 +187,11 @@ def _represent_str(dumper: yaml.SafeDumper, value: str) -> Any:
 _BlockDumper.add_representer(str, _represent_str)
 
 
-def _safe_rel_path(raw: str) -> str:
+def _safe_rel_path(raw: str, *, label: str = "assignment_query_file") -> str:
     path = PurePosixPath(raw.strip().replace("\\", "/"))
     if not raw.strip() or path.is_absolute() or ".." in path.parts or str(path) == ".":
         raise InvalidRequestError(
-            f"assignment_query_file must be a path inside the project, relative to its "
-            f"root: {raw!r}"
+            f"{label} must be a path inside the project, relative to its root: {raw!r}"
         )
     return str(path)
 
@@ -207,7 +249,7 @@ def fill_assignment(
         filled = {k: (query.strip() + "\n" if k == "query" else v) for k, v in assignment.items()}
     else:
         rel = _safe_rel_path(query_file)
-        if store.read(handle, rel) is None:
+        if not store.exists(handle, rel):
             raise InvalidRequestError(
                 f"assignment_query_file {rel} is not in the {source_name(store)} — add the "
                 "file first, or pass the SQL as assignment_query"
@@ -245,12 +287,16 @@ def plan_change(
     if text_digest(body) == text_digest(current if current.endswith("\n") else current + "\n"):
         raise InvalidRequestError("the proposed YAML is identical to the current one")
     config = _parse(body)
+    _confined_query_file(handle, store, config)
+    renamed = config.name != name
     summary = (
-        f"change experiment {name}"
-        if config.name == name
-        else f"change experiment {name} (renamed to {config.name})"
+        f"change experiment {name} (renamed to {config.name})"
+        if renamed
+        else f"change experiment {name}"
     )
-    return ConfigChange("update", name, path, body, digest, summary)
+    return ConfigChange(
+        "update", name, path, body, digest, summary, renamed_to=config.name if renamed else None
+    )
 
 
 def plan_create(
@@ -270,6 +316,7 @@ def plan_create(
     if not isinstance(folder, str):
         raise InvalidRequestError("'folder' must be a string")
     config = _parse(body)
+    _confined_query_file(handle, store, config)
     summary = f"create experiment {config.name}" + (" (from a draft plan)" if filled else "")
     return ConfigChange("create", config.name, folder, body, None, summary, folder=folder)
 
@@ -277,8 +324,41 @@ def plan_create(
 def plan_delete(
     handle: ProjectHandle, store: ConfigStore, name: str, base_digest: str
 ) -> ConfigChange:
+    from abkit.tuning.config_files import text_digest
+
     path = experiment_rel_path(handle, name)
+    current = store.read(handle, path)
+    if current is None:
+        raise NotFoundError(f"{path} is not in the {source_name(store)}")
+    if text_digest(current) != base_digest:
+        raise ConflictError(
+            f"{path} changed since the preview; nothing was deleted — call "
+            "preview_delete_experiment again and confirm the file as it is now"
+        )
     return ConfigChange("delete", name, path, None, base_digest, f"delete experiment {name}")
+
+
+#: The dashboard editor's "force" hint. A proposal never forces level 2, so the
+#: hint would offer an action this door does not have.
+_DASHBOARD_PHRASES = (
+    "\n(save it anyway to keep the text — `abk run` will refuse it until these are fixed)",
+)
+
+
+@contextlib.contextmanager
+def redact_paths(handle: ProjectHandle) -> Iterator[None]:
+    """A refusal's text without the server's absolute project path or the
+    dashboard's wording; the audit row (written inside) keeps the original."""
+    try:
+        yield
+    except ControlError as exc:
+        message = str(exc)
+        for root in {str(handle.project_root.resolve()), str(handle.project_root)}:
+            message = message.replace(root + "/", "").replace(root, "<project>")
+        for phrase in _DASHBOARD_PHRASES:
+            message = message.replace(phrase, "")
+        exc.args = (message,)
+        raise
 
 
 def current_source(handle: ProjectHandle, store: ConfigStore, name: str) -> dict[str, Any]:
@@ -312,16 +392,26 @@ class LocalStore:
     mode = "local"
 
     def read(self, handle: ProjectHandle, path: str) -> str | None:
-        root = handle.project_root.resolve()
-        target = (root / PurePosixPath(path)).resolve()
-        try:
-            target.relative_to(root)
-        except ValueError:
+        target = self._target(handle, path)
+        if target is None:
             return None  # outside the project is "not in the project directory"
         try:
             return target.read_bytes().decode("utf-8", errors="replace")
         except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
             return None
+
+    def exists(self, handle: ProjectHandle, path: str) -> bool:
+        target = self._target(handle, path)
+        return target is not None and target.is_file()
+
+    def _target(self, handle: ProjectHandle, path: str) -> Path | None:
+        root = handle.project_root.resolve()
+        target = (root / PurePosixPath(path)).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            return None
+        return target
 
     def submit(
         self, handle: ProjectHandle, change: ConfigChange, actor: Actor, audit: dict[str, Any]

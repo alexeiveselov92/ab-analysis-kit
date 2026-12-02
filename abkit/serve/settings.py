@@ -160,7 +160,7 @@ class ServeSettings:
             raise ServeError(
                 "--config-writes local edits THIS replica's checkout only, so it cannot "
                 f"serve --replicas {self.replicas}: the others would keep running the old "
-                "YAML. Run one replica, or use pull-request mode"
+                "YAML. Run one replica (pull-request mode, for several, is not built yet)"
             )
 
     def _check_writes(self) -> None:

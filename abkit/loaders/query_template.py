@@ -25,6 +25,7 @@ from jinja2 import (
     StrictUndefined,
     TemplateSyntaxError,
 )
+from jinja2.sandbox import SandboxedEnvironment
 
 
 class TemplateRenderError(Exception):
@@ -193,7 +194,15 @@ class QueryTemplate:
         self._loader = PackageLoader("abkit.loaders", "templates")
 
     def _make_env(self, template_globals: dict[str, Any]) -> Environment:
-        env = Environment(
+        # SANDBOXED (m17 APP-6): a hosted door renders SQL a remote analyst
+        # wrote (the §8 render smoke of a proposal), and a plain Environment
+        # hands that text the interpreter — `{{ cycler.__init__.__globals__.os
+        # .system(...) }}` ran, and `os.environ` read the server's secrets. The
+        # sandbox refuses underscore attributes and unsafe callables; SQL
+        # templating (macros, loops, filters, the ab_* built-ins) needs none of
+        # them. It bounds what a template can REACH, not what it costs: a
+        # nested loop still burns CPU.
+        env = SandboxedEnvironment(
             autoescape=False,  # SQL, not HTML
             trim_blocks=True,
             lstrip_blocks=True,

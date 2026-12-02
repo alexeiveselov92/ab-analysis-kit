@@ -34,6 +34,7 @@ here — the documented residual race.
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -124,6 +125,14 @@ def require(
     return actor
 
 
+def _steady(ctx: WriteContext, handle: ProjectHandle) -> Any:
+    """Held across a job's gate and spawn: no checkout refresh merges in between
+    (``CheckoutRefresher.spawn_guard``) — a job reads the project as it runs."""
+    if ctx.refresher is None:
+        return contextlib.nullcontext()
+    return ctx.refresher.spawn_guard(handle)
+
+
 def _not_timed_out(cancelled: threading.Event | None, action: str) -> None:
     if cancelled is not None and cancelled.is_set():
         raise UnavailableError(
@@ -157,14 +166,15 @@ def run_experiment(
     cancelled: threading.Event | None = None,
 ) -> dict[str, Any]:
     actor = require(handle, ctx, identity, "analyst", "run", name)
-    reply = actions.spawn_run(
-        handle,
-        actor,
-        name,
-        metric,
-        prefix=ctx.prefix,
-        gate=_run_gate(handle, ctx, "run", cancelled),
-    )
+    with _steady(ctx, handle):
+        reply = actions.spawn_run(
+            handle,
+            actor,
+            name,
+            metric,
+            prefix=ctx.prefix,
+            gate=_run_gate(handle, ctx, "run", cancelled),
+        )
     return {**reply, "note": _JOB_NOTE}
 
 
@@ -177,14 +187,15 @@ def run_validate(
     cancelled: threading.Event | None = None,
 ) -> dict[str, Any]:
     actor = require(handle, ctx, identity, "analyst", "validate", name)
-    reply = actions.spawn_validate(
-        handle,
-        actor,
-        name,
-        metric,
-        prefix=ctx.prefix,
-        gate=_run_gate(handle, ctx, "validate", cancelled),
-    )
+    with _steady(ctx, handle):
+        reply = actions.spawn_validate(
+            handle,
+            actor,
+            name,
+            metric,
+            prefix=ctx.prefix,
+            gate=_run_gate(handle, ctx, "validate", cancelled),
+        )
     return {**reply, "note": _JOB_NOTE}
 
 
@@ -341,7 +352,8 @@ def unlock(
 ) -> dict[str, Any]:
     actor = require(handle, ctx, identity, "operator", "unlock", name)
     gate = _confirm_gate(handle, ctx, actor, "unlock", name, confirm_token, cancelled)
-    return to_jsonable(actions.spawn_unlock(handle, actor, name, prefix=ctx.prefix, gate=gate))
+    with _steady(ctx, handle):
+        return to_jsonable(actions.spawn_unlock(handle, actor, name, prefix=ctx.prefix, gate=gate))
 
 
 def preview_clean(
@@ -359,7 +371,8 @@ def preview_clean(
     def gate() -> None:
         _not_timed_out(cancelled, "preview_clean")
 
-    reply = actions.spawn_clean_preview(handle, actor, name, prefix=ctx.prefix, gate=gate)
+    with _steady(ctx, handle):
+        reply = actions.spawn_clean_preview(handle, actor, name, prefix=ctx.prefix, gate=gate)
     preview = _preview(handle, ctx, actor, "clean", name, abandon, reply["job_id"])
     return to_jsonable(
         {
@@ -384,7 +397,8 @@ def clean(
 ) -> dict[str, Any]:
     actor = require(handle, ctx, identity, "admin", "clean", name)
     gate = _confirm_gate(handle, ctx, actor, "clean", name, confirm_token, cancelled)
-    return to_jsonable(actions.spawn_clean(handle, actor, name, prefix=ctx.prefix, gate=gate))
+    with _steady(ctx, handle):
+        return to_jsonable(actions.spawn_clean(handle, actor, name, prefix=ctx.prefix, gate=gate))
 
 
 # ── job reads: analysts and above (a record names who ran it, and its log can
@@ -502,13 +516,29 @@ def _propose(
     plan: Callable[[Any], Any],
     cancelled: threading.Event | None,
 ) -> dict[str, Any]:
-    """Plan → submit, as ONE audited action whatever the store does."""
-    with actions._audited(handle, actor, action, target) as audit:  # noqa: SLF001
+    """Plan → submit, as ONE audited action whatever the store does.
+
+    A refusal's text loses the server's absolute project path (validation
+    names files by it; the hosted door does not hand out server paths).
+    """
+    from abkit.control.proposals import redact_paths
+
+    with (
+        redact_paths(handle),
+        actions._audited(handle, actor, action, target) as audit,  # noqa: SLF001
+    ):
         store = ctx.require_config_store()
         audit["mode"] = store.mode
         change = plan(store)
         audit["target"] = change.experiment
         audit["summary"] = change.summary
+        if change.renamed_to is not None and not ctx.roles.allows(actor.identity, "admin"):
+            # A rename takes the experiment out of the selection and orphans its
+            # history — what a delete does, and a delete needs the admin role.
+            raise ForbiddenError(
+                f"renaming {change.experiment} to {change.renamed_to} needs the admin role "
+                "(its persisted history stays under the old name, as after a delete)"
+            )
         _not_timed_out(cancelled, action)
         return to_jsonable(store.submit(handle, change, actor, audit))
 
@@ -629,7 +659,10 @@ def propose_experiment_delete(
 
     action = "propose_experiment_delete"
     actor = require(handle, ctx, identity, "admin", action, name)
-    with actions._audited(handle, actor, action, name) as audit:  # noqa: SLF001
+    with (
+        proposals.redact_paths(handle),
+        actions._audited(handle, actor, action, name) as audit,  # noqa: SLF001
+    ):
         store = ctx.require_config_store()
         audit["mode"] = store.mode
         problem, params = ctx.confirmer.check(
@@ -668,7 +701,7 @@ def refresh_project(
         if ctx.refresher is None:
             raise NotReadyError("this server has no checkout refresher")
         _not_timed_out(cancelled, "refresh_project")
-        result = ctx.refresher.refresh(handle)
+        result = ctx.refresher.refresh(handle, actor=actor)
         audit.update(before=result["before"], after=result["after"], moved=result["moved"])
         return to_jsonable(result)
 

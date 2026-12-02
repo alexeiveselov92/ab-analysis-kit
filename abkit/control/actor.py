@@ -15,7 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-Via = Literal["web", "mcp", "api", "cli"]
+#: ``system``: the server itself (the --checkout-refresh loop), no person behind it
+Via = Literal["web", "mcp", "api", "cli", "system"]
 
 
 @dataclass(frozen=True)
