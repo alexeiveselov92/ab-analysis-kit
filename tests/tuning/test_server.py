@@ -45,7 +45,7 @@ T_TEST = {"name": "t-test", "params": {"test_type": "relative"}}
 CUPED = {"name": "cuped-t-test", "params": {"test_type": "relative", "covariate_lookback": "7d"}}
 
 
-def http(url: str, payload: dict | None = None, raw: bytes | None = None):
+def http(url: str, payload: dict | None = None, raw: bytes | None = None, timeout: float = 10):
     """One request; returns ``(status, parsed-or-text)`` without raising.
 
     A transport failure (connection refused/reset — e.g. a listen backlog too
@@ -56,7 +56,7 @@ def http(url: str, payload: dict | None = None, raw: bytes | None = None):
     data = raw if raw is not None else (json.dumps(payload).encode() if payload else b"{}")
     request = urllib.request.Request(url, data=data, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=10) as resp:
+        with urllib.request.urlopen(request, timeout=timeout) as resp:
             body = resp.read().decode()
             return resp.status, json.loads(body) if body.startswith("{") else body
     except urllib.error.HTTPError as exc:
@@ -577,7 +577,9 @@ class TestApplyGateClosure:
         # status 0 is the helper's transport sentinel (connection refused after
         # shutdown) — equally safe, and no longer an exception to swallow.
         status_two, _ = http(
-            explore.endpoint("apply"), {**TestApply.APPLY, "confirm_uncalibrated": True}
+            explore.endpoint("apply"),
+            {**TestApply.APPLY, "confirm_uncalibrated": True},
+            timeout=2,  # a server already gone does not answer: no need to wait 10 s
         )
         assert status_two in (409, 400, 0)
         history = list((explore.path.parent / ".history").rglob("*.yml"))

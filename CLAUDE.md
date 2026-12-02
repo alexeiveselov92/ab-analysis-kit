@@ -411,7 +411,7 @@ Reference material (legacy dashboard JSON, results chart, method catalogue):
 
 ## Quick reference (planned)
 
-- **Tests:** `python3 -m pytest tests/` (golden / stats / aa / e2e).
+- **Tests:** `python3 -m pytest tests/ -n 4` (golden / stats / aa / e2e; parallel via pytest-xdist, ~3 min).
 - **Lint/format/types:** `pre-commit run --all-files`.
 - `__version__` in `abkit/__init__.py`; `CHANGELOG.md` authoritative for behavior.
 - The math reproduces a captured baseline first (golden-tested vs the legacy

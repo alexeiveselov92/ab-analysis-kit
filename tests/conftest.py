@@ -14,3 +14,68 @@ _HELPERS = Path(__file__).parent / "_helpers"
 for _path in (_HELPERS, _ROOT):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
+
+
+# ── one scaffolded-and-run `demo` project per test process ──────────────────
+#
+# `abk init demo` + `abk run --select example_signup_test` over the in-memory
+# SeedMirrorWarehouse costs ~0.6 s, and the serve/MCP suites need exactly that
+# state before most of their tests. Build it ONCE per process (per xdist
+# worker), then give every test a private copy: the project tree copied, the
+# warehouse deep-copied. Nothing is shared between tests.
+
+import pytest  # noqa: E402
+
+SEEDED_EXPERIMENT = "example_signup_test"
+SEEDED_NOW = (2024, 8, 1)
+
+
+@pytest.fixture(scope="session")
+def _seeded_demo_template(tmp_path_factory):
+    from datetime import datetime
+
+    from click.testing import CliRunner
+
+    import abkit.config.profile as profile_mod
+    import abkit.pipeline.driver as driver_mod
+    from abkit.cli.main import cli
+    from tests.e2e.test_first_run import SeedMirrorWarehouse
+
+    base = tmp_path_factory.mktemp("seeded_demo")
+    runner = CliRunner()
+    warehouse = SeedMirrorWarehouse()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(base)
+        assert runner.invoke(cli, ["init", "demo"]).exit_code == 0
+        project = base / "demo"
+        patch.chdir(project)
+        patch.setattr(profile_mod.ProfileConfig, "create_manager", lambda self, **kw: warehouse)
+        patch.setattr(driver_mod, "now_utc_naive", lambda: datetime(*SEEDED_NOW))
+        result = runner.invoke(cli, ["run", "--select", SEEDED_EXPERIMENT])
+        assert result.exit_code == 0, result.output
+    return project, warehouse
+
+
+@pytest.fixture
+def seeded_demo(_seeded_demo_template, tmp_path, monkeypatch):
+    """A private copy of the scaffolded `demo` project after one `abk run`.
+
+    The cwd is the project; `ProfileConfig.create_manager` answers with this
+    test's own warehouse copy, and the driver's clock is the seeded run's.
+    Returns ``(project_root, warehouse)``.
+    """
+    import copy
+    import shutil
+    from datetime import datetime
+
+    import abkit.config.profile as profile_mod
+    import abkit.pipeline.driver as driver_mod
+
+    template_project, template_warehouse = _seeded_demo_template
+    project = tmp_path / "demo"
+    shutil.copytree(template_project, project)
+    warehouse = copy.deepcopy(template_warehouse)
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(profile_mod.ProfileConfig, "create_manager", lambda self, **kw: warehouse)
+    monkeypatch.setattr(driver_mod, "now_utc_naive", lambda: datetime(*SEEDED_NOW))
+    return project, warehouse
