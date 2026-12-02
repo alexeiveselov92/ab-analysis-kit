@@ -123,6 +123,9 @@ exclude = ["tests*", "docs*", "website*"]
 # project-level dashboard (`abk dashboard`). The glob ships both — the wheel
 # namelist gate in CI names each one explicitly.
 "abkit.tuning" = ["assets/*.js"]
+# The hosted web's client (`abk serve`, m17 APP-8): the dashboard renderer in its
+# platform mode, a fourth bundle named in the wheel namelist gate like the rest.
+"abkit.serve" = ["assets/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -468,8 +468,8 @@ stdout is the protocol; the startup line and any selection warning go to stderr.
 
 ## `abk serve`
 
-Serve projects behind a gateway: `/mcp` (agents) and `/api/v1` (web, scripts),
-**read-only**, with `/health`. Each door needs its own token from the environment
+Serve projects behind a gateway: `/mcp` (agents), `/api/v1` (scripts) and the
+web (`/`, `/report/<project>/<experiment>`), **read-only**, with `/health`. Each door needs its own token from the environment
 (`ABK_SERVE_MCP_TOKEN`, `ABK_SERVE_WEB_TOKEN`). The identity headers are TRUSTED,
 so the service must be reachable only through the gateway. Needs the `serve`
 extra. See [Hosting](../guides/serve.md).
@@ -487,8 +487,10 @@ abk serve [--project <path>]... [--host H] [--port P] [--profile NAME] \
 Every option also reads `ABK_SERVE_<OPTION>` from the environment
 (`ABK_SERVE_PROJECTS` takes space-separated paths). `ABK_SERVE_SETTINGS_SECRET`
 (environment only) is the key method settings are signed with.
-`--enable-writes` adds the write tools (run, validate, unlock, clean, jobs); it
-needs `ABK_SERVE_CONFIRM_SECRET`, `--mcp-identity-header` and the role lists
+`--enable-writes` adds the write tools (run, validate, unlock, clean, jobs) and
+the web's write routes; it needs `ABK_SERVE_CONFIRM_SECRET`,
+`--mcp-identity-header` (and `--web-identity-header` when the web door is open)
+and the role lists
 `ABK_SERVE_ANALYSTS` / `_OPERATORS` / `_ADMINS` — see
 [Hosting](../guides/serve.md#writes---enable-writes).
 `--config-writes local` (with `--enable-writes`) adds the experiment-YAML tools

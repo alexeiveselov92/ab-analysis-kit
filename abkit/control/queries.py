@@ -61,7 +61,7 @@ def experiment_row(handle: ProjectHandle, name: str, window_preset: str) -> dict
     if entry is None:
         raise NotFoundError(f"unknown experiment: {name}")
     experiment_path, experiment = entry
-    with handle.require_pool().checkout() as slot:
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
         return build_experiment_row_safe(
             project_root=handle.project_root,
             experiment_path=experiment_path,
@@ -94,6 +94,27 @@ def selection(handle: ProjectHandle) -> dict[str, Any]:
         "experiments": selection_entries(handle),
         "generated_at": _ms(now_utc_naive()),
         "warnings": [],
+    }
+
+
+def board(handle: ProjectHandle) -> dict[str, Any]:
+    """The hosted web's boot payload for one project (m17 APP-8).
+
+    The localhost dashboard's own ``_boot_payload`` shape, metadata only,
+    fetched rather than baked: the hosted page is one shell for every project.
+    ``project`` is the SERVED name (the registry key the API addresses), which
+    two projects with the same ``name:`` in their ``abkit_project.yml`` need.
+    """
+    from abkit import __version__
+    from abkit.tuning.dashboard_server import DEFAULT_WINDOW_PRESET, window_preset_order
+
+    return {
+        "project": handle.name,
+        "profile": handle.profile_name,
+        "version": __version__,
+        "initial_window": DEFAULT_WINDOW_PRESET,
+        "window_presets": window_preset_order(),
+        **selection(handle),
     }
 
 
@@ -204,7 +225,7 @@ def report_payload(handle: ProjectHandle, name: str) -> dict[str, Any]:
     # reload holds for a whole re-resolve, and the one connection must not sit
     # idle behind it while the row fills queue.
     metrics = handle.metrics
-    with handle.require_pool().checkout() as slot:
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
         return _report_payload(handle, experiment, metrics, slot.tables, slot.manager)
 
 

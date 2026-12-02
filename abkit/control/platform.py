@@ -306,6 +306,31 @@ class PlatformStore:
 
         self._call(body)
 
+    def list_audit(self, limit: int) -> list[dict[str, Any]]:
+        """The project's newest audit rows, newest first (*limit* is validated
+        by the caller: it is interpolated, as a LIMIT cannot be a parameter on
+        every backend)."""
+        from abkit.database.tables import TABLE_AUDIT_LOG
+
+        count = int(limit)
+
+        def body(manager: BaseDatabaseManager) -> list[dict[str, Any]]:
+            full = manager.get_full_table_name(TABLE_AUDIT_LOG, use_internal=True)
+            return manager.execute_query(
+                f"SELECT * FROM {full} WHERE project = %(project)s ORDER BY at DESC "
+                f"LIMIT {count}",
+                {"project": self.project},
+            )
+
+        rows = []
+        for row in self._call(body):
+            out = dict(row)
+            out["at"] = _utc(out.get("at"))
+            detail = out.get("detail")
+            out["detail"] = json.loads(detail) if detail else None
+            rows.append(out)
+        return rows
+
     def token_used(self, action: str, digest: str) -> bool:
         """Whether a confirm token (by digest) already confirmed an ``ok`` action."""
         from abkit.database.tables import TABLE_AUDIT_LOG

@@ -1,8 +1,9 @@
 # Hosting abkit behind a gateway (abk serve)
 
-`abk serve` runs abkit as a service: the MCP endpoint (`/mcp`) for agents and a
-read-only JSON API (`/api/v1`) for the web and scripts, over one or more
-projects. By default it is **read-only**. With `--enable-writes` it can also run,
+`abk serve` runs abkit as a service over one or more projects: the MCP
+endpoint (`/mcp`) for agents, a JSON API (`/api/v1`) for scripts, and the web
+(`/`), the dashboard as a hosted page (see [The web](#the-web)). By default it
+is **read-only**. With `--enable-writes` it can also run,
 validate, unlock and clean, as real `abk` processes, for people the gateway names
 and the role lists allow (see [Writes](#writes---enable-writes)). With
 `--config-writes local` on top, it can also change experiment YAML (see
@@ -40,7 +41,7 @@ in. `profiles.yml` secrets come from the environment (`${VAR}` interpolation).
 | Door | Path | Token (environment only) | Identity header |
 |---|---|---|---|
 | Agents | `/mcp` | `ABK_SERVE_MCP_TOKEN` | `--mcp-identity-header` |
-| Web and scripts | `/api/v1` | `ABK_SERVE_WEB_TOKEN` | `--web-identity-header` |
+| Web and scripts | `/`, `/report/…`, `/api/v1` | `ABK_SERVE_WEB_TOKEN` | `--web-identity-header` |
 
 Each door accepts only its own token (`Authorization: Bearer <token>`; the
 scheme is case-insensitive), and the two tokens must differ. A door with no
@@ -67,16 +68,25 @@ flag: a flag shows up in process listings.
   `list_`, `get_`, `query_` or `plan_` and carries `readOnlyHint`, and no write
   tool's name does, so a gateway's tool selector can admit "reads only" with
   one rule. The write tools exist only under `--enable-writes`.
-- **`/api/v1`** is GET only, and the project is named in the path:
+- **`/api/v1`** names the project in the path. Its reads are GET:
 
   ```
+  GET /api/v1/me
   GET /api/v1/projects
-  GET /api/v1/projects/{p}/experiments[/{e}[/readout|/series|/calibration|/plan]]
+  GET /api/v1/projects/{p}/board
+  GET /api/v1/projects/{p}/experiments[/{e}[/row|/readout|/series|/calibration|/plan|/source]]
   GET /api/v1/projects/{p}/metrics[/{m}]
+  GET /api/v1/projects/{p}/jobs[/{id}[/log]]
+  GET /api/v1/projects/{p}/proposals
+  GET /api/v1/projects/{p}/audit
   ```
 
-  Query strings are strict. An unknown, repeated or malformed parameter is a
-  400 naming what the route accepts.
+  `jobs`, `source`, `proposals` and `audit` need the platform tables, so they
+  answer only under `--enable-writes`. The writes are POST and exist only
+  under `--enable-writes` (see [The web](#the-web)).
+
+  Query strings and bodies are strict. An unknown, repeated or malformed
+  parameter or body key is a 400 naming what the route accepts.
 
 ## Bounds
 
@@ -283,6 +293,90 @@ caller sees a summary. Every project whose config a refresh moved gets a
 `checkout_moved` audit row (by the person who asked, or by `system` for the
 timer).
 
+## The web
+
+`GET /` serves the dashboard as a hosted page, and `GET
+/report/<project>/<experiment>` serves the same report `abk run --report`
+writes, built per request. Both sit behind the web token, like `/api/v1`.
+
+**The sign-in proxy does three things.** It signs the person in, adds
+`Authorization: Bearer $ABK_SERVE_WEB_TOKEN` to every request it forwards, and
+sets the identity header (`--web-identity-header`), replacing any copy the
+browser sent. The browser never sees the token.
+
+**The page is one shell for every project.** It asks `/api/v1/me` who you are
+and `/api/v1/projects` what exists, then loads one project's board. With
+several projects it shows a switcher, and `/?project=<name>` opens one
+directly. Rows, verdicts and sparklines are the localhost dashboard's own:
+the same row builder, over the same persisted results.
+
+**What you can press follows your role.** A hidden button is only a
+convenience: every route checks the role again.
+
+| Button | Needs |
+|---|---|
+| Open (the report) | the web token |
+| Run, Run one metric | `--enable-writes`, analyst |
+| Unlock | `--enable-writes`, operator |
+| Clean | `--enable-writes`, admin |
+| Edit YAML, New experiment | `--config-writes`, analyst |
+| Delete (in the editor) | `--config-writes`, admin |
+| Pull configs | `--checkout-refresh`, analyst |
+| Audit | `--enable-writes`, analyst |
+
+**Differences from `abk dashboard`:**
+
+- **There is no Explore.** The tuning cockpit is not hosted.
+- **Unlock and Clean take two steps.** Unlock first shows who holds the lock.
+  Clean first runs `abk clean` without `--execute` in the job drawer, so its
+  log lists what would be deleted. Confirming spends that preview's token; a
+  refused confirm (the dry run is still running) keeps it. If a running job
+  blocks the action and its replica is gone, the box lists it and offers to
+  preview again abandoning it.
+- **Pull configs says when the pulled YAML does not load.** git succeeded, the
+  previous config stays served, and the banner names the projects.
+- **An edit is a proposal.** It is never forced past a validation error:
+  there is no "Save anyway".
+- **Stop is yours, or an operator's.** You may stop a job you started. Stopping
+  someone else's needs the operator role. A job running on another replica is
+  stopped there.
+- **The audit view** lists the project's last 50 actions. An error that is not
+  yours shows as `(withheld)` unless you are an admin.
+
+**Writes refuse a request another site could forge.** The proxy adds the
+bearer to every request, so a malicious page could otherwise post through the
+signed-in browser. Every POST must:
+
+- carry `X-Abk-Request` (any value);
+- send `Content-Type: application/json`;
+- if the browser sent `Sec-Fetch-Site`, have it be `same-origin`;
+- if the browser sent `Origin`, have it name this host (`Host` or
+  `X-Forwarded-Host`).
+
+A cross-site page cannot add the header without a CORS preflight, which this
+server never approves. A script sends the header and no browser metadata, and
+passes. The pages also refuse to be framed (`X-Frame-Options: DENY`).
+
+The write routes, under `/api/v1/projects/{p}`:
+
+```
+POST experiments/{e}/run | validate          {"metric": …?}
+POST experiments/{e}/unlock/preview          {"abandon_jobs": […]?}
+POST experiments/{e}/unlock                  {"confirm_token": …}
+POST experiments/{e}/clean/preview           {"abandon_jobs": […]?}
+POST experiments/{e}/clean                   {"confirm_token": …}
+POST experiments/{e}/change                  {"yaml": …, "base_digest": …}
+POST experiments/{e}/delete/preview          {}
+POST experiments/{e}/delete                  {"confirm_token": …}
+POST experiments                             {"yaml": …, "folder": …?, …}
+POST jobs/{id}/stop                          {}
+POST refresh                                 {}
+```
+
+They call the same control-layer functions as the MCP write tools, so the
+refusals are the same. A write that times out answers 504 and says it **may**
+have started: check the jobs list before retrying.
+
 ## A local trial
 
 ```bash
@@ -291,3 +385,6 @@ abk serve --project . --insecure-no-auth
 
 `--insecure-no-auth` opens every door without a token and is refused on
 anything but a loopback host.
+
+Open the printed address in a browser for the web. It reads as an anonymous
+caller, so it shows no write buttons.

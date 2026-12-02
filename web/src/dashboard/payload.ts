@@ -160,7 +160,7 @@ export interface ExperimentRow {
 // The job registry (DASH-1) — GET /api/jobs, GET /api/job/<id>?offset=
 // ----------------------------------------------------------------------------
 
-export type JobKind = 'run' | 'unlock' | 'clean' | 'explore';
+export type JobKind = 'run' | 'unlock' | 'clean' | 'explore' | 'validate';
 export type JobStatus = 'running' | 'done' | 'failed' | 'stopped';
 
 /** One job's chip summary (`list_snapshots` — no `lines`). */
@@ -205,6 +205,9 @@ export interface JobSnapshot {
   dropped: number;
   truncated: boolean;
   lines: string[];
+  /** hosted door only (m17 APP-8): another replica's job, answered from its
+   * record's tail — no offsets, and not stoppable from here */
+  remote?: boolean;
 }
 
 // ----------------------------------------------------------------------------
@@ -308,6 +311,131 @@ export interface SelectionReply {
   experiments: BootEntry[];
   generated_at: number;
   warnings: string[];
+}
+
+// ----------------------------------------------------------------------------
+// The hosted web (m17 APP-8) — /api/v1, abkit/serve/api_v1.py
+// ----------------------------------------------------------------------------
+
+/** A job a preview names (`writes._summary`). */
+export interface JobBrief {
+  job_id: string;
+  kind: string;
+  experiment: string | null;
+  actor: string | null;
+  replica: string | null;
+  started_at: string | null;
+}
+
+/** What both previews carry (`writes._preview`). */
+export interface PreviewCommon {
+  confirm_token: string;
+  expires_in_seconds: number;
+  abandon_jobs: string[];
+  /** running jobs that would make the confirm refuse */
+  blocking_jobs: JobBrief[];
+  /** running records older than the stale bound (they no longer block) */
+  stale_jobs: JobBrief[];
+  note: string;
+}
+
+/** `POST …/unlock/preview` — the lock rows as they stand, and the token. */
+export interface UnlockPreview extends PreviewCommon {
+  experiment: string;
+  locks: Record<string, { locked_by: string | null; started_at: string | null } | null>;
+}
+
+/** `POST …/clean/preview` — the dry-run job (its log lists what would go). */
+export interface CleanPreview extends PreviewCommon {
+  job_id: string;
+}
+
+/** `GET /api/v1/me` (`control.writes.whoami`). */
+export interface Me {
+  identity: string | null;
+  roles: Array<'analyst' | 'operator' | 'admin'>;
+  writes: boolean;
+  /** `--config-writes`'s mode, or null when proposals are off */
+  config_writes: string | null;
+  checkout_refresh: boolean;
+}
+
+/** One row of `GET /api/v1/projects` (`ProjectRegistry.list_projects`). */
+export interface ProjectListing {
+  name: string;
+  experiments: number;
+  metrics: number;
+  backend: string | null;
+  tables_ready: boolean | null;
+  selectors: string[];
+}
+
+export interface ProjectsReply {
+  abkit_version: string;
+  count: number;
+  default_project: string | null;
+  projects: ProjectListing[];
+}
+
+/** One `_ab_jobs` record as `list_jobs` returns it (ISO timestamps). */
+export interface JobRecord {
+  job_id: string;
+  kind: JobKind;
+  label: string;
+  experiment: string | null;
+  status: string;
+  outcome: string | null;
+  actor: string | null;
+  returncode: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+  replica: string | null;
+}
+
+/** One `_ab_audit_log` row (`GET …/audit`). */
+export interface AuditEvent {
+  at: string | null;
+  actor: string | null;
+  via: string;
+  action: string;
+  target: string | null;
+  outcome: string;
+  error: string | null;
+}
+
+/** A config change as `local` mode applies it (`LocalStore.submit`). */
+export interface ProposalReply {
+  mode: string;
+  applied: boolean;
+  summary: string;
+  name?: string;
+  path?: string;
+  archived?: string | null;
+  digest?: string;
+  renamed_from?: string | null;
+  in_selection?: boolean;
+  warnings?: string[];
+  url?: string;
+}
+
+/** `GET …/experiments/{e}/source` (`writes.get_experiment_source`). */
+export interface PlatformSource {
+  experiment: string;
+  path: string;
+  yaml: string | null;
+  digest: string | null;
+  editable: boolean;
+}
+
+/** The platform shell's baked config (abkit/serve/web.py). */
+export interface PlatformConfig {
+  version: string;
+  api: string;
+}
+
+/** The platform bundle's global entry. */
+export interface AbkPlatformGlobal {
+  boot(config: PlatformConfig, mount: HTMLElement): void;
 }
 
 /** The dashboard renderer's global entry, exposed by the bundled IIFE. */

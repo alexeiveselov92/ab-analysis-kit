@@ -159,7 +159,7 @@ the PR rather than silently diverging.
   block + 9 rules + 8 skills). The drift gate `tests/docs/test_docs_single_source.py`
   asserts every packaged operator rule has a published `docs/` home.
 - **Packaging DoD**: the built wheel ships `report.js` + `explore.js` +
-  `dashboard.js` (M11) + every `abkit/cli/assets/claude/**` asset, and the
+  `dashboard.js` (M11) + `platform.js` (m17 APP-8, in `abkit/serve/assets/`) + every `abkit/cli/assets/claude/**` asset, and the
   `pip install`-smoke job proves `abk --version` + `abk init-claude` resolve from
   a clean-venv install across Py 3.10/3.11/3.12. `web/` never ships in the wheel.
   A new bundle must be added to **two** hand-maintained namelists —

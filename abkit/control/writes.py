@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from abkit.control import actions
-from abkit.control.actor import Actor
+from abkit.control.actor import Actor, Via
 from abkit.control.errors import (
     ConflictError,
     ForbiddenError,
@@ -77,6 +77,11 @@ class WriteContext:
     config_store: Any = None
     #: the server's ``checkout.CheckoutRefresher``
     refresher: Any = None
+    #: the door every actor of this context came through. The hosted MCP door
+    #: and the web share one context, each through its own copy
+    #: (``dataclasses.replace(ctx, via="web")``): the audit must say which door
+    #: a write came through, and the caller never gets to say it.
+    via: Via = "mcp"
 
     def require_config_store(self) -> Any:
         if self.config_store is None:
@@ -115,9 +120,11 @@ def require(
             f"{action} needs an identity — the gateway sent none, and an anonymous "
             "caller may only read"
         )
-        _emit(handle, Actor(identity=None, via="mcp"), action, target, outcome="denied", error=why)
+        _emit(
+            handle, Actor(identity=None, via=ctx.via), action, target, outcome="denied", error=why
+        )
         raise ForbiddenError(why)
-    actor = Actor(identity=identity.strip().lower(), via="mcp")
+    actor = Actor(identity=identity.strip().lower(), via=ctx.via)
     if not ctx.roles.allows(actor.identity, role):
         why = f"{action} needs the {role} role, which {actor.identity} does not have"
         _emit(handle, actor, action, target, outcome="denied", error=why)
@@ -464,6 +471,148 @@ def list_jobs(
     return to_jsonable({"jobs": rows})
 
 
+def get_job_log(
+    handle: ProjectHandle,
+    ctx: WriteContext,
+    identity: str | None,
+    job_id: str,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """A job's log from *offset*, in the dashboard's snapshot shape (m17 APP-8).
+
+    Live off this replica's registry when it runs the job — the same ABSOLUTE
+    offsets the localhost drawer polls. A job another replica ran (or one this
+    replica already forgot) answers with its RECORD's tail, all at once and
+    flagged ``remote`` — a record keeps only the last lines and has no offsets
+    of its own. The log can quote SQL, so the rules of :func:`get_job`
+    apply: it goes to whoever ran the job, an admin, or a door exposing errors.
+    """
+    who = _reader(handle, ctx, identity, "get_job_log")
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise InvalidRequestError("offset must be a non-negative integer")
+    record = ctx.store(handle).get_job(job_id)
+    if record is None:
+        raise NotFoundError(f"no job {job_id!r} in project {handle.name!r}")
+    live = handle.jobs.get(job_id)
+    if live is not None:
+        snapshot = handle.jobs.snapshot(live, offset)
+        # the CLI's machine line is the platform's, not the reader's (get_job
+        # and the record tail drop it too, so the drawer reads the same text
+        # whichever replica answers)
+        snapshot["lines"] = [
+            line for line in snapshot["lines"] if not line.startswith("::abk-result::")
+        ]
+        snapshot["remote"] = False
+    else:
+        tail = record.get("log_tail") or []
+        snapshot = {
+            "id": job_id,
+            "kind": record.get("kind"),
+            "label": record.get("label"),
+            "experiment": record.get("experiment"),
+            "status": record.get("status"),
+            "returncode": record.get("returncode"),
+            "url": None,
+            # a record's tail is all there is: hand it over once, then nothing
+            "next_offset": max(offset, len(tail)),
+            "dropped": 0,
+            "truncated": False,
+            "lines": list(tail[offset:]) if offset < len(tail) else [],
+            # not this replica's process: the drawer offers no Stop and says
+            # it is showing the record's last lines
+            "remote": True,
+        }
+    if not (handle.errors_exposed or record.get("actor") == who or ctx.roles.allows(who, "admin")):
+        withheld = "(withheld: the log can quote SQL; ask whoever ran the job)"
+        snapshot = {**snapshot, "lines": [withheld] if offset == 0 else []}
+    return to_jsonable(snapshot)
+
+
+def stop_job(
+    handle: ProjectHandle,
+    ctx: WriteContext,
+    identity: str | None,
+    job_id: str,
+    cancelled: threading.Event | None = None,
+) -> dict[str, Any]:
+    """SIGTERM a job this replica runs (m17 APP-8).
+
+    The person who started it may stop it; anyone else needs the operator role
+    — the role that may also force a lock, which is what stopping someone's
+    run amounts to. A job running on ANOTHER replica is refused with its name:
+    the process is not here, and the record is not a handle on it. Every
+    attempt past the identity check is ONE audit row (``stop``), refusals
+    included — an unknown id and a call that already timed out too.
+    """
+    who = _reader(handle, ctx, identity, "stop_job")
+    record = ctx.store(handle).get_job(job_id)
+    if record is None:
+        with actions._audited(
+            handle, Actor(identity=who, via=ctx.via), "stop", None
+        ) as audit:  # noqa: SLF001
+            audit["job_id"] = job_id
+            raise NotFoundError(f"no job {job_id!r} in project {handle.name!r}")
+    role: Role = "analyst" if record.get("actor") == who else "operator"
+    actor = require(handle, ctx, who, role, "stop", record.get("experiment"))
+    with actions._audited(handle, actor, "stop", record.get("experiment")) as audit:  # noqa: SLF001
+        audit["job_id"] = job_id
+        if handle.jobs.get(job_id) is None:
+            if record.get("status") == "running":
+                raise ConflictError(
+                    f"job {job_id} runs on replica {record.get('replica')}, not this one — "
+                    "stop it there"
+                )
+            raise InvalidRequestError(f"job {job_id} is not running")
+        _not_timed_out(cancelled, "stop")
+        if not handle.jobs.stop(job_id):
+            raise InvalidRequestError(f"job {job_id} is not running")
+        return {"ok": True}
+
+
+#: the most audit rows one read returns
+MAX_AUDIT_ROWS = 200
+
+
+def list_audit(
+    handle: ProjectHandle, ctx: WriteContext, identity: str | None, limit: int = 50
+) -> dict[str, Any]:
+    """The project's newest audit rows (m17 APP-8's audit view).
+
+    Analysts and above, like the job list: both say who did what. An ``error``
+    can quote SQL or a warehouse message, so it follows the job-log rule — the
+    actor's own rows, an admin, or a door exposing errors.
+    """
+    who = _reader(handle, ctx, identity, "list_audit")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_AUDIT_ROWS:
+        raise InvalidRequestError(f"limit must be an integer between 1 and {MAX_AUDIT_ROWS}")
+    rows = ctx.store(handle).list_audit(limit)
+    full = handle.errors_exposed or ctx.roles.allows(who, "admin")
+    for row in rows:
+        if row.get("error") and not full and row.get("actor") != who:
+            row["error"] = "(withheld)"
+    return to_jsonable({"project": handle.name, "events": rows})
+
+
+def whoami(ctx: WriteContext | None, identity: str | None) -> dict[str, Any]:
+    """The caller as the server sees them: identity and roles (m17 APP-8).
+
+    What the web hides or shows is decided from this, and is a convenience
+    only — every write checks its role again.
+    """
+    who = identity.strip().lower() if identity and identity.strip() else None
+    roles: list[str] = []
+    if ctx is not None and who is not None:
+        ladder: tuple[Role, ...] = ("analyst", "operator", "admin")
+        roles = [r for r in ladder if ctx.roles.allows(who, r)]
+    return {
+        "identity": who,
+        "roles": roles,
+        "writes": ctx is not None,
+        "config_writes": None if ctx is None or ctx.config_store is None else ctx.config_store.mode,
+        "checkout_refresh": ctx is not None and ctx.refresher is not None,
+    }
+
+
 # ── config proposals (APP-6) ────────────────────────────────────────────────
 
 
@@ -711,6 +860,8 @@ __all__ = [
     "clean",
     "get_experiment_source",
     "get_job",
+    "get_job_log",
+    "list_audit",
     "list_jobs",
     "list_proposals",
     "preview_clean",
@@ -723,5 +874,7 @@ __all__ = [
     "require",
     "run_experiment",
     "run_validate",
+    "stop_job",
     "unlock",
+    "whoami",
 ]
