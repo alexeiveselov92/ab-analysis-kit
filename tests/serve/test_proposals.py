@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import warnings
 from datetime import datetime
 from pathlib import Path
@@ -261,6 +262,31 @@ def test_a_template_cannot_reach_the_interpreter(world, tmp_path):
     )
     assert "error" in reply and "unsafe" in reply["error"]
     assert not marker.exists()
+
+
+def test_a_template_cannot_spend_the_servers_cpu(world, monkeypatch):
+    """The sandbox limits what a template REACHES; the bounded child limits
+    what it COSTS. A proposal whose assignment SQL is a CPU bomb is refused at
+    the bound, the server keeps answering, and the file is untouched."""
+    import abkit.loaders.query_template as qt
+
+    monkeypatch.setattr(qt, "DEFAULT_RENDER_BOUNDS", qt.RenderBounds(cpu_seconds=1))
+    before = source(world)
+    bomb = (
+        "{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %}"
+        "SELECT user_id, variant, exposure_ts FROM t"
+    )
+    evil = before["yaml"].replace("  query_file: sql/example_assignment.sql", f'  query: "{bomb}"')
+    started = time.monotonic()
+    reply = call(
+        world.client,
+        "propose_experiment_change",
+        {"name": EXP, "yaml": evil, "base_digest": before["digest"]},
+        who=ANALYST,
+    )
+    assert "error" in reply and "exceeded its bounds" in reply["error"]
+    assert time.monotonic() - started < 15
+    assert source(world)["digest"] == before["digest"]
 
 
 @pytest.mark.parametrize("query_file", ["/etc/hostname", "../outside.sql", "sql/nope.sql"])
@@ -1122,7 +1148,8 @@ def test_a_rename_refused_for_role_is_audited_as_denied(world):
 )
 def test_the_cheapest_allocation_one_liners_are_refused(template):
     """A floor, not a bound: ``ljust``, ``format`` and big-int towers still
-    allocate (the documented limitation; review round 3)."""
+    allocate in-process. The bound is the child process
+    (``test_a_template_cannot_spend_the_servers_cpu``)."""
     from abkit.loaders.query_template import QueryTemplate, TemplateRenderError
 
     with pytest.raises(TemplateRenderError, match="not allowed in SQL"):

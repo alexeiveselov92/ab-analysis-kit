@@ -2308,9 +2308,15 @@ two-process lock race) is deferred to a Docker-equipped environment.
   smoke), and the plain environment let `{{ cycler.__init__.__globals__.os… }}`
   run code and read the server's secrets. `_SqlSandbox` refuses the crudest
   `*`/`**` one-liners — a FLOOR, not a bound: `ljust`, `format` and big-int
-  towers still allocate gigabytes, so the render smoke is NOT resource-bounded
-  (named limitation; the fix is an rlimited subprocess). `jinja2>=3.1.6` is a
-  SECURITY floor: older releases have published sandbox escapes.
+  towers still allocate gigabytes. The bound is `bounded_renders()`: inside it
+  every `QueryTemplate.render` runs `abkit/loaders/_render_child.py` BY PATH
+  (`python -I`, empty env, `RLIMIT_CPU`/`RLIMIT_AS`/`RLIMIT_NPROC`, a wall
+  timeout, an output cap). `writes._propose` enters it; the CLI and the
+  localhost dashboard do not. The child loads `query_template.py` by path,
+  because importing `abkit.loaders` pulls in numpy and scipy (0.8 s, ~100 MB per
+  render). `RLIMIT_FSIZE` is deliberately absent: at 0 it fails the reply
+  write when stdout is a regular file. `jinja2>=3.1.6` is a SECURITY floor:
+  older releases have published sandbox escapes.
 - **A proposal may not carry** an `assignment.query_file` outside the project
   (the model resolves `root / path`: an absolute path or `..` escapes, and
   validation READS it) or YAML anchors/aliases (billion laughs). A rename needs

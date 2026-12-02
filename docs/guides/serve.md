@@ -229,12 +229,13 @@ name, as after a delete.
 
 The SQL templates of a proposal are rendered in Jinja's sandbox (as every
 abkit template is, with Jinja 3.1.6 or newer): a template cannot reach Python
-objects, the environment or files. It does NOT bound what a template costs:
-loops, string padding or huge numbers can still burn CPU and memory in the
-server while a proposal is validated (only the crudest `*` / `**` one-liners are
-refused). So a role list should name people trusted to write an experiment's
-SQL. Refusals name
-files relative to the project, never by their server path.
+objects, the environment or files. The validation renders them in a separate,
+limited process: 5 s of CPU, 512 MB of memory, 20 s of wall clock, 2 MB of
+rendered SQL, and no environment variables. A template past any of these is
+refused ("exceeded its bounds"), never paid for by the server. The jobs a
+proposal later runs (`abk run`) are ordinary `abk` processes: bound them with
+the container's own limits. Refusals name files relative to the project, never
+by their server path.
 
 **A planned draft needs its assignment.** `plan_draft` returns YAML whose
 assignment query is a placeholder, and the placeholder is refused. Pass the

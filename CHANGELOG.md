@@ -107,10 +107,15 @@ number change).
   sandbox refuses underscore attributes and unsafe callables; abkit's SQL
   templating needs neither, and no rendered SQL changes.
   The floor is now `jinja2>=3.1.6`: older releases have published sandbox
-  escapes (CVE-2024-56326, CVE-2025-27516). The sandbox bounds what a template
-  can reach, not what it costs: the crudest `*` / `**` one-liners are refused,
-  but a template can still spend the server's CPU and memory while a proposal
-  is validated.
+  escapes (CVE-2024-56326, CVE-2025-27516).
+- **A proposal's SQL templates render in a limited child process.** The
+  sandbox bounds what a template can reach, not what it costs: `ljust`,
+  `format` or a nested loop could spend the server's CPU and memory while a
+  proposal was validated. On the hosted door every render of that validation
+  now runs in `python -I` with an empty environment, under 5 s of CPU, 512 MB
+  of address space, a 20 s wall clock and a 2 MB cap on the rendered SQL; past
+  any of them the proposal is refused. Elsewhere (the CLI, the localhost
+  dashboard) templates render in-process, as before.
 
 ## [0.10.0] - 2026-12-01
 
