@@ -40,6 +40,35 @@ number change).
 - **`ABK_RESULT_LINE=1`** makes `abk run` / `abk validate` print one
   `::abk-result::{json}` line per experiment, `locked` included. Off by
   default; the human output is unchanged.
+- **M17 APP-6 (local mode): experiment config changes on the hosted door.**
+  `abk serve --enable-writes --config-writes local` serves
+  `get_experiment_source`, `list_proposals`, `propose_experiment_change`,
+  `propose_experiment_create` and `preview_delete_experiment` →
+  `propose_experiment_delete` on `/mcp`.
+  - **`local` mode applies a change at once**, through the dashboard editor's
+    path: validated at both levels (never forced), the old file archived under
+    `.history/`, the project re-read. It is refused with `--replicas` above 1.
+    Pull-request mode is not built yet (it needs the deployment's bot account).
+  - **A change needs the `digest` it was written against**; a file changed
+    since is refused. A change is refused while a job runs on the experiment.
+  - **A `plan_draft` YAML needs its assignment**: `propose_experiment_create`
+    takes `assignment_query` (the SQL) or `assignment_query_file` (a file in the
+    project) and refuses the placeholder left unfilled.
+  - **A delete is two steps**, the token bound to the person and to the file as
+    previewed; it confirms once. Only the YAML goes.
+  - Each attempt is one audit row under the tool's own name.
+- **`abk serve --checkout-refresh <interval>` and the `refresh_project` tool**
+  keep a served git checkout current: `git fetch` and a fast-forward to the
+  branch's upstream, then the projects are re-read. A diverged checkout, a
+  colliding uncommitted file or a running job refuses it, and the previous
+  config stays served. git never prompts, and credentials in its output are
+  masked.
+- **`abk serve --replicas N`** declares how many replicas serve the projects,
+  so a single-box mode can be refused.
+
+### Changed
+- A hosted write that times out now says it "may already have taken effect"
+  and names both places to check (`list_jobs`, `get_experiment_source`).
 
 ## [0.10.0] - 2026-12-01
 

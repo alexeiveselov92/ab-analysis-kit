@@ -125,6 +125,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from abkit import __version__
 from abkit.control import Actor, ControlError, ProjectHandle, actions, commands, queries, serialize
+from abkit.control.proposals import MAX_SOURCE_BYTES
 
 # `config_files` is the editor's write seam. The dashboard no longer calls it
 # itself (`control.actions` does), but it stays reachable as this module's
@@ -185,7 +186,7 @@ _MAX_FIELD = 200
 #: is the SAME constant on both sides on purpose: a file the editor could only
 #: read truncated must not be savable, or the save would write back the prefix
 #: it was shown and silently drop the rest.
-_MAX_SOURCE_BYTES = 512_000
+_MAX_SOURCE_BYTES = MAX_SOURCE_BYTES  # shared with the hosted door's proposals (m17 APP-6)
 
 #: How long ``POST /api/explore`` waits for the spawned cockpit to print its
 #: URL. The donor's 90 s, and its risk too: a legitimately slow session load

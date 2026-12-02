@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged (`0.10.0`); APP-5 merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged (`0.10.0`); APP-5 and APP-6's `local` half merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -1113,6 +1113,40 @@ There is no visible change.
 - A fake-GitHub e2e.
 - **One run against a real repository with the bot token.** detectkit never did
   this.
+
+**As built (APP-6, the `local` half).** The `pr` half — `GitHubStore`, the
+fake-GitHub e2e and the real-repository run — waits for the bot account (§6
+Q4); everything else shipped. Deltas from the scope above, each deliberate:
+- **One audit row per proposal.** The editor actions were split into audited
+  wrappers (`save_experiment`, …, the dashboard's, unchanged) over un-audited
+  bodies (`apply_save`, `apply_create`, `apply_delete`). `LocalStore` calls
+  the bodies, so a proposal is audited once, under its own name, with the mode
+  and the digest of what landed.
+- **A proposal never forces level 2.** The dashboard's "save anyway" exists for
+  an operator looking at the errors; nobody is, between an agent's call and the
+  file.
+- **The draft's assignment is filled by the tool.** `assignment_query` or
+  `assignment_query_file` replace the placeholder, and the YAML is re-emitted
+  (multi-line SQL as a `|` block). Giving one for YAML whose assignment is real
+  is refused, not merged. The file must already be in the project, and the
+  path must stay inside it.
+- **A second switch.** `ToolDecl.proposals` registers the six proposal tools
+  only with `--enable-writes` AND `--config-writes`; `refresh_project` needs
+  only `--enable-writes`, and `--checkout-refresh` needs neither (a read-only
+  server must follow merges too).
+- **`--replicas` is new**: the declaration D15 needed to refuse `local` mode on
+  more than one replica. Nothing counts replicas.
+- **The delete's token carries the file's digest**, so the confirm deletes only
+  the text the preview showed.
+- **The refresh groups projects by repository** (`git rev-parse
+  --show-toplevel`): one lock per repository, every project in it reloaded,
+  and their editor locks held across merge + reload so a `local` write cannot
+  land in between. It is refused while this replica runs a job in the
+  repository. git failures are split by a flag, not by message text: transient
+  (network, timeout) is a 503, a refusal a person must resolve (diverged, a
+  colliding local edit) is a 409.
+- **Named limitation:** a job spawned in the instant between the refresh's
+  busy check and its merge is not refused (spawns take no editor lock).
 
 ### APP-8 — the web on the platform
 

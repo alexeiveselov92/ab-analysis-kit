@@ -35,6 +35,10 @@ def test_the_table_obeys_the_read_verb_rule():
         (ToolDecl("get_and_run", "x", False, "analyst", BOTH), "must not start with a read verb"),
         (ToolDecl("run_experiment", "x", False, "reader", BOTH), "role above reader"),
         (ToolDecl("get_x", "x", True, "reader", frozenset()), "no door"),
+        (
+            ToolDecl("propose_x", "x", False, "analyst", BOTH, proposals=True),
+            "part of the write set",
+        ),
     ],
 )
 def test_the_rule_bites(tool, needle):
@@ -80,8 +84,8 @@ def test_every_tool_is_served_by_some_door():
     assert all(tool.doors for tool in TOOLS)
     # every switch on (m17 D4): the write set is registered only under
     # --enable-writes, and a naming test that skipped it would miss it
-    served = {t.name for t in for_door("stdio", writes=True)} | {
-        t.name for t in for_door("hosted", writes=True)
+    served = {t.name for t in for_door("stdio", writes=True, proposals=True)} | {
+        t.name for t in for_door("hosted", writes=True, proposals=True)
     }
     assert served == {t.name for t in TOOLS}
 
@@ -97,7 +101,34 @@ def test_the_write_set_is_hosted_only_and_off_by_default():
         "clean",
         "get_job",
         "list_jobs",
+        "refresh_project",
+        *PROPOSALS,
     }
     assert not writes & {t.name for t in for_door("hosted")}  # off without the switch
-    assert not writes & {t.name for t in for_door("stdio", writes=True)}  # never on stdio
-    assert {t.name for t in TOOLS if t.destructive} == {"unlock", "clean"}
+    assert not writes & {t.name for t in for_door("hosted", proposals=True)}  # needs writes too
+    assert not writes & {t.name for t in for_door("stdio", writes=True, proposals=True)}
+    assert {t.name for t in TOOLS if t.destructive} == {
+        "unlock",
+        "clean",
+        "propose_experiment_delete",
+    }
+
+
+PROPOSALS = {
+    "get_experiment_source",
+    "list_proposals",
+    "propose_experiment_change",
+    "propose_experiment_create",
+    "preview_delete_experiment",
+    "propose_experiment_delete",
+}
+
+
+def test_the_proposal_tools_need_the_second_switch():
+    """--config-writes on top of --enable-writes (m17 APP-6): with writes alone a
+    server lists the jobs and refresh, never a proposal tool."""
+    assert {t.name for t in TOOLS if t.proposals} == PROPOSALS
+    hosted_writes = {t.name for t in for_door("hosted", writes=True)}
+    assert "refresh_project" in hosted_writes
+    assert not hosted_writes & PROPOSALS
+    assert PROPOSALS <= {t.name for t in for_door("hosted", writes=True, proposals=True)}

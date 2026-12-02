@@ -30,7 +30,9 @@
 > the stdio MCP door; `abk serve`, the hosted read-only door; and the local
 > exploratory path (`abkit/local/`, `abk export`, `get_unit_query`, signed
 > settings, the local file tools — facts below). APP-5 (hosted writes) is merged
-> too; APP-6 (`0.10.1`) and APP-8, APP-9 (`0.10.2`) are not built yet.
+> too, and so is APP-6's `local` half (config proposals + the checkout
+> refresh); APP-6's `pr` half (`0.10.1`) and APP-8, APP-9 (`0.10.2`) are not
+> built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -73,6 +75,9 @@ abkit/
   control/ (APP-5)       # roles (RoleBook), confirm (Confirmer), platform
                          #   (PlatformStore, JobRecorder: _ab_jobs/_ab_audit_log),
                          #   writes (the hosted write set, WriteContext)
+  control/ (APP-6)       # proposals (ConfigChange, ConfigStore, LocalStore,
+                         #   fill_assignment), checkout (CheckoutRefresher:
+                         #   fetch + ff-only, then reload)
   serve/                 # ✅ M17 APP-4: app (the Gate: one token per door,
                          #   lifespan-only bypass, /health), api_v1 (GET-only,
                          #   strict query), settings, budget, projects, server
@@ -2265,6 +2270,49 @@ two-process lock race) is deferred to a Docker-equipped environment.
 - **A write that times out says it MAY have started.** `run()` sets the
   write's `cancelled` event, so an abandoned thread that has not passed its
   gate starts nothing.
+
+### M17 APP-6 facts an assistant must know (local proposals + refresh)
+
+- **A proposal is planned, then submitted to a `ConfigStore`.**
+  - `proposals.plan_*` checks the input, requires the digest and fills a
+    draft's assignment.
+  - `LocalStore.submit` applies the change through the UN-audited bodies
+    `actions.apply_save` / `apply_create` / `apply_delete`. The dashboard's
+    `save_experiment` etc. are now thin audited wrappers over the same bodies.
+  - So a proposal writes ONE audit row under its own action name
+    (`propose_experiment_change`, …), never a second `save` row.
+- **`local` mode never forces level 2.** A dashboard save may insist; a
+  proposal may not, because nobody is looking at the errors before they land.
+- **The draft placeholder is filled by the tool, not by the agent.**
+  `fill_assignment` refuses both arguments, neither (while the placeholder
+  stands), and either one for YAML whose assignment is real. A filled draft is
+  RE-EMITTED with multi-line strings as `|` blocks, so draft comments are lost
+  (the draft header would be false anyway).
+- **The proposal tools need a second switch.** `ToolDecl.proposals` registers
+  only with `--enable-writes` AND `--config-writes`; `for_door(...,
+  proposals=)` is the switch, and `naming_violations` refuses a proposal tool
+  outside the write set. `refresh_project` needs only `--enable-writes`.
+- **`--config-writes local` is refused beside `--replicas > 1`** (D15).
+  `--replicas` is a DECLARATION: nothing counts replicas.
+- **The delete token carries the DIGEST of the file as previewed**, so a file
+  edited between the two steps is refused, never deleted unseen. Single use is
+  the APP-5 rule: `token_used` over `ok` audit rows with `detail.confirm`.
+- **The refresh is fast-forward only** (`checkout.fast_forward`: upstream →
+  fetch → `merge --ff-only @{u}`). It never resets or stashes. A diverged
+  checkout or an uncommitted file the merge would overwrite (a `local`-mode
+  change, typically) is a `ConflictError` and the old selection stays served.
+  `GitError.transient` separates "retry later" (network, timeout: 503) from
+  "a person must act" (409); never classify by message text.
+- **One lock per repository, and every project's `editor_lock` across merge +
+  reload**, taken in name order. Projects are grouped by `git rev-parse
+  --show-toplevel`, so two projects in one repository refresh together.
+- **A refresh is refused while THIS replica runs a job in the repository**
+  (a job reads SQL files as it runs). Other replicas read their own checkouts.
+- **git never prompts** (`GIT_TERMINAL_PROMPT=0`, ssh `BatchMode=yes`) and
+  never sees an `ABK_SERVE_*` secret; `user:password@` in its output is masked.
+- **The loop (`--checkout-refresh`) runs in the app's lifespan** and logs every
+  failure; a pass never raises. It needs no `--enable-writes`: a read-only
+  server must follow merges too.
 
 ## The stats core (`abkit.stats`) — the implemented system
 

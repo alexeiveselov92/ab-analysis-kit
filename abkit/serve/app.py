@@ -206,11 +206,14 @@ def build_app(
     *,
     log: Callable[[str], None] | None = None,
     writes: Any = None,
+    refresher: Any = None,
 ) -> ASGIApp:
     """The whole ``abk serve`` app (an ASGI callable).
 
     *writes* (a ``WriteContext`` from ``serve.projects.enable_writes``) adds the
     write set to ``/mcp``; ``/api/v1`` stays GET-only (web writes are APP-8's).
+    *refresher* (``serve.projects.build_refresher``) runs the
+    ``--checkout-refresh`` loop for the app's lifetime.
     """
     from mcp.server.transport_security import TransportSecuritySettings  # noqa: PLC0415
 
@@ -242,10 +245,14 @@ def build_app(
 
     @asynccontextmanager
     async def lifespan(app: Any) -> Any:
+        if refresher is not None and settings.checkout_refresh is not None:
+            refresher.start(settings.checkout_refresh)
         try:
             async with original(app) as state:
                 yield state
         finally:
+            if refresher is not None:
+                refresher.stop()
             registry.close()
             for store in writes.stores.values() if writes is not None else ():
                 try:

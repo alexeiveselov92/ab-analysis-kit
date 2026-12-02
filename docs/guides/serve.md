@@ -166,8 +166,9 @@ typed; the server itself never runs the pipeline or takes its lock.
 **Logs.** A job's log can quote SQL and warehouse errors. `get_job` shows it
 to whoever ran the job and to admins, and withholds it from everyone else.
 
-**A write that times out may already have started its job.** The reply says
-so: check `list_jobs` before retrying.
+**A write that times out may already have taken effect.** The reply says so:
+check `list_jobs` (a job) or `get_experiment_source` (a config change) before
+retrying.
 
 **Every attempt is audited** in `_ab_audit_log`, one row each:
 - `ok`, with the `job_id`;
@@ -176,6 +177,78 @@ so: check `list_jobs` before retrying.
 - `error`.
 
 A failed audit write is logged loudly on the server.
+
+## Config changes (`--config-writes local`)
+
+With `--config-writes local` on top of `--enable-writes`, `/mcp` also serves
+tools that change an experiment's YAML. Metric YAML is not covered.
+
+| Tool | Role | What it does |
+|---|---|---|
+| `get_experiment_source` | analyst | the experiment's YAML and its `digest` |
+| `list_proposals` | analyst | open proposals (always empty in `local` mode) |
+| `propose_experiment_change` | analyst | replaces the whole YAML |
+| `propose_experiment_create` | analyst | adds a new experiment |
+| `preview_delete_experiment` → `propose_experiment_delete` | admin | removes an experiment's YAML, in two steps |
+
+**`local` mode applies a change at once**, through the same path as
+`abk dashboard`'s editor:
+1. the YAML is validated at both levels, the checks `abk run --steps validate`
+   runs (no "save anyway");
+2. the previous file is archived verbatim under `experiments/.history/`;
+3. the new file is written and the project is re-read.
+
+So the checkout the server serves IS the source of truth, and the change is
+not committed anywhere. That is a single-box setup: `--config-writes local` is
+refused with `--replicas` above 1, since the other replicas would keep running
+the old YAML. A pull-request mode, where a change waits for a person to merge
+it, is planned.
+
+**A change is written against what was read.** `propose_experiment_change`
+needs the `digest` that `get_experiment_source` returned, as `base_digest`. If
+the file changed in between, the change is refused and nothing is written. It
+is also refused while a job runs on the experiment.
+
+**A planned draft needs its assignment.** `plan_draft` returns YAML whose
+assignment query is a placeholder, and the placeholder is refused. Pass the
+assignment to `propose_experiment_create`, either the SQL itself as
+`assignment_query` or `assignment_query_file`, an SQL file already in the
+project. The filled YAML is re-emitted, so comments in the draft are not kept.
+
+**A delete is two steps.** `preview_delete_experiment` returns a
+`confirm_token` bound to the person, the experiment and the file as previewed.
+If the file changes after the preview, the delete is refused. Only the YAML
+goes: the experiment's rows stay until `abk clean --orphaned-experiments`.
+
+Every attempt is one audit row under the tool's own name, with the mode and,
+for a change that landed, the digest of the new file.
+
+## Keeping the checkout current
+
+The server reads its projects from a checkout. When config changes are merged
+upstream, the checkout has to follow, or the server keeps running the old
+YAML.
+
+- `--checkout-refresh <interval>` (for example `5m`; at least 10 seconds)
+  refreshes every project's git checkout on a timer. It needs no
+  `--enable-writes`.
+- `refresh_project` (analyst, with `--enable-writes`) refreshes one now, for
+  example right after a change is merged.
+
+**A refresh is `git fetch` and a fast-forward to the branch's upstream**, then
+every project in that repository is re-read. It never creates a commit and
+never resets or discards anything. git refuses, and the previous config stays
+served, when:
+- the checkout has commits its upstream lacks;
+- an uncommitted file in the checkout (a `local`-mode change, for example)
+  would be overwritten by the incoming one;
+- the branch has no upstream.
+
+A refresh is also refused while a job of this server runs in the repository,
+since the job reads the project's SQL files as it goes.
+
+git never prompts for a credential. Any `user:password@` in a URL that git
+prints is masked in the log.
 
 ## A local trial
 
