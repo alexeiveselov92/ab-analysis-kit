@@ -52,7 +52,7 @@ import subprocess
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from abkit.control.errors import ConflictError, NotReadyError, UnavailableError
@@ -114,13 +114,25 @@ def git_env(*, ssh_configured: bool = False) -> dict[str, str]:
 
 
 def _git(
-    root: Path, *args: str, timeout: float, env: dict[str, str] | None = None, check: bool = True
+    root: Path,
+    *args: str,
+    timeout: float,
+    env: dict[str, str] | None = None,
+    check: bool = True,
+    strip: bool = True,
 ) -> str:
+    """Run git; its stdout (stripped unless *strip* is false — NUL-separated
+    output must keep a path's leading space). Bytes that are not UTF-8 (a path
+    git does not quote under ``-z``) decode by ``surrogateescape``, so both
+    sides of a comparison decode the same and nothing raises outside GitError.
+    """
     try:
         done = subprocess.run(  # noqa: S603 - a fixed argv, no shell
             ["git", *_HARDENING, "-C", str(root), *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
             timeout=timeout,
             env=env if env is not None else git_env(),
             stdin=subprocess.DEVNULL,
@@ -133,7 +145,9 @@ def _git(
         ) from exc
     if done.returncode != 0 and check:
         raise GitError(_mask(done.stderr or done.stdout or f"git {args[0]} failed"))
-    return done.stdout.strip() if done.returncode == 0 else ""
+    if done.returncode != 0:
+        return ""
+    return done.stdout.strip() if strip else done.stdout
 
 
 def _ssh_configured(repository: Path, timeout: float) -> bool:
@@ -190,20 +204,37 @@ def _resurrected(repository: Path, timeout: float) -> list[str]:
     """Files deleted here (uncommitted) that the incoming change would bring back.
 
     A path the incoming change ADDS or MODIFIES, or MOVES AWAY to a new path
-    (rename detection on, so a folder reorganisation upstream cannot carry a
-    deleted experiment back under a new name). A path the incoming change also
+    (rename detection on), or a file ADDED under a deleted file's name (a move
+    that also rewrote it, below git's similarity threshold). A move that also
+    RENAMES the file and rewrites it is not recognised — the named limit. A path the incoming change also
     DELETES is fine: that is the deletion arriving. NUL-separated on both
     sides, so quoting (``core.quotePath``) cannot make one side miss the other.
     """
     deleted = {
-        p for p in _git(repository, "ls-files", "-z", "--deleted", timeout=timeout).split("\0") if p
+        p
+        for p in _git(
+            repository, "ls-files", "-z", "--deleted", timeout=timeout, strip=False
+        ).split("\0")
+        if p
     }
     if not deleted:
         return []
     fields = _git(
-        repository, "diff", "-z", "--name-status", "-M", "HEAD", "@{u}", timeout=timeout
+        repository,
+        "diff",
+        "-z",
+        "--name-status",
+        "-M",
+        "HEAD",
+        "@{u}",
+        timeout=timeout,
+        strip=False,
     ).split("\0")
     hits: set[str] = set()
+    # A move that ALSO rewrites the file falls under git's similarity threshold
+    # and reads as delete + add; an experiment file is named after its
+    # experiment, so an added file with a deleted file's name counts as a move.
+    deleted_names = {PurePosixPath(p).name: p for p in deleted}
     i = 0
     while i < len(fields) and fields[i]:
         status = fields[i]
@@ -216,6 +247,8 @@ def _resurrected(repository: Path, timeout: float) -> list[str]:
         path = fields[i + 1]
         if status[0] != "D" and path in deleted:
             hits.add(path)
+        elif status[0] == "A" and PurePosixPath(path).name in deleted_names:
+            hits.add(deleted_names[PurePosixPath(path).name])
         i += 2
     return sorted(hits)
 
@@ -340,13 +373,14 @@ class CheckoutRefresher:
         finally:
             merge.release()
 
-    def _raise(self, handle: ProjectHandle, exc: GitError, *, moved: bool) -> NoReturn:
+    def _raise(
+        self,
+        handle: ProjectHandle,
+        exc: GitError,
+        *,
+        tail: str = "the previous config stays served",
+    ) -> NoReturn:
         """A git failure as the door may show it; git's own text goes to the log."""
-        tail = (
-            "the checkout moved anyway and the config was reloaded"
-            if moved
-            else "the previous config stays served"
-        )
         if exc.public or handle.errors_exposed:
             detail = str(exc)
         elif exc.transient:
@@ -376,7 +410,7 @@ class CheckoutRefresher:
         try:
             repository = self.repository_of(handle)
         except GitError as exc:
-            self._raise(handle, exc, moved=False)
+            self._raise(handle, exc)
         if repository is None:
             raise NotReadyError(
                 f"project {handle.name!r} is not in a git checkout — there is nothing to "
@@ -389,7 +423,7 @@ class CheckoutRefresher:
             try:
                 upstream = fetch_upstream(repository, timeout=self.git_timeout)
             except GitError as exc:
-                self._raise(handle, exc, moved=False)
+                self._raise(handle, exc)
             with merge_lock:
                 return self._merge_and_reload(
                     handle, repository, upstream, actor, reload_always=reload_always
@@ -441,8 +475,12 @@ class CheckoutRefresher:
             moved = after is None or before is None or after != before
             # owed also covers a HEAD moved OUTSIDE a refresh (a commit or pull
             # made in the checkout): the served config must follow the disk
-            owed = after is None or after != self._served_head.get(repository)
-            if owed or (reload_always and failure is None):
+            served_before = self._served_head.get(repository)
+            owed = after is None or after != served_before
+            # HEAD had moved since the selection was loaded, before this merge
+            outside = served_before is not None and before is not None and before != served_before
+            reloaded = owed or (reload_always and failure is None)
+            if reloaded:
                 for sibling in siblings:
                     warnings[sibling.name] = sibling.reload()
                     kept = [
@@ -462,6 +500,17 @@ class CheckoutRefresher:
                 f"  [serve] RELOAD FAILED for {name} after the checkout moved — the previous "
                 f"config is still served, and retried on the next refresh: {'; '.join(kept)}"
             )
+        if outside and reloaded:
+            self._record_move(
+                repository,
+                siblings,
+                served_before,
+                before,
+                "a commit or pull made in the checkout",
+                None,
+                handle,
+                include_requester=True,
+            )
         if moved:
             self._record_move(
                 repository,
@@ -474,7 +523,16 @@ class CheckoutRefresher:
                 include_requester=actor is None or failure is not None,
             )
         if failure is not None:
-            self._raise(handle, failure, moved=moved and not stuck)
+            if reloaded and not stuck and moved:
+                tail = "the checkout moved anyway and the config was re-read from it"
+            elif reloaded and not stuck and outside:
+                tail = (
+                    "nothing was merged, but the checkout's HEAD had moved outside a refresh "
+                    "(a commit or pull made in it), so the config was re-read from it"
+                )
+            else:
+                tail = "the previous config stays served"
+            self._raise(handle, failure, tail=tail)
         return {
             "upstream": upstream,
             "before": before,

@@ -219,9 +219,11 @@ name, as after a delete.
 
 The SQL templates of a proposal are rendered in Jinja's sandbox (as every
 abkit template is, with Jinja 3.1.6 or newer): a template cannot reach Python
-objects, the environment or files, and `*` / `**` cannot build huge values.
-The sandbox does not bound loops, so a role list should name people trusted to
-write an experiment's SQL. Refusals name
+objects, the environment or files. It does NOT bound what a template costs:
+loops, string padding or huge numbers can still burn CPU and memory in the
+server while a proposal is validated (only the crudest `*` / `**` one-liners are
+refused). So a role list should name people trusted to write an experiment's
+SQL. Refusals name
 files relative to the project, never by their server path.
 
 **A planned draft needs its assignment.** `plan_draft` returns YAML whose
@@ -261,7 +263,8 @@ served, when:
 
 - an uncommitted DELETION of a file the incoming change modifies or moves
   (git itself would quietly write it back, undoing a `local`-mode delete). A
-  change that deletes the same file upstream goes through;
+  change that deletes the same file upstream goes through. A move that also
+  renames the file AND rewrites most of it is not recognised;
 - an `index.lock` left by an interrupted git command — inspect the checkout
   (`git status`) and remove the lock.
 

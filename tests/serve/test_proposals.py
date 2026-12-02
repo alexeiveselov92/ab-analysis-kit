@@ -611,7 +611,8 @@ def test_a_diverged_checkout_is_reported_never_reset(world):
     git(world.project, "commit", "-q", "-am", "a local commit")
     head = git(world.project, "rev-parse", "HEAD")
     reply = call(world.client, "refresh_project", {}, who=ANALYST)
-    assert "previous config stays served" in reply["error"]
+    # the local commit itself is re-read (it moved HEAD outside a refresh)
+    assert "nothing was merged" in reply["error"] and "re-read" in reply["error"]
     assert git(world.project, "rev-parse", "HEAD") == head  # nothing merged, nothing reset
     [row] = proposal_rows(world, "refresh_project")
     assert row["outcome"] == "refused"
@@ -782,7 +783,7 @@ def test_a_failure_after_the_merge_still_reloads(world, monkeypatch):
 
     monkeypatch.setattr(checkout, "merge_fast_forward", merge_then_fail)
     reply = call(world.client, "refresh_project", {}, who=ANALYST)
-    assert "moved anyway and the config was reloaded" in reply["error"]
+    assert "moved anyway and the config was re-read" in reply["error"]
     assert call(world.client, "get_experiment", {"name": EXP}, who=ANALYST)["alpha"] == 0.02
 
 
@@ -1119,7 +1120,9 @@ def test_a_rename_refused_for_role_is_audited_as_denied(world):
     "template",
     ['{{ "x" * 3*10**9 }}', "{{ 'x' * 2000000 }}", "{{ 2 ** 100000 }}", "{{ [1] * 10**7 }}"],
 )
-def test_a_template_cannot_allocate_without_bound(template):
+def test_the_cheapest_allocation_one_liners_are_refused(template):
+    """A floor, not a bound: ``ljust``, ``format`` and big-int towers still
+    allocate (the documented limitation; review round 3)."""
     from abkit.loaders.query_template import QueryTemplate, TemplateRenderError
 
     with pytest.raises(TemplateRenderError, match="not allowed in SQL"):
@@ -1142,3 +1145,42 @@ def test_a_commit_made_in_the_checkout_is_served_after_a_refresh(world):
     reply = call(world.client, "refresh_project", {}, who=ANALYST)
     assert reply["moved"] is False  # THIS refresh moved nothing
     assert call(world.client, "get_experiment", {"name": EXP}, who=ANALYST)["alpha"] == 0.03
+    [row] = [r for r in audit_rows(world.warehouse) if r["action"] == "checkout_moved"]
+    assert "a commit or pull made in the checkout" in row["detail"] and row["via"] == "system"
+    assert any("a commit or pull made in the checkout" in line for line in world.logged)
+
+
+def test_the_deletion_check_survives_odd_paths(world):
+    """A leading space on the FIRST listed path (``_git`` strips by default; a
+    root-level file sorts first) and a non-UTF-8 name (``-z`` does not quote):
+    both sides must still meet, and nothing raises outside GitError (review
+    round 3)."""
+    names = (" lead.yml", "lat\udce9.yml")
+    for name in names:
+        (world.author / name).write_bytes(b"x: 1\n")
+    git(world.author, "add", "-A")
+    git(world.author, "commit", "-q", "-m", "odd names")
+    git(world.author, "push", "-q")
+    git(world.project, "pull", "-q", "--ff-only")
+    for name in names:
+        (world.project / name).unlink()
+        (world.author / name).write_bytes(b"x: 1\ny: 2\n")
+    git(world.author, "commit", "-q", "-am", "touch them upstream")
+    git(world.author, "push", "-q")
+    checkout.fetch_upstream(world.project)
+    assert checkout._resurrected(world.project, 30) == sorted(names)
+
+
+def test_a_move_that_also_rewrites_the_file_is_still_caught(world):
+    _local_delete(world)
+    (world.author / "experiments" / "sub").mkdir()
+    old = world.author / EXP_FILE
+    (world.author / "experiments" / "sub" / f"{EXP}.yml").write_text(
+        "\n".join(f"line_{i}: {i}" for i in range(60)) + "\n"
+    )
+    old.unlink()
+    git(world.author, "add", "-A")
+    git(world.author, "commit", "-q", "-m", "move and rewrite")
+    git(world.author, "push", "-q")
+    reply = call(world.client, "refresh_project", {}, who=ANALYST)
+    assert "deleted in this checkout and not committed" in reply["error"]

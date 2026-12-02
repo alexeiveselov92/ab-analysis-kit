@@ -2300,10 +2300,11 @@ two-process lock race) is deferred to a Docker-equipped environment.
 - **SQL templates render in Jinja's SANDBOX** (`loaders/query_template.py`).
   A proposal is the first REMOTE text abkit renders on the server (the level-2
   smoke), and the plain environment let `{{ cycler.__init__.__globals__.os… }}`
-  run code and read the server's secrets. `_SqlSandbox` also bounds `*`/`**`
-  (`MAX_REPEAT_ITEMS`, `MAX_EXPONENT`; intercepting them stops compile-time
-  folding too). It does not bound loops. `jinja2>=3.1.6` is a SECURITY floor:
-  older releases have published sandbox escapes.
+  run code and read the server's secrets. `_SqlSandbox` refuses the crudest
+  `*`/`**` one-liners — a FLOOR, not a bound: `ljust`, `format` and big-int
+  towers still allocate gigabytes, so the render smoke is NOT resource-bounded
+  (named limitation; the fix is an rlimited subprocess). `jinja2>=3.1.6` is a
+  SECURITY floor: older releases have published sandbox escapes.
 - **A proposal may not carry** an `assignment.query_file` outside the project
   (the model resolves `root / path`: an absolute path or `..` escapes, and
   validation READS it) or YAML anchors/aliases (billion laughs). A rename needs
@@ -2327,8 +2328,12 @@ two-process lock race) is deferred to a Docker-equipped environment.
   is retried and logged `RELOAD FAILED` every pass. "Moved" in a reply means
   THIS merge moved HEAD (read right before it). `_siblings` resolves every
   served project, and `prime()` does it at start-up.
-- **The deletion check reads `-z --name-status -M`**: an upstream DELETE of a
-  locally deleted file passes, an upstream modify or MOVE of one refuses.
+- **The deletion check reads `-z --name-status -M`** (no `strip()`, and
+  `surrogateescape` decoding, so a leading space or a non-UTF-8 name still
+  matches): an upstream DELETE of a locally deleted file passes; a modify, a
+  MOVE, or an ADD under the same file name (a move that also rewrote it) refuses.
+- **A HEAD moved outside a refresh** (a commit or pull in the checkout) is
+  re-read, logged and audited as `checkout_moved` by `system`.
   `GitError.transient` → 503, else 409; `GitError.public` decides whether git's
   text reaches a door that does not expose errors (it always reaches the log).
 - **Hardened git**: `core.hooksPath=/dev/null`, `GIT_TERMINAL_PROMPT=0`, batch

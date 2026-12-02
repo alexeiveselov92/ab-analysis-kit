@@ -81,9 +81,11 @@ number change).
   text reach Python objects — code execution and the server's environment. The
   sandbox refuses underscore attributes and unsafe callables; abkit's SQL
   templating needs neither, and no rendered SQL changes.
-  `*` and `**` are bounded too (a 3 GB string would otherwise be built in the
-  server). The floor is now `jinja2>=3.1.6`: older releases have published
-  sandbox escapes (CVE-2024-56326, CVE-2025-27516).
+  The floor is now `jinja2>=3.1.6`: older releases have published sandbox
+  escapes (CVE-2024-56326, CVE-2025-27516). The sandbox bounds what a template
+  can reach, not what it costs: the crudest `*` / `**` one-liners are refused,
+  but a template can still spend the server's CPU and memory while a proposal
+  is validated.
 
 ## [0.10.0] - 2026-12-01
 

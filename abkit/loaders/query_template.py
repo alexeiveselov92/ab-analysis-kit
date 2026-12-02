@@ -29,8 +29,10 @@ from jinja2.exceptions import SecurityError
 from jinja2.sandbox import SandboxedEnvironment
 
 #: The largest string or list a template's ``*`` may build, and the largest
-#: exponent of ``**``. SQL never needs either near these; a remote template
-#: that asks for ``"x" * 3*10**9`` would otherwise allocate it in the server.
+#: exponent of ``**``. SQL never needs either near these. This refuses the
+#: crudest one-liners (``"x" * 3*10**9``); it is a FLOOR, not a bound —
+#: ``ljust``, ``format`` and big-int towers still allocate, so a template's
+#: cost is not bounded in-process (m17 APP-6 named limitation).
 MAX_REPEAT_ITEMS = 1_000_000
 MAX_EXPONENT = 64
 
@@ -233,8 +235,7 @@ class QueryTemplate:
         # .system(...) }}` ran, and `os.environ` read the server's secrets. The
         # sandbox refuses underscore attributes and unsafe callables; SQL
         # templating (macros, loops, filters, the ab_* built-ins) needs none of
-        # them. It bounds what a template can REACH, not what it costs: a
-        # nested loop still burns CPU.
+        # them. It bounds what a template can REACH, not what it costs.
         env = _SqlSandbox(
             autoescape=False,  # SQL, not HTML
             trim_blocks=True,
