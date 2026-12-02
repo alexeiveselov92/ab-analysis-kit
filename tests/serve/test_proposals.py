@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import warnings
 from datetime import datetime
 from pathlib import Path
@@ -261,6 +262,31 @@ def test_a_template_cannot_reach_the_interpreter(world, tmp_path):
     )
     assert "error" in reply and "unsafe" in reply["error"]
     assert not marker.exists()
+
+
+def test_a_template_cannot_spend_the_servers_cpu(world, monkeypatch):
+    """The sandbox limits what a template REACHES; the bounded child limits
+    what it COSTS. A proposal whose assignment SQL is a CPU bomb is refused at
+    the bound, the server keeps answering, and the file is untouched."""
+    import abkit.loaders.query_template as qt
+
+    monkeypatch.setattr(qt, "DEFAULT_RENDER_BOUNDS", qt.RenderBounds(cpu_seconds=1))
+    before = source(world)
+    bomb = (
+        "{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %}"
+        "SELECT user_id, variant, exposure_ts FROM t"
+    )
+    evil = before["yaml"].replace("  query_file: sql/example_assignment.sql", f'  query: "{bomb}"')
+    started = time.monotonic()
+    reply = call(
+        world.client,
+        "propose_experiment_change",
+        {"name": EXP, "yaml": evil, "base_digest": before["digest"]},
+        who=ANALYST,
+    )
+    assert "error" in reply and "exceeded its bounds" in reply["error"]
+    assert time.monotonic() - started < 15
+    assert source(world)["digest"] == before["digest"]
 
 
 @pytest.mark.parametrize("query_file", ["/etc/hostname", "../outside.sql", "sql/nope.sql"])
@@ -1122,7 +1148,8 @@ def test_a_rename_refused_for_role_is_audited_as_denied(world):
 )
 def test_the_cheapest_allocation_one_liners_are_refused(template):
     """A floor, not a bound: ``ljust``, ``format`` and big-int towers still
-    allocate (the documented limitation; review round 3)."""
+    allocate in-process. The bound is the child process
+    (``test_a_template_cannot_spend_the_servers_cpu``)."""
     from abkit.loaders.query_template import QueryTemplate, TemplateRenderError
 
     with pytest.raises(TemplateRenderError, match="not allowed in SQL"):
@@ -1184,3 +1211,55 @@ def test_a_move_that_also_rewrites_the_file_is_still_caught(world):
     git(world.author, "push", "-q")
     reply = call(world.client, "refresh_project", {}, who=ANALYST)
     assert "deleted in this checkout and not committed" in reply["error"]
+
+
+def test_a_template_that_lands_cheap_cannot_explode_in_a_later_read(world, monkeypatch):
+    """Validation renders under a FIXTURE (`data_database` is `__data__`); a
+    template can branch on that, pass cheaply, and explode when a report
+    renders it with real values. `abk serve` bounds every render in its
+    process, so the later read is bounded too."""
+    import abkit.loaders.query_template as qt
+    from abkit.control import queries
+
+    monkeypatch.setattr(qt, "DEFAULT_RENDER_BOUNDS", qt.RenderBounds(cpu_seconds=1))
+    assert qt._PROCESS_BOUNDS is not None, "abk serve must bound every render"
+    before = source(world)
+    sleeper = (
+        "{% if data_database != '__data__' %}"
+        "{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %}"
+        "{% endif %}SELECT user_id, variant, exposure_ts FROM t"
+    )
+    landed = before["yaml"].replace(
+        "  query_file: sql/example_assignment.sql", f'  query: "{sleeper}"'
+    )
+    reply = call(
+        world.client,
+        "propose_experiment_change",
+        {"name": EXP, "yaml": landed, "base_digest": before["digest"]},
+        who=ANALYST,
+    )
+    assert "error" not in reply, reply  # cheap under the fixture: it lands
+    started = time.monotonic()
+    try:
+        queries.report_payload(world.registry.get("demo"), EXP)
+    except Exception:  # noqa: BLE001 — refusing is fine; burning CPU is not
+        pass
+    assert time.monotonic() - started < 20
+
+
+def test_a_second_change_while_one_applies_is_refused_not_queued(world):
+    handle = world.registry.get("demo")
+    before = source(world)
+    assert handle.editor_lock.acquire(timeout=5)
+    try:
+        started = time.monotonic()
+        reply = call(
+            world.client,
+            "propose_experiment_change",
+            {"name": EXP, "yaml": _bump_alpha(before["yaml"]), "base_digest": before["digest"]},
+            who=ANALYST,
+        )
+        assert "being applied" in reply["error"]
+        assert time.monotonic() - started < 5
+    finally:
+        handle.editor_lock.release()

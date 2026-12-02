@@ -15,11 +15,21 @@ would silently change the analysis window, so a collision raises
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import os
+import subprocess
+import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from jinja2 import (
+    BaseLoader,
     Environment,
     PackageLoader,
     StrictUndefined,
@@ -32,7 +42,8 @@ from jinja2.sandbox import SandboxedEnvironment
 #: exponent of ``**``. SQL never needs either near these. This refuses the
 #: crudest one-liners (``"x" * 3*10**9``); it is a FLOOR, not a bound —
 #: ``ljust``, ``format`` and big-int towers still allocate, so a template's
-#: cost is not bounded in-process (m17 APP-6 named limitation).
+#: cost is not bounded in-process. The bound is :func:`bounded_renders`: a
+#: render in a child process under rlimits.
 MAX_REPEAT_ITEMS = 1_000_000
 MAX_EXPONENT = 64
 
@@ -65,6 +76,155 @@ class _SqlSandbox(SandboxedEnvironment):
 
 class TemplateRenderError(Exception):
     """Raised for template syntax errors, undefined variables, or built-in shadowing."""
+
+
+@dataclass(frozen=True)
+class RenderBounds:
+    """What one bounded render may spend (see :func:`bounded_renders`).
+
+    SQL templating needs a few megabytes and milliseconds; these leave room
+    for a large real template and stop a hostile one long before the server
+    notices.
+    """
+
+    #: CPU seconds (``RLIMIT_CPU``) — a busy loop, a big-int tower
+    cpu_seconds: int = 5
+    #: address space (``RLIMIT_AS``) — the interpreter itself takes ~30 MB
+    memory_bytes: int = 512 * 1024 * 1024
+    #: wall-clock seconds, the backstop for a child blocked rather than busy
+    wall_seconds: float = 20.0
+    #: the rendered SQL's own size; a bigger one is refused, never returned
+    max_output_bytes: int = 2_000_000
+
+
+#: what :func:`bounded_renders` applies when given no bounds of its own
+DEFAULT_RENDER_BOUNDS = RenderBounds()
+
+_BOUNDS: ContextVar[RenderBounds | None] = ContextVar("abkit_render_bounds", default=None)
+
+#: the PROCESS-wide bounds (:func:`bound_every_render`); a scope's own win
+_PROCESS_BOUNDS: RenderBounds | None = None
+
+#: at most this many bounded children at once, process-wide: each may take its
+#: whole memory bound, so concurrent proposals and reads cannot multiply it
+MAX_CHILDREN = 4
+_CHILD_SLOTS = threading.BoundedSemaphore(MAX_CHILDREN)
+
+#: the child process's script (run BY PATH: importing ``abkit.loaders`` would
+#: import numpy and scipy into every render)
+_CHILD = Path(__file__).with_name("_render_child.py")
+
+
+@contextmanager
+def bounded_renders(bounds: RenderBounds | None = None) -> Iterator[RenderBounds]:
+    """Every :meth:`QueryTemplate.render` in this scope runs in a child process.
+
+    For a template text the server did not write: a hosted proposal's
+    assignment SQL is rendered by the §8 validation smoke (m17 APP-6). The
+    sandbox decides what a template can REACH; this decides what it can COST.
+    The child runs ``python -I`` with an EMPTY environment, so even a sandbox
+    escape would find no secret to read, under ``RLIMIT_CPU``/``RLIMIT_AS``
+    (where the platform has them) and a wall-clock timeout. Per thread
+    (a ``ContextVar``): it never leaks into another request.
+    """
+    limits = bounds or DEFAULT_RENDER_BOUNDS
+    token = _BOUNDS.set(limits)
+    try:
+        yield limits
+    finally:
+        _BOUNDS.reset(token)
+
+
+@contextmanager
+def bound_every_render(bounds: RenderBounds | None = None) -> Iterator[RenderBounds]:
+    """Bound EVERY render in this process while the scope is open.
+
+    ``abk serve`` holds it for its lifetime. A template accepted by a bounded
+    validation is not thereby harmless: it can branch on the built-ins
+    (``data_database`` is ``__data__`` only in the validation fixture) and
+    spend nothing there, then explode when a report, a plan or
+    ``get_unit_query`` renders it with real values. So on the hosted door no
+    template renders in the server process at all.
+    """
+    global _PROCESS_BOUNDS
+    previous = _PROCESS_BOUNDS
+    _PROCESS_BOUNDS = bounds or DEFAULT_RENDER_BOUNDS
+    try:
+        yield _PROCESS_BOUNDS
+    finally:
+        _PROCESS_BOUNDS = previous
+
+
+def _import_paths() -> list[str]:
+    """Where jinja and markupsafe were imported from, for the ``-I`` child: an
+    isolated interpreter ignores PYTHONPATH and the user site, and an install
+    that lives there would otherwise fail every bounded render."""
+    import jinja2
+    import markupsafe
+
+    paths = [os.path.dirname(os.path.dirname(m.__file__ or "")) for m in (jinja2, markupsafe)]
+    return list(dict.fromkeys(p for p in paths if p))
+
+
+def _render_in_child(query: str, template_globals: dict[str, Any], bounds: RenderBounds) -> str:
+    """Render *query* in a fresh, limited interpreter; its error, or its SQL."""
+    try:
+        payload = json.dumps(
+            {
+                "query": query,
+                "globals": template_globals,
+                "bounds": asdict(bounds),
+                "paths": _import_paths(),
+            }
+        )
+    except (TypeError, ValueError) as exc:  # a non-JSON built-in: a caller bug
+        raise TemplateRenderError(f"a bounded render takes JSON built-ins only: {exc}") from exc
+    if not _CHILD_SLOTS.acquire(timeout=bounds.wall_seconds):
+        raise TemplateRenderError(
+            "the server is busy rendering other SQL templates — retry in a moment"
+        )
+    try:
+        done = subprocess.run(
+            [sys.executable, "-I", str(_CHILD)],
+            input=payload,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=bounds.wall_seconds,
+            env={},
+            cwd=os.path.dirname(_CHILD),
+        )
+    except subprocess.TimeoutExpired:
+        raise TemplateRenderError(
+            f"the SQL template did not render within {bounds.wall_seconds:g}s"
+        ) from None
+    finally:
+        _CHILD_SLOTS.release()
+    reply: dict[str, Any] | None = None
+    # The child has already capped the SQL in UTF-8 bytes; JSON escaping can
+    # still grow it (a control character becomes six), hence the slack.
+    if done.returncode == 0 and len(done.stdout) <= 6 * bounds.max_output_bytes + 4096:
+        try:
+            reply = json.loads(done.stdout)
+        except ValueError:
+            reply = None
+    if not isinstance(reply, dict):
+        # killed by RLIMIT_CPU (SIGXCPU), out of address space mid-allocation,
+        # or a child that could not start at all — the operator's log says which
+        tail = (done.stderr or "").strip()[-2000:]
+        print(
+            f"abkit: a bounded SQL render failed (exit {done.returncode})"
+            + (f": {tail}" if tail else ""),
+            file=sys.stderr,
+            flush=True,
+        )
+        raise TemplateRenderError(
+            "rendering the SQL template failed or exceeded its bounds "
+            f"({bounds.cpu_seconds}s CPU, {bounds.memory_bytes // (1024 * 1024)} MB)"
+        )
+    if "error" in reply:
+        raise TemplateRenderError(str(reply["error"]))
+    return str(reply["sql"])
 
 
 #: SQL-safe formats shared by ClickHouse / PostgreSQL / MySQL
@@ -221,12 +381,14 @@ class QueryTemplate:
         ... )
     """
 
-    def __init__(self) -> None:
+    def __init__(self, loader: BaseLoader | None = None) -> None:
         # The loader is shared across renders; the Environment is rebuilt per
         # render so the ab_* built-ins can live in env.globals — plain
         # {% import 'abkit_assignment.jinja' as ab %} (no `with context`)
         # resolves names against globals, never the caller's render context.
-        self._loader = PackageLoader("abkit.loaders", "templates")
+        # (The bounded-render child passes a FileSystemLoader: PackageLoader
+        # imports the `abkit.loaders` package, i.e. numpy and scipy.)
+        self._loader = loader or PackageLoader("abkit.loaders", "templates")
 
     def _make_env(self, template_globals: dict[str, Any]) -> Environment:
         # SANDBOXED (m17 APP-6): a hosted door renders SQL a remote analyst
@@ -235,7 +397,8 @@ class QueryTemplate:
         # .system(...) }}` ran, and `os.environ` read the server's secrets. The
         # sandbox refuses underscore attributes and unsafe callables; SQL
         # templating (macros, loops, filters, the ab_* built-ins) needs none of
-        # them. It bounds what a template can REACH, not what it costs.
+        # them. It bounds what a template can REACH; what it COSTS is
+        # bounded by `bounded_renders` (a limited child process).
         env = _SqlSandbox(
             autoescape=False,  # SQL, not HTML
             trim_blocks=True,
@@ -274,6 +437,9 @@ class QueryTemplate:
                 )
             template_context.update(context)
 
+        bounds = _BOUNDS.get() or _PROCESS_BOUNDS
+        if bounds is not None:
+            return _render_in_child(query, template_context, bounds)
         try:
             env = self._make_env(template_context)
             template = env.from_string(query)
@@ -282,5 +448,8 @@ class QueryTemplate:
             raise TemplateRenderError(f"Invalid template syntax: {e.message}") from e
         except TemplateRenderError:
             raise
+        except MemoryError:
+            # its str() is empty: say what happened rather than "failed: "
+            raise TemplateRenderError("rendering the SQL template ran out of memory") from None
         except Exception as e:
             raise TemplateRenderError(f"Template rendering failed: {e}") from e

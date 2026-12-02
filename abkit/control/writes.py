@@ -669,11 +669,17 @@ def _propose(
 
     A refusal's text loses the server's absolute project path (validation
     names files by it; the hosted door does not hand out server paths).
+
+    Every SQL template the validation renders runs in a bounded child process
+    (``bounded_renders``): the proposal's assignment SQL is a remote person's
+    text, and the sandbox limits only what it can reach, not what it costs.
     """
     from abkit.control.proposals import redact_paths
+    from abkit.loaders.query_template import bounded_renders
 
     with (
         redact_paths(handle),
+        bounded_renders(),
         actions._audited(handle, actor, action, target) as audit,  # noqa: SLF001
     ):
         store = ctx.require_config_store()

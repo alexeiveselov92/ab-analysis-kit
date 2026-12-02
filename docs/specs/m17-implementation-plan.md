@@ -1187,12 +1187,22 @@ Q4); everything else shipped. Deltas from the scope above, each deliberate:
   `strip()`, a non-UTF-8 path raising outside `GitError`, a move that also
   rewrites the file — caught by its file name) and made a reload after a HEAD
   moved OUTSIDE a refresh audited and worded as such.
-- **Named limitation: the render smoke is not resource-bounded.** The sandbox
-  bounds REACH. Round 2 capped `*`/`**`; round 3 showed `ljust`, `format`,
-  `center` and big-int towers allocate gigabytes anyway, so the caps are a floor
-  against one-liners, not a bound. An analyst can spend the server's CPU and
-  memory while a proposal validates; the role lists are the trust boundary. The
-  fix is the level-2 render smoke in an rlimited subprocess — a follow-up.
+- **~~Named limitation: the render smoke is not resource-bounded.~~ Closed
+  after APP-8.** The sandbox bounds REACH. Round 2 capped `*`/`**`; round 3
+  showed `ljust`, `format`, `center` and big-int towers allocate gigabytes
+  anyway, so the caps are a floor against one-liners, not a bound. The fix:
+  inside `query_template.bounded_renders()`, which `writes._propose` enters,
+  every render runs in a child process (`python -I`, empty environment, 5 s
+  CPU, 512 MB address space, 20 s wall, 2 MB of output). The jobs a proposal
+  later runs are ordinary `abk` processes, bounded by the container.
+  Its review found the first cut bounded only the VALIDATION: a template can
+  branch on the fixture built-ins and explode in a later report or plan
+  render, so `abk serve` now bounds every render for its lifetime
+  (`bound_every_render`). It also added a 4-child semaphore, a non-waiting
+  hosted `editor_lock` (a burst of proposals queued one thread each and
+  starved every door), clamping to the host's hard limits, jinja's import
+  paths for the `-I` child, and room for JSON escaping in the size check (a
+  1.4 MB Cyrillic SQL had been refused).
 - **Named limitation:** a move upstream that also RENAMES the file and rewrites
   most of it is not recognised as resurrecting a locally deleted experiment.
 - **Refusals name files relative to the project** and drop the dashboard's

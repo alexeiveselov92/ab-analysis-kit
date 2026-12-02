@@ -631,7 +631,14 @@ def _edit(handle: ProjectHandle, what: str, action: Callable[[], Any]) -> Any:
     a read-only ``experiments/`` would be reported as a spawn failure. A
     server-side ``OSError`` stays unexpected (a ``RuntimeError``).
     """
-    with handle.editor_lock:
+    # The hosted handle never waits (APP-4's `pool_wait`): a second change while
+    # one validates is refused at once. Queuing them would hold a request
+    # thread per waiter, and a burst of proposals would exhaust the door.
+    if not handle.editor_lock.acquire(blocking=handle.pool_wait):
+        raise ConflictError(
+            f"another change to project {handle.name!r} is being applied — retry in a moment"
+        )
+    try:
         try:
             return action()
         except ControlError:
@@ -642,6 +649,8 @@ def _edit(handle: ProjectHandle, what: str, action: Callable[[], Any]) -> Any:
             raise RuntimeError(
                 f"could not {what} under {handle.project_root}: {type(exc).__name__}: {exc}"
             ) from exc
+    finally:
+        handle.editor_lock.release()
 
 
 def _refuse_truncated(path: Path, max_bytes: int) -> None:
