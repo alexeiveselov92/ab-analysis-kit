@@ -53,7 +53,10 @@ if TYPE_CHECKING:
     from abkit.tuning.config_files import ConfigWrite
     from abkit.tuning.jobs import Job
 
-Outcome = Literal["ok", "refused", "error"]
+#: ``denied`` is a caller the door would not let act at all — no identity, or
+#: not the role (m17 APP-5); ``refused`` is the layer's own refusal of an action
+#: the caller was allowed to attempt.
+Outcome = Literal["ok", "refused", "denied", "error"]
 
 
 @dataclass(frozen=True)
@@ -129,6 +132,7 @@ def spawn_run(
     metric: str | None,
     *,
     prefix: Sequence[str],
+    gate: Callable[[], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """``abk run`` on one experiment, or on ONE of its metrics.
 
@@ -151,23 +155,92 @@ def spawn_run(
             profile=handle.profile_name,
             prefix=prefix,
         )
-        job = _spawn_pipeline(handle, "run", argv, experiment.name, prefix)
+        job = _spawn_pipeline(handle, "run", argv, experiment.name, prefix, actor, gate, audit)
         audit["job_id"] = job.id
         return {"job_id": job.id}
 
 
+def spawn_validate(
+    handle: ProjectHandle,
+    actor: Actor,
+    name: str,
+    metric: str | None,
+    *,
+    prefix: Sequence[str],
+    gate: Callable[[], dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    """``abk validate`` on one experiment, or on ONE of its metrics (m17 APP-5).
+
+    The A/A matrix takes its OWN lock in the child (``process_type='validate'``),
+    exactly as typed; nothing here takes one.
+    """
+    with _audited(handle, actor, "validate", name) as audit:
+        audit["metric"] = metric
+        experiment_path, experiment = handle.require_experiment(name)
+        if metric is not None and not experiment.declares_metric(metric):
+            declared = ", ".join(comparison.metric for comparison in experiment.comparisons)
+            raise InvalidRequestError(
+                f"'{metric}' is not a configured comparison of "
+                f"'{experiment.name}' (have: {declared})"
+            )
+        argv = commands.validate_argv(
+            select=_selector(handle, experiment_path, experiment),
+            metric=metric,
+            profile=handle.profile_name,
+            prefix=prefix,
+        )
+        job = _spawn_pipeline(handle, "validate", argv, experiment.name, prefix, actor, gate, audit)
+        audit["job_id"] = job.id
+        return {"job_id": job.id}
+
+
+def spawn_clean_preview(
+    handle: ProjectHandle,
+    actor: Actor,
+    name: str,
+    *,
+    prefix: Sequence[str],
+    gate: Callable[[], dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    """``abk clean`` WITHOUT ``--execute`` — the CLI's own dry run (m17 APP-5).
+
+    The preview half of the two-step clean: what the job prints is exactly
+    what ``clean`` would prune, because it is the same command.
+    """
+    return _spawn_simple(
+        handle,
+        actor,
+        name,
+        "clean",
+        commands.clean_preview_argv,
+        prefix,
+        action="preview_clean",
+        gate=gate,
+    )
+
+
 def spawn_unlock(
-    handle: ProjectHandle, actor: Actor, name: str, *, prefix: Sequence[str]
+    handle: ProjectHandle,
+    actor: Actor,
+    name: str,
+    *,
+    prefix: Sequence[str],
+    gate: Callable[[], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """``abk unlock`` on one experiment."""
-    return _spawn_simple(handle, actor, name, "unlock", commands.unlock_argv, prefix)
+    return _spawn_simple(handle, actor, name, "unlock", commands.unlock_argv, prefix, gate=gate)
 
 
 def spawn_clean(
-    handle: ProjectHandle, actor: Actor, name: str, *, prefix: Sequence[str]
+    handle: ProjectHandle,
+    actor: Actor,
+    name: str,
+    *,
+    prefix: Sequence[str],
+    gate: Callable[[], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """``abk clean --execute`` on one experiment (the door owns the confirmation)."""
-    return _spawn_simple(handle, actor, name, "clean", commands.clean_argv, prefix)
+    return _spawn_simple(handle, actor, name, "clean", commands.clean_argv, prefix, gate=gate)
 
 
 def _spawn_simple(
@@ -177,15 +250,18 @@ def _spawn_simple(
     kind: str,
     build_argv: Callable[..., list[str]],
     prefix: Sequence[str],
+    *,
+    action: str | None = None,
+    gate: Callable[[], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
-    with _audited(handle, actor, kind, name) as audit:
+    with _audited(handle, actor, action or kind, name) as audit:
         experiment_path, experiment = handle.require_experiment(name)
         argv = build_argv(
             select=_selector(handle, experiment_path, experiment),
             profile=handle.profile_name,
             prefix=prefix,
         )
-        job = _spawn_pipeline(handle, kind, argv, experiment.name, prefix)
+        job = _spawn_pipeline(handle, kind, argv, experiment.name, prefix, actor, gate, audit)
         audit["job_id"] = job.id
         return {"job_id": job.id}
 
@@ -204,8 +280,16 @@ def _spawn_pipeline(
     argv: list[str],
     experiment: str,
     prefix: Sequence[str],
+    actor: Actor | None = None,
+    gate: Callable[[], dict[str, Any] | None] | None = None,
+    audit: dict[str, Any] | None = None,
 ) -> Job:
     """Spawn a one-at-a-time job, or refuse with a :class:`ConflictError`.
+
+    *gate* (the hosted door's, m17 APP-5) runs immediately before the spawn and
+    INSIDE the caller's audit: it may refuse (a ``ControlError``, audited
+    ``refused``) or fail (audited ``error``), and what it returns is added to
+    the audit row's detail.
 
     ``spawn_pipeline`` decides that atomically, so an advisory busy chip a
     client polls can be stale without letting two runs start. A registry that
@@ -219,6 +303,10 @@ def _spawn_pipeline(
     """
     from abkit.tuning.jobs import JobManagerClosed
 
+    if gate is not None:
+        extra = gate()
+        if extra and audit is not None:
+            audit.update(extra)
     try:
         job = handle.jobs.spawn_pipeline(
             kind,
@@ -227,6 +315,7 @@ def _spawn_pipeline(
             cwd=handle.project_root,
             env=commands.subprocess_env(),
             experiment=experiment,
+            meta={"actor": actor.identity, "via": actor.via} if actor is not None else None,
         )
     except JobManagerClosed as exc:
         raise UnavailableError(str(exc)) from exc

@@ -480,3 +480,72 @@ class TestMetricOption:
         result = runner.invoke(cli, ["run", "--help"])
         assert result.exit_code == 0
         assert "--metric" in result.output
+
+
+class TestResultLine:
+    """m17 §0.2 point 4: one machine-readable line per experiment, only on demand."""
+
+    def test_off_by_default_and_on_with_the_switch(self, monkeypatch):
+        from abkit.cli._output import RESULT_LINE_PREFIX, echo_result_line
+
+        lines: list[str] = []
+        monkeypatch.setattr(
+            "abkit.cli._output.click.echo", lambda text="", **_k: lines.append(text)
+        )
+        monkeypatch.delenv("ABK_RESULT_LINE", raising=False)
+        echo_result_line("run", "exp", "locked")
+        assert lines == []
+        monkeypatch.setenv("ABK_RESULT_LINE", "1")
+        echo_result_line("run", "exp", "locked", results_written=0)
+        [line] = lines
+        assert line.startswith(RESULT_LINE_PREFIX)
+        import json
+
+        assert json.loads(line[len(RESULT_LINE_PREFIX) :]) == {
+            "command": "run",
+            "experiment": "exp",
+            "status": "locked",
+            "results_written": 0,
+        }
+
+    def test_the_control_layer_parses_the_same_prefix(self):
+        from abkit.cli._output import RESULT_LINE_PREFIX
+        from abkit.control.platform import RESULT_LINE_PREFIX as PARSED
+
+        assert RESULT_LINE_PREFIX == PARSED
+
+
+class TestResultLineEndToEnd:
+    def test_a_locked_run_says_locked_while_exiting_zero(self, project, warehouse, monkeypatch):
+        """The case the line exists for: exit 0, and yet nothing was computed."""
+        import json
+
+        from abkit.cli._output import RESULT_LINE_PREFIX
+        from abkit.database.internal_tables import InternalTablesManager
+
+        monkeypatch.setenv("ABK_RESULT_LINE", "1")
+        tables = InternalTablesManager(warehouse)
+        tables.ensure_tables()
+        tables.acquire_lock("signup_test")
+        result = runner.invoke(cli, ["run", "--select", "signup_test"])
+        assert result.exit_code == 0
+        lines = [ln for ln in result.output.splitlines() if ln.startswith(RESULT_LINE_PREFIX)]
+        assert [json.loads(ln[len(RESULT_LINE_PREFIX) :])["status"] for ln in lines] == ["locked"]
+
+    def test_a_completed_run_says_completed(self, project, warehouse, monkeypatch):
+        import json
+
+        from abkit.cli._output import RESULT_LINE_PREFIX
+
+        monkeypatch.setenv("ABK_RESULT_LINE", "1")
+        result = runner.invoke(cli, ["run", "--select", "signup_test"])
+        [line] = [ln for ln in result.output.splitlines() if ln.startswith(RESULT_LINE_PREFIX)]
+        payload = json.loads(line[len(RESULT_LINE_PREFIX) :])
+        assert payload["status"] == "completed" and payload["results_written"] > 0
+
+    def test_without_the_switch_the_output_has_no_result_line(
+        self, project, warehouse, monkeypatch
+    ):
+        monkeypatch.delenv("ABK_RESULT_LINE", raising=False)
+        result = runner.invoke(cli, ["run", "--select", "signup_test"])
+        assert "::abk-result::" not in result.output

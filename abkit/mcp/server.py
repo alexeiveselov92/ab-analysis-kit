@@ -32,6 +32,7 @@ from __future__ import annotations
 import io
 import os
 import sys
+import threading
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -101,12 +102,15 @@ def build_server(
     door: Door = "stdio",
     policy: CallPolicy | None = None,
     files_root: str | Path | None = None,
+    writes: Any = None,
     **fastmcp_settings: Any,
 ) -> FastMCP:
     """A FastMCP server serving exactly the tools *door* is declared for.
 
     *policy* bounds and attributes each call (the hosted door's). *files_root*
     confines the stdio door's local file tools (default: the cwd at build).
+    *writes* (an ``abkit.control.writes.WriteContext``) registers the write set
+    (APP-5) — only the hosted door passes one, and only under --enable-writes.
     *fastmcp_settings* go to FastMCP itself (the hosted door's stateless HTTP
     transport).
     """
@@ -132,7 +136,9 @@ def build_server(
                 f"internal error ({type(exc).__name__}) — the server log has the details"
             ) from exc
 
-    async def run(tool: str, thunk: Callable[[], Any]) -> Any:
+    async def run(
+        tool: str, thunk: Callable[[], Any], cancelled: threading.Event | None = None
+    ) -> Any:
         # Off the event loop: FastMCP runs a SYNC tool inline, so a slow plan
         # would stall pings and cancellation for the whole session.
         who = policy.identity()
@@ -167,6 +173,16 @@ def build_server(
             # Only the deadline can land here: a TimeoutError raised INSIDE the
             # work (a driver's socket timeout) is already a ToolError — `call`
             # maps every exception the thunk raises.
+            if cancelled is not None:
+                # A WRITE: the abandoned thread may be past its last check and
+                # spawning right now. Tell it to stop if it is not, and tell the
+                # caller the truth — "retry" could repeat a destructive action
+                # (m17 D12, review #10).
+                cancelled.set()
+                raise ToolError(
+                    f"{tool} did not finish within {policy.timeout:g}s — it MAY already "
+                    "have started a job: check list_jobs before retrying"
+                ) from exc
             raise ToolError(
                 f"{tool} did not finish within {policy.timeout:g}s — narrow the request "
                 "(one metric, a shorter window) and retry"
@@ -351,6 +367,57 @@ def build_server(
             ),
         )
 
+    from abkit.control import writes as write_ops  # noqa: PLC0415
+
+    def write(
+        tool: str, fn: Callable[..., Any], project: str | None, *args: Any, **kwargs: Any
+    ) -> Any:
+        who = policy.identity()
+        cancelled = threading.Event()
+        return run(
+            tool,
+            lambda: fn(handle(project), writes, who, *args, cancelled=cancelled, **kwargs),
+            cancelled,
+        )
+
+    def read(tool: str, fn: Callable[..., Any], project: str | None, *args: Any) -> Any:
+        who = policy.identity()
+        return run(tool, lambda: fn(handle(project), writes, who, *args))
+
+    async def run_experiment(
+        name: str, metric: str | None = None, project: str | None = None
+    ) -> dict[str, Any]:
+        return await write("run_experiment", write_ops.run_experiment, project, name, metric)
+
+    async def run_validate(
+        name: str, metric: str | None = None, project: str | None = None
+    ) -> dict[str, Any]:
+        return await write("run_validate", write_ops.run_validate, project, name, metric)
+
+    async def preview_unlock(
+        name: str, abandon_jobs: list[str] | None = None, project: str | None = None
+    ) -> dict[str, Any]:
+        return await read("preview_unlock", write_ops.preview_unlock, project, name, abandon_jobs)
+
+    async def unlock(name: str, confirm_token: str, project: str | None = None) -> dict[str, Any]:
+        return await write("unlock", write_ops.unlock, project, name, confirm_token)
+
+    async def preview_clean(
+        name: str, abandon_jobs: list[str] | None = None, project: str | None = None
+    ) -> dict[str, Any]:
+        return await write(
+            "preview_clean", write_ops.preview_clean, project, name, abandon_jobs=abandon_jobs
+        )
+
+    async def clean(name: str, confirm_token: str, project: str | None = None) -> dict[str, Any]:
+        return await write("clean", write_ops.clean, project, name, confirm_token)
+
+    async def get_job(job_id: str, project: str | None = None) -> dict[str, Any]:
+        return await read("get_job", write_ops.get_job, project, job_id)
+
+    async def list_jobs(limit: int = 20, project: str | None = None) -> dict[str, Any]:
+        return await read("list_jobs", write_ops.list_jobs, project, limit)
+
     implementations: dict[str, Callable[..., Any]] = {
         fn.__name__: fn
         for fn in (
@@ -371,9 +438,17 @@ def build_server(
             get_file_info,
             query_file_comparison,
             query_file_segments,
+            run_experiment,
+            run_validate,
+            preview_unlock,
+            unlock,
+            preview_clean,
+            clean,
+            get_job,
+            list_jobs,
         )
     }
-    for declaration in for_door(door):
+    for declaration in for_door(door, writes=writes is not None):
         implementation = implementations.get(declaration.name)
         if implementation is None:
             raise McpDependencyMissing(  # a table/door mismatch is a packaging bug
@@ -385,7 +460,7 @@ def build_server(
             description=declaration.description,
             annotations=ToolAnnotations(
                 readOnlyHint=declaration.read,
-                destructiveHint=False,
+                destructiveHint=declaration.destructive,
                 openWorldHint=False,
             ),
         )

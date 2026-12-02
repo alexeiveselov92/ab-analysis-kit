@@ -12,6 +12,7 @@ def run_serve_command(**options: Any) -> None:
     from abkit.serve.errors import ServeError
     from abkit.serve.server import run_serve
     from abkit.serve.settings import (
+        CONFIRM_SECRET_ENV,
         MCP_TOKEN_ENV,
         SETTINGS_SECRET_ENV,
         WEB_TOKEN_ENV,
@@ -28,6 +29,7 @@ def run_serve_command(**options: Any) -> None:
             mcp_token=token_from_env(MCP_TOKEN_ENV),
             web_token=token_from_env(WEB_TOKEN_ENV),
             settings_secret=token_from_env(SETTINGS_SECRET_ENV),
+            confirm_secret=token_from_env(CONFIRM_SECRET_ENV),
             **options,
         )
         run_serve(settings)

@@ -99,13 +99,32 @@ _MAX_JOBS = 20
 # Grace period between SIGTERM and SIGKILL when stopping a job.
 _STOP_GRACE_SECONDS = 5.0
 
-#: Job kinds the dashboard spawns (abkit CLI verbs; DASH-1 step 1).
-JOB_KINDS = frozenset({"run", "unlock", "clean", "explore"})
+#: Job kinds the dashboard spawns (abkit CLI verbs; DASH-1 step 1), plus
+#: ``validate`` for the hosted door's ``run_validate`` (m17 APP-5).
+JOB_KINDS = frozenset({"run", "unlock", "clean", "explore", "validate"})
 #: The kinds that serialize against each other: they all mutate the same
 #: DB-level state, so the cockpit only ever lets one of them run at a time.
 #: ``explore`` is deliberately absent (DASH-1 step 3) — it only reads results
 #: and writes YAML on an explicit Apply.
-PIPELINE_KINDS = frozenset({"run", "unlock", "clean"})
+PIPELINE_KINDS = frozenset({"run", "unlock", "clean", "validate"})
+
+#: Callbacks a registry can carry (m17 APP-5). All three run on the job's PUMP
+#: thread — the one thread that writes a job's state — so a persisted record
+#: written from them is strictly ordered: "running" can never land after
+#: "done", which a write from the request thread could (a fast-failing child
+#: finishes before the spawning call returns).
+JobHook = Callable[["Job"], None]
+LineHook = Callable[["Job", str], None]
+#: ``on_create(job_id, kind, label, experiment, meta)`` runs on the SPAWNING
+#: thread BEFORE the child exists; raising aborts the spawn (nothing runs). It
+#: is how a persisted record lands first — so a fast child's terminal write can
+#: never precede it, and a record that cannot be written means no job at all.
+CreateHook = Callable[[str, str, str, "str | None", dict[str, Any]], None]
+#: ``on_abort(job_id, error)``: the spawn failed after ``on_create`` succeeded.
+AbortHook = Callable[[str, BaseException], None]
+#: How long :meth:`JobManager.shutdown` waits for the pump threads to finish
+#: their ``on_finish`` (a persisted terminal record) after the children exit.
+_PUMP_JOIN_SECONDS = 10.0
 
 
 class JobManagerClosed(RuntimeError):
@@ -179,11 +198,32 @@ class Job:
     url: str | None = None
     finished_at: int | None = None
     stop_requested: bool = False
+    #: What the spawner knew (who asked, through which door). Set BEFORE the
+    #: pump starts, so an ``on_start`` hook can persist it (m17 APP-5).
+    meta: dict[str, Any] = field(default_factory=dict)
+    pump: threading.Thread | None = None
 
 
-def _pump(job: Job) -> None:
+def _call(hook: Callable[..., None] | None, *args: Any) -> None:
+    """Run a registry hook; a hook that raises must never kill the pump (the
+    child would block on a full pipe and its state would never settle)."""
+    if hook is None:
+        return
+    try:
+        hook(*args)
+    except Exception:  # noqa: BLE001 - the hook's owner logs its own failures
+        pass
+
+
+def _pump(
+    job: Job,
+    on_start: JobHook | None = None,
+    on_line: LineHook | None = None,
+    on_finish: JobHook | None = None,
+) -> None:
     """Read *job*'s merged stdout line by line into its buffer until it exits."""
     assert job.proc.stdout is not None
+    _call(on_start, job)
     try:
         for raw_line in job.proc.stdout:
             line = raw_line.rstrip("\n")
@@ -193,6 +233,7 @@ def _pump(job: Job) -> None:
                     job.lines.pop(0)
                     job.dropped += 1
                     job.truncated = True
+            _call(on_line, job, line)
     finally:
         returncode = job.proc.wait()
         with job.lock:
@@ -207,12 +248,34 @@ def _pump(job: Job) -> None:
             else:
                 job.status = "done" if returncode == 0 else "failed"
             job.finished_at = _now_ms()
+        _call(on_finish, job)
 
 
 class JobManager:
     """In-memory registry of spawned CLI subprocesses (last :data:`_MAX_JOBS`)."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        id_bytes: int = 4,
+        on_start: JobHook | None = None,
+        on_line: LineHook | None = None,
+        on_finish: JobHook | None = None,
+        on_create: CreateHook | None = None,
+        on_abort: AbortHook | None = None,
+        env_extra: dict[str, str] | None = None,
+    ) -> None:
+        self._on_create = on_create
+        self._on_abort = on_abort
+        #: Added to every spawned child's environment (the hosted door's
+        #: ``ABK_RESULT_LINE=1``); the dashboard passes none, so its job logs
+        #: are unchanged.
+        self._env_extra = dict(env_extra or {})
+        #: Job ids are ``token_hex(id_bytes)``. The dashboard's 4 bytes are
+        #: unique within its 20-job window; a hosted door's ids are persisted
+        #: and must not collide across replicas or history (m17 D13: 16).
+        self._id_bytes = id_bytes
+        self._hooks = (on_start, on_line, on_finish)
         self._lock = threading.Lock()
         # Serializes every check-and-spawn: the one-at-a-time pipeline gate
         # (spawn_pipeline, run/unlock/clean) and the per-experiment explore
@@ -237,6 +300,7 @@ class JobManager:
         cwd: Path,
         env: dict[str, str],
         experiment: str | None = None,
+        meta: dict[str, Any] | None = None,
     ) -> Job:
         """Start *argv* as a subprocess and begin pumping its output.
 
@@ -255,28 +319,36 @@ class JobManager:
         """
         if kind not in JOB_KINDS:
             raise ValueError(f"unknown job kind {kind!r} (expected one of {sorted(JOB_KINDS)})")
-        proc = subprocess.Popen(
-            argv,
-            cwd=str(cwd),
-            env=env,
-            # Never the cockpit's own stdin (module docstring): a prompting child
-            # would silently eat the operator's terminal input. EOF makes it
-            # fail loudly instead.
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-            bufsize=1,
-        )
+        job_id = secrets.token_hex(self._id_bytes)
+        if self._on_create is not None:
+            self._on_create(job_id, kind, label, experiment, dict(meta or {}))
+        try:
+            proc = subprocess.Popen(
+                argv,
+                cwd=str(cwd),
+                env={**env, **self._env_extra},
+                # Never the cockpit's own stdin (module docstring): a prompting
+                # child would silently eat the operator's terminal input. EOF
+                # makes it fail loudly instead.
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+                bufsize=1,
+            )
+        except BaseException as exc:
+            _call(self._on_abort, job_id, exc)
+            raise
         job = Job(
-            id=secrets.token_hex(4),
+            id=job_id,
             kind=kind,
             label=label,
             argv=list(argv),
             proc=proc,
             started_at=_now_ms(),
             experiment=experiment,
+            meta=dict(meta or {}),
         )
         with self._lock:
             closed = self._closed
@@ -297,11 +369,14 @@ class JobManager:
                             break
         if closed:
             _terminate_and_reap(proc)
-            raise JobManagerClosed(
+            error = JobManagerClosed(
                 f"the job registry is shut down; {kind!r} was not started "
                 "(its process has been terminated)"
             )
-        threading.Thread(target=_pump, args=(job,), daemon=True).start()
+            _call(self._on_abort, job_id, error)
+            raise error
+        job.pump = threading.Thread(target=_pump, args=(job, *self._hooks), daemon=True)
+        job.pump.start()
         return job
 
     def get(self, job_id: str) -> Job | None:
@@ -384,6 +459,7 @@ class JobManager:
         cwd: Path,
         env: dict[str, str],
         experiment: str | None = None,
+        meta: dict[str, Any] | None = None,
     ) -> Job | None:
         """Atomically spawn a pipeline job, or return ``None`` if one is running.
 
@@ -414,7 +490,7 @@ class JobManager:
         with self._gate:
             if self.pipeline_active():
                 return None
-            return self.spawn(kind, label, argv, cwd=cwd, env=env, experiment=experiment)
+            return self.spawn(kind, label, argv, cwd=cwd, env=env, experiment=experiment, meta=meta)
 
     def spawn_deduped(
         self,
@@ -588,3 +664,11 @@ class JobManager:
                     job.proc.kill()
                 except Exception:
                     pass
+        # Wait for the pumps too: a child that has exited may still have its
+        # ``on_finish`` (a persisted terminal record) in flight, and whoever
+        # closes the store next must not cut it off — a record left "running"
+        # blocks clean/unlock on every replica (m17 APP-5 review).
+        join_deadline = time.monotonic() + _PUMP_JOIN_SECONDS
+        for job in jobs:
+            if job.pump is not None:
+                job.pump.join(timeout=max(0.0, join_deadline - time.monotonic()))

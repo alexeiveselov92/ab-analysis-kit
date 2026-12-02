@@ -427,3 +427,106 @@ INTERNAL_TABLES = {
     TABLE_TASKS: get_tasks_table_model,
     TABLE_NOTIFY_STATES: get_notify_states_table_model,
 }
+
+
+# ── the platform's own tables (m17 D13, APP-5) ───────────────────────────────
+#
+# A SEPARATE registry, on purpose:
+# - they are created only by `abk serve --enable-writes`, never by
+#   `ensure_tables()` — a project that never hosts writes never grows them;
+# - they stay out of EXPERIMENT_KEYED_TABLES, so `abk clean` never touches the
+#   audit trail of the very action that ran it.
+
+MAX_PROJECT_NAME_LENGTH = 128
+MAX_IDENTITY_LENGTH = 320  # an email address, the longest a gateway sends
+
+
+def get_jobs_table_model() -> TableModel:
+    """``_ab_jobs`` — one row per hosted job, readable from any replica.
+
+    ONE writer per job: every write comes from the replica that spawned it, on
+    the job's pump thread, so "running" can never land after "done". Written
+    through ``upsert_record`` (delete + insert), so neither PostgreSQL's
+    overwrite-on-``<=`` nor ClickHouse's arbitrary pick among equal versions
+    can resurrect a stale state (m17 review #9); readers still take the
+    freshest ``updated_at`` for ClickHouse's pre-merge duplicates.
+
+    ``outcome`` is the CLI's own per-experiment verdict, parsed from its
+    ``::abk-result::`` line — ``locked`` included, which an exit code cannot
+    say (a locked ``abk run`` exits 0).
+    """
+    return TableModel(
+        columns=[
+            ColumnDefinition("project", "String", max_length=MAX_PROJECT_NAME_LENGTH),
+            ColumnDefinition("job_id", "String", max_length=32),
+            ColumnDefinition("kind", "String", max_length=32),
+            ColumnDefinition(
+                "experiment",
+                "Nullable(String)",
+                nullable=True,
+                max_length=MAX_EXPERIMENT_NAME_LENGTH,
+            ),
+            ColumnDefinition(
+                "actor", "Nullable(String)", nullable=True, max_length=MAX_IDENTITY_LENGTH
+            ),
+            ColumnDefinition("via", "String", max_length=16),
+            ColumnDefinition("status", "String", max_length=16),
+            ColumnDefinition("outcome", "Nullable(String)", nullable=True, max_length=16),
+            ColumnDefinition("results", "Nullable(String)", nullable=True),
+            ColumnDefinition("returncode", "Nullable(Int32)", nullable=True),
+            ColumnDefinition("label", "String"),
+            ColumnDefinition("replica", "String", max_length=255),
+            ColumnDefinition("log_tail", "Nullable(String)", nullable=True),
+            ColumnDefinition("started_at", "DateTime64(3, 'UTC')"),
+            ColumnDefinition("finished_at", "Nullable(DateTime64(3, 'UTC'))", nullable=True),
+            ColumnDefinition("updated_at", "DateTime64(3, 'UTC')"),
+        ],
+        primary_key=["project", "job_id"],
+        engine="ReplacingMergeTree(updated_at)",
+        order_by=["project", "job_id"],
+        version_column="updated_at",
+    )
+
+
+def get_audit_log_table_model() -> TableModel:
+    """``_ab_audit_log`` — one row per write ATTEMPT: ok, denied or error.
+
+    Append-only: an event is never rewritten, so it carries no version column.
+    ``denied`` is a caller without an identity or without the role; a
+    ``refused`` action (an unknown experiment, a busy pipeline) is the layer's
+    own refusal. ``detail`` is JSON (a ``job_id``, a metric).
+    """
+    return TableModel(
+        columns=[
+            ColumnDefinition("event_id", "String", max_length=32),
+            ColumnDefinition("project", "String", max_length=MAX_PROJECT_NAME_LENGTH),
+            ColumnDefinition("at", "DateTime64(3, 'UTC')"),
+            ColumnDefinition(
+                "actor", "Nullable(String)", nullable=True, max_length=MAX_IDENTITY_LENGTH
+            ),
+            ColumnDefinition("via", "String", max_length=16),
+            ColumnDefinition("action", "String", max_length=64),
+            ColumnDefinition(
+                "target",
+                "Nullable(String)",
+                nullable=True,
+                max_length=MAX_EXPERIMENT_NAME_LENGTH,
+            ),
+            ColumnDefinition("outcome", "String", max_length=16),
+            ColumnDefinition("error", "Nullable(String)", nullable=True),
+            ColumnDefinition("detail", "Nullable(String)", nullable=True),
+        ],
+        primary_key=["event_id"],
+        engine="MergeTree",
+        order_by=["project", "at", "event_id"],
+    )
+
+
+TABLE_JOBS = "_ab_jobs"
+TABLE_AUDIT_LOG = "_ab_audit_log"
+
+#: Created only by ``abk serve --enable-writes`` (see the section comment).
+PLATFORM_TABLES = {
+    TABLE_JOBS: get_jobs_table_model,
+    TABLE_AUDIT_LOG: get_audit_log_table_model,
+}

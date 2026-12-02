@@ -50,6 +50,11 @@ class ToolDecl:
     #: Reads the warehouse beyond the persisted rows (a population render, a
     #: cohort snapshot). The hosted door rate-limits these per identity (D4).
     warehouse_cost: bool = False
+    #: Registered only when the server runs with ``--enable-writes`` (APP-5):
+    #: every write, and the job reads that only make sense beside them.
+    writes: bool = False
+    #: Removes data or force-releases a lock — the MCP ``destructiveHint``.
+    destructive: bool = False
 
 
 BOTH: frozenset[Door] = frozenset({"stdio", "hosted"})
@@ -63,6 +68,13 @@ _EXPLORATORY = (
     "(that is get_readout's)."
 )
 _FILES = " `path` is relative to the server's files root (or absolute inside it)."
+#: The writes run on the hosted door only: a write needs a person (an identity)
+#: and a role, and the stdio door has neither (D5).
+HOSTED: frozenset[Door] = frozenset({"hosted"})
+_JOB = (
+    " Starts a real `abk` process and returns its `job_id` at once; poll get_job. "
+    "Needs an identity and the {role} role; audited." + _PROJECT
+)
 
 TOOLS: tuple[ToolDecl, ...] = (
     ToolDecl(
@@ -245,14 +257,97 @@ TOOLS: tuple[ToolDecl, ...] = (
         BOTH,
         warehouse_cost=True,
     ),
+    ToolDecl(
+        "run_experiment",
+        "`abk run` on one experiment (`name`), or on one of its comparisons (`metric`)."
+        + _JOB.format(role="analyst"),
+        False,
+        "analyst",
+        HOSTED,
+        writes=True,
+    ),
+    ToolDecl(
+        "run_validate",
+        "`abk validate` — the A/A calibration matrix — on one experiment (`name`), or "
+        "one comparison (`metric`)." + _JOB.format(role="analyst"),
+        False,
+        "analyst",
+        HOSTED,
+        writes=True,
+    ),
+    ToolDecl(
+        "preview_unlock",
+        "Step one of unlock: the experiment's run and validate locks as they stand, "
+        "the jobs that would block it, and a `confirm_token` (valid 10 minutes, once, "
+        "for you, this experiment and this action only). A blocking job whose replica "
+        "is gone can be named in `abandon_jobs`: confirming then closes it as abandoned. "
+        "Needs the operator role; audited." + _PROJECT,
+        False,
+        "operator",
+        HOSTED,
+        writes=True,
+    ),
+    ToolDecl(
+        "unlock",
+        "Step two: force-release the experiment's locks, with the `confirm_token` "
+        "preview_unlock issued. Refused while any job of the project runs."
+        + _JOB.format(role="operator"),
+        False,
+        "operator",
+        HOSTED,
+        writes=True,
+        destructive=True,
+    ),
+    ToolDecl(
+        "preview_clean",
+        "Step one of clean: runs `abk clean` WITHOUT --execute as a job (its log lists "
+        "exactly what clean would prune) and returns a `confirm_token` (valid 10 "
+        "minutes, once). `abandon_jobs` as for preview_unlock. Needs the admin role; "
+        "audited." + _PROJECT,
+        False,
+        "admin",
+        HOSTED,
+        writes=True,
+    ),
+    ToolDecl(
+        "clean",
+        "Step two: `abk clean --execute` on the experiment, with the `confirm_token` "
+        "preview_clean issued. Refused while any job of the project runs."
+        + _JOB.format(role="admin"),
+        False,
+        "admin",
+        HOSTED,
+        writes=True,
+        destructive=True,
+    ),
+    ToolDecl(
+        "get_job",
+        "One job's record, from any replica: kind, who ran it, status, `outcome` (the "
+        "CLI's own per-experiment status — `locked` means it computed nothing), exit "
+        "code and the tail of its log (shown to whoever ran it and to admins; withheld "
+        "from others, since it can quote SQL). Needs the analyst role." + _PROJECT,
+        True,
+        "analyst",
+        HOSTED,
+        writes=True,
+    ),
+    ToolDecl(
+        "list_jobs",
+        "The project's most recent jobs (≤ `limit`, default 20), newest first, "
+        "without logs. Needs the analyst role." + _PROJECT,
+        True,
+        "analyst",
+        HOSTED,
+        writes=True,
+    ),
 )
 
 BY_NAME: dict[str, ToolDecl] = {tool.name: tool for tool in TOOLS}
 
 
-def for_door(door: Door) -> tuple[ToolDecl, ...]:
-    """The tools *door* serves, in table order."""
-    return tuple(tool for tool in TOOLS if door in tool.doors)
+def for_door(door: Door, *, writes: bool = False) -> tuple[ToolDecl, ...]:
+    """The tools *door* serves, in table order (the write set only with *writes*)."""
+    return tuple(tool for tool in TOOLS if door in tool.doors and (writes or not tool.writes))
 
 
 def naming_violations(tools: tuple[ToolDecl, ...]) -> list[str]:

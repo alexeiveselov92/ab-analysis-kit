@@ -169,3 +169,28 @@ def echo_done(summary: str) -> None:
     """The closing ``Done. …`` summary (cyan, bold), preceded by a blank line."""
     click.echo()
     click.echo(click.style(f"Done. {summary}", fg="cyan", bold=True))
+
+
+#: The environment switch behind :func:`echo_result_line` (m17 §0.2 point 4).
+RESULT_LINE_ENV = "ABK_RESULT_LINE"
+#: What a machine-readable result line starts with; a launcher parses lines
+#: that start with exactly this and ignores every other line of the log.
+RESULT_LINE_PREFIX = "::abk-result::"
+
+
+def echo_result_line(command: str, experiment: str, status: str, **extra: object) -> None:
+    """One machine-readable outcome line, only when ``ABK_RESULT_LINE=1``.
+
+    A ``locked`` run exits 0 (it prints a no-op line and raises only on
+    ``failed``), so a launcher reading the exit code would report a job that
+    collided with another one as a green success that computed nothing — the
+    m11 empty-selection lesson again. The line carries the per-experiment
+    status, ``locked`` included. Off by default: the human output is unchanged.
+    """
+    import json
+    import os
+
+    if os.environ.get(RESULT_LINE_ENV) != "1":
+        return
+    payload = {"command": command, "experiment": experiment, "status": status, **extra}
+    click.echo(RESULT_LINE_PREFIX + json.dumps(payload, sort_keys=True, default=str))

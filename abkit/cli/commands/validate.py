@@ -28,6 +28,7 @@ from abkit.cli._output import (
     echo_done,
     echo_error,
     echo_noop,
+    echo_result_line,
     echo_tree,
 )
 from abkit.cli.commands._context import load_project_context
@@ -129,6 +130,7 @@ def run_validate(
             notify_channels,
             context.project.name,
         )
+        echo_result_line("validate", experiment.name, status)
         if status == "failed":
             failed += 1
 

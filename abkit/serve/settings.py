@@ -20,6 +20,10 @@ WEB_TOKEN_ENV = "ABK_SERVE_WEB_TOKEN"
 #: tokens, and it never leaves the server: a key on a laptop would let the agent
 #: there sign anything.
 SETTINGS_SECRET_ENV = "ABK_SERVE_SETTINGS_SECRET"
+#: The HMAC key two-step confirm tokens are bound with (m17 D3). Required with
+#: --enable-writes and SHARED by every replica: a per-replica random one would
+#: break "preview on A, confirm on B".
+CONFIRM_SECRET_ENV = "ABK_SERVE_CONFIRM_SECRET"
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -36,6 +40,7 @@ class ServeSettings:
     mcp_token: str | None = field(default=None, repr=False)
     web_token: str | None = field(default=None, repr=False)
     settings_secret: str | None = field(default=None, repr=False)
+    confirm_secret: str | None = field(default=None, repr=False)
     #: The header each door reads the person from (the gateway's claim-to-
     #: header email). It may differ per door; ``None`` means "anonymous".
     mcp_identity_header: str | None = None
@@ -43,6 +48,8 @@ class ServeSettings:
     insecure_no_auth: bool = False
     #: Metric SQL in replies (get_metric, get_unit_query); off by default.
     expose_sql: bool = False
+    #: Register the write set (APP-5) and create the platform tables.
+    enable_writes: bool = False
     #: Seconds a call may run before the door answers "did not finish" (504
     #: on /api/v1). Every pooled connection gets a server-side statement
     #: timeout no longer than this, so an abandoned query ends too.
@@ -114,6 +121,38 @@ class ServeSettings:
                     f"{SETTINGS_SECRET_ENV} must differ from both door tokens: a token is "
                     "sent by the gateway on every call, a signing key never leaves here"
                 )
+
+        if self.enable_writes:
+            self._check_writes()
+
+    def _check_writes(self) -> None:
+        """--enable-writes needs a person behind every write (D3)."""
+        if self.insecure_no_auth:
+            raise ServeError(
+                "--enable-writes cannot run with --insecure-no-auth: a write needs a "
+                "verified door and a person, and an open door has neither"
+            )
+        if not self.mcp_token:
+            raise ServeError(
+                f"--enable-writes serves its tools on /mcp, which needs {MCP_TOKEN_ENV}"
+            )
+        if not self.mcp_identity_header:
+            raise ServeError(
+                "--enable-writes needs --mcp-identity-header: every write is attributed "
+                "to the person the gateway names, and audited"
+            )
+        if self.confirm_secret is None:
+            raise ServeError(
+                f"--enable-writes needs {CONFIRM_SECRET_ENV} (shared by every replica) to "
+                "bind the two-step confirmations of unlock and clean"
+            )
+        if len(self.confirm_secret) < 32:
+            raise ServeError(f"{CONFIRM_SECRET_ENV} must be at least 32 characters")
+        if self.confirm_secret in (self.mcp_token, self.web_token, self.settings_secret):
+            raise ServeError(
+                f"{CONFIRM_SECRET_ENV} must differ from the door tokens and from "
+                f"{SETTINGS_SECRET_ENV}: each key does one job"
+            )
 
     @staticmethod
     def header_key(header: str | None) -> bytes | None:
