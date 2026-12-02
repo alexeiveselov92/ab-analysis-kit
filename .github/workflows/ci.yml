@@ -31,9 +31,10 @@ jobs:
 
       # Coverage costs ~+50% wall-clock and only ONE leg's report is kept
       # (the upload below is 3.12-only), so the other legs opt out. They still
-      # run every test — they just do not measure lines.
+      # run every test — they just do not measure lines. `-n auto` runs one
+      # worker per runner core (pytest-xdist; coverage combines across them).
       - name: Run unit tests
-        run: pytest -m "not integration" ${{ matrix.python-version == '3.12' && '' || '--no-cov' }}
+        run: pytest -n auto -m "not integration" ${{ matrix.python-version == '3.12' && '' || '--no-cov' }}
 
       - name: Upload coverage
         if: matrix.python-version == '3.12'

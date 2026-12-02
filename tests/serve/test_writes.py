@@ -29,8 +29,6 @@ with warnings.catch_warnings():
 
 from click.testing import CliRunner  # noqa: E402
 
-import abkit.config.profile as profile_mod  # noqa: E402
-from abkit.cli.main import cli  # noqa: E402
 from abkit.control.confirm import Confirmer  # noqa: E402
 from abkit.control.platform import (
     STALE_RUNNING_AFTER,
@@ -42,7 +40,6 @@ from abkit.serve.app import build_app  # noqa: E402
 from abkit.serve.errors import ServeError  # noqa: E402
 from abkit.serve.projects import enable_writes, open_projects  # noqa: E402
 from abkit.serve.settings import ServeSettings  # noqa: E402
-from tests.e2e.test_first_run import SeedMirrorWarehouse  # noqa: E402
 
 runner = CliRunner()
 EXP = "example_signup_test"
@@ -69,17 +66,8 @@ sys.exit(1 if status == "failed" else 0)
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    assert runner.invoke(cli, ["init", "demo"]).exit_code == 0
-    project = tmp_path / "demo"
-    monkeypatch.chdir(project)
-    warehouse = SeedMirrorWarehouse()
-    monkeypatch.setattr(profile_mod.ProfileConfig, "create_manager", lambda self, **kw: warehouse)
-    import abkit.pipeline.driver as driver_mod
-
-    monkeypatch.setattr(driver_mod, "now_utc_naive", lambda: datetime(2024, 8, 1))
-    assert runner.invoke(cli, ["run", "--select", EXP]).exit_code == 0
+def world(seeded_demo, tmp_path, monkeypatch):
+    project, warehouse = seeded_demo  # tests/conftest.py: init + one run, copied
     monkeypatch.setenv("ABK_SERVE_ANALYSTS", ANALYST)
     monkeypatch.setenv("ABK_SERVE_OPERATORS", OPERATOR)
     monkeypatch.setenv("ABK_SERVE_ADMINS", ADMIN)

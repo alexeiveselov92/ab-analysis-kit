@@ -61,7 +61,7 @@ is still true.** `grep -rn "0\.6\.[0-9]" --include=*.md .`
 ## 4. The gate
 
 ```bash
-python3 -m pytest tests/ -q
+python3 -m pytest tests/ -q -n 4
 ```
 
 ```bash

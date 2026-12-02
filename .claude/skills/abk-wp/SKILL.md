@@ -121,7 +121,7 @@ boot" --include=*.md --include=*.py`). Code docstrings count as documentation.
 ## 6. The gate, before the PR
 
 ```bash
-python3 -m pytest tests/ -q
+python3 -m pytest tests/ -q -n 4
 ```
 
 ```bash

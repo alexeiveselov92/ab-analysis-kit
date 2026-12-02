@@ -9,7 +9,6 @@ says why.
 from __future__ import annotations
 
 import json
-from datetime import datetime
 
 import pytest
 
@@ -19,12 +18,10 @@ import anyio  # noqa: E402
 from click.testing import CliRunner  # noqa: E402
 from mcp.shared.memory import create_connected_server_and_client_session  # noqa: E402
 
-import abkit.config.profile as profile_mod  # noqa: E402
 from abkit.cli.main import cli  # noqa: E402
 from abkit.control import ProjectRegistry, load_project  # noqa: E402
 from abkit.mcp.declarations import for_door  # noqa: E402
 from abkit.mcp.server import build_server  # noqa: E402
-from tests.e2e.test_first_run import SeedMirrorWarehouse  # noqa: E402
 
 runner = CliRunner()
 EXP = "example_signup_test"
@@ -32,17 +29,8 @@ CR = "example_signup_cr"
 
 
 @pytest.fixture
-def served(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    assert runner.invoke(cli, ["init", "demo"]).exit_code == 0
-    root = tmp_path / "demo"
-    monkeypatch.chdir(root)
-    warehouse = SeedMirrorWarehouse()
-    monkeypatch.setattr(profile_mod.ProfileConfig, "create_manager", lambda self, **_kw: warehouse)
-    import abkit.pipeline.driver as driver_mod
-
-    monkeypatch.setattr(driver_mod, "now_utc_naive", lambda: datetime(2024, 8, 1))
-    assert runner.invoke(cli, ["run", "--select", EXP]).exit_code == 0
+def served(seeded_demo):
+    root, _warehouse = seeded_demo  # tests/conftest.py: init + one run, copied
     registry = ProjectRegistry([load_project(root)])
     return build_server(registry), registry, root
 

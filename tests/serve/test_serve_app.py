@@ -11,7 +11,6 @@ import json
 import threading
 import time
 import warnings
-from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -41,17 +40,8 @@ ACCEPT = "application/json, text/event-stream"
 
 
 @pytest.fixture
-def root(tmp_path, monkeypatch) -> Path:
-    monkeypatch.chdir(tmp_path)
-    assert runner.invoke(cli, ["init", "demo"]).exit_code == 0
-    project = tmp_path / "demo"
-    monkeypatch.chdir(project)
-    warehouse = SeedMirrorWarehouse()
-    monkeypatch.setattr(profile_mod.ProfileConfig, "create_manager", lambda self, **kw: warehouse)
-    import abkit.pipeline.driver as driver_mod
-
-    monkeypatch.setattr(driver_mod, "now_utc_naive", lambda: datetime(2024, 8, 1))
-    assert runner.invoke(cli, ["run", "--select", EXP]).exit_code == 0
+def root(seeded_demo) -> Path:
+    project, _warehouse = seeded_demo  # tests/conftest.py: init + one run, copied
     return project
 
 

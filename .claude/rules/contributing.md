@@ -34,7 +34,7 @@ terminal command `abk`.
 
 | What | Command |
 |---|---|
-| All tests | `python3 -m pytest tests/` |
+| All tests | `python3 -m pytest tests/ -n 4` (parallel, pytest-xdist; CI uses `-n auto` — locally keep the worker count modest, WSL memory) |
 | Stats unit tests | `python3 -m pytest tests/stats/` |
 | Golden (legacy-parity) tests | `python3 -m pytest tests/golden/` |
 | Lint/format/types (ruff, black, mypy over `abkit/`) | `pre-commit run --all-files` |
