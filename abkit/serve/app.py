@@ -28,7 +28,6 @@ nothing that names a project or a mode.
 
 from __future__ import annotations
 
-import contextlib
 import hmac
 import json
 import sys
