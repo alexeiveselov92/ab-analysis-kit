@@ -179,6 +179,11 @@ class ServeSettings:
                 "--enable-writes needs --mcp-identity-header: every write is attributed "
                 "to the person the gateway names, and audited"
             )
+        if self.web_token and not self.web_identity_header:
+            raise ServeError(
+                "--enable-writes with the web door open needs --web-identity-header: "
+                "the web's writes are attributed to the person the sign-in proxy names"
+            )
         if self.confirm_secret is None:
             raise ServeError(
                 f"--enable-writes needs {CONFIRM_SECRET_ENV} (shared by every replica) to "

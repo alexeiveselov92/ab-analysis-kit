@@ -18,7 +18,7 @@ task = one `abk` invocation), so a broken run fails the job instead of exiting 0
 | `abk validate --select <exp>` | The A/A false-positive + power matrix — is a method calibrated on this data? (see `validate.md`) |
 | `abk plan --select <exp>` | Read-only pre-launch sizing: required-N / achievable-MDE / power (see `plan.md`) |
 | `abk mcp` | Serve this project to an agent over MCP (stdio, read-only; needs the `serve` extra) |
-| `abk serve` | Host projects behind a gateway: `/mcp` + `/api/v1`, read-only by default (`--enable-writes` adds role-checked, audited run/validate/unlock/clean jobs; `--config-writes local` adds experiment-YAML changes; `--checkout-refresh` keeps the git checkout current), one token per door (`ABK_SERVE_MCP_TOKEN`, `ABK_SERVE_WEB_TOKEN`) |
+| `abk serve` | Host projects behind a gateway: `/mcp` + `/api/v1` + the web (`/`, the dashboard as a hosted page), read-only by default (`--enable-writes` adds role-checked, audited run/validate/unlock/clean jobs; `--config-writes local` adds experiment-YAML changes; `--checkout-refresh` keeps the git checkout current), one token per door (`ABK_SERVE_MCP_TOKEN`, `ABK_SERVE_WEB_TOKEN`) |
 | `abk export` | Write one cutoff's per-unit file + `.abk.json` sidecar for local exploration with `abkit.local` (read-only, no lock) |
 | `abk unlock --select <exp>` | Clear a stuck pipeline / validate lock |
 | `abk clean --select <exp>` | Prune internal rows that no longer match the config |

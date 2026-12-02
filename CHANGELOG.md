@@ -74,6 +74,31 @@ number change).
   a refresh moved gets a `checkout_moved` audit row.
 - **`abk serve --replicas N`** declares how many replicas serve the projects,
   so a single-box mode can be refused.
+- **M17 APP-8: the web on the platform.** `abk serve` now serves the dashboard
+  as a hosted page at `/`, and the report at `/report/<project>/<experiment>`,
+  behind the web token.
+  - **One shell for every project.** The page asks `/api/v1/me` and
+    `/api/v1/projects`, then loads one project's board; `?project=` picks one
+    and a switcher lists them. Rows are the localhost dashboard's own.
+  - **Buttons follow roles.** Run (analyst), Unlock (operator), Clean (admin),
+    Edit YAML / New experiment (analyst, `--config-writes`), Delete (admin),
+    Pull configs (`--checkout-refresh`), Audit (analyst). Every route checks
+    the role again.
+  - **Unlock and Clean are two steps** with the same confirm tokens as the MCP
+    door: Unlock shows who holds the lock, Clean runs its dry run in the job
+    drawer first. An edit is a proposal and is never forced. There is no
+    Explore.
+  - **`/api/v1` gained the web's reads** (`me`, `board`, `row`, `source`,
+    `jobs`, a job's `log`, `proposals`, `audit`) **and, under
+    `--enable-writes`, POST routes for every write tool**, plus `stop` for a
+    job (its starter, or an operator). A write is audited `via web`.
+  - **CSRF.** A POST needs the `X-Abk-Request` header and a JSON body, and is
+    refused when the browser says it came from another site (`Sec-Fetch-Site`)
+    or another origin (`Origin`). The pages refuse to be framed.
+  - **`--enable-writes` with the web token set needs `--web-identity-header`.**
+  - The localhost `abk dashboard` is unchanged: its client now shares a
+    renderer with the hosted page, and replays the same requests and DOM as
+    before.
 
 ### Security
 - **SQL templates render in Jinja's sandbox.** A hosted proposal is rendered on

@@ -1,10 +1,11 @@
-"""The ``abk serve`` ASGI app: ``/health``, ``/mcp`` and ``/api/v1``, behind a gate.
+"""The ``abk serve`` ASGI app: ``/health``, ``/mcp``, ``/api/v1`` and the web, behind a gate.
 
-One process, one address (m17 D1/D3). The web (``/``) joins in APP-8.
+One process, one address (m17 D1/D3). The web (``/`` and ``/report/…``)
+joined in APP-8.
 
 **The gate trusts the gateway, with one token per door.**
 - ``ABK_SERVE_MCP_TOKEN`` opens ``/mcp`` and nothing else.
-- ``ABK_SERVE_WEB_TOKEN`` opens ``/api/v1`` (and, from APP-8, ``/``) and
+- ``ABK_SERVE_WEB_TOKEN`` opens ``/api/v1``, ``/`` and ``/report/…`` and
   nothing else.
 
 A door without a configured token is closed (401). The scheme is matched
@@ -40,6 +41,7 @@ from abkit.serve.api_v1 import PREFIX as API_PREFIX
 from abkit.serve.api_v1 import ApiV1
 from abkit.serve.budget import InflightLimit, PlanBudget
 from abkit.serve.settings import ServeSettings
+from abkit.serve.web import REPORT_PREFIX, ROOT_PATH, WebPages
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]
@@ -77,6 +79,7 @@ class Gate:
         *,
         mcp: ASGIApp,
         api: ASGIApp,
+        web: ASGIApp | None = None,
         mcp_token: str | None,
         web_token: str | None,
         open_doors: bool = False,
@@ -86,6 +89,7 @@ class Gate:
     ) -> None:
         self._mcp = mcp
         self._api = api
+        self._web = web
         self._mcp_token = mcp_token.encode() if mcp_token else None
         self._web_token = web_token.encode() if web_token else None
         self._open = open_doors  # --insecure-no-auth on loopback
@@ -111,6 +115,9 @@ class Gate:
             name, door, expected = "mcp", self._mcp, self._mcp_token
         elif path == API_PREFIX or path.startswith(API_PREFIX + "/"):
             name, door, expected = "api", self._api, self._web_token
+        elif self._web is not None and (path == ROOT_PATH or path.startswith(REPORT_PREFIX)):
+            # the web door: the SAME token and identity header as /api/v1
+            name, door, expected = "api", self._web, self._web_token
         else:
             await _send_json(send, 404, {"error": f"no route {path}"})
             return
@@ -211,7 +218,7 @@ def build_app(
     """The whole ``abk serve`` app (an ASGI callable).
 
     *writes* (a ``WriteContext`` from ``serve.projects.enable_writes``) adds the
-    write set to ``/mcp``; ``/api/v1`` stays GET-only (web writes are APP-8's).
+    write set to ``/mcp`` and the POST routes to ``/api/v1`` (the web's).
     *refresher* (``serve.projects.build_refresher``) runs the
     ``--checkout-refresh`` loop for the app's lifetime.
     """
@@ -268,10 +275,13 @@ def build_app(
         admit=budget.admit,
         log=emit,
         inflight=inflight,
+        writes=writes,
     )
+    web = WebPages(registry, timeout=settings.tool_timeout, log=emit, inflight=inflight)
     return Gate(
         mcp=inner,
         api=api,
+        web=web,
         mcp_token=settings.mcp_token,
         web_token=settings.web_token,
         open_doors=settings.insecure_no_auth,

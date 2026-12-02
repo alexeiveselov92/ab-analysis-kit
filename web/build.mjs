@@ -48,6 +48,14 @@ const BUNDLES = [
     // look, and the red SRM gate — so it satisfies the same marker gate
     markers: ['abk-prehorizon', 'abk-insufficient', 'abk-srm-fail'],
   },
+  {
+    // m17 APP-8: the SAME renderer (src/dashboard/cockpit.ts) behind the hosted
+    // `abk serve` door, so it carries the same three §4 markers per row.
+    entry: path.join(here, 'src', 'dashboard', 'platform.ts'),
+    outFile: path.join(REPO, 'abkit', 'serve', 'assets', 'platform.js'),
+    global: '__ABK_PLATFORM__',
+    markers: ['abk-prehorizon', 'abk-insufficient', 'abk-srm-fail'],
+  },
 ];
 
 /**

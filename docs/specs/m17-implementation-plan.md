@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged (`0.10.0`); APP-5 and APP-6's `local` half merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged (`0.10.0`); APP-5, APP-6's `local` half and APP-8 merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -1221,6 +1221,57 @@ Q4); everything else shipped. Deltas from the scope above, each deliberate:
 - Localhost dashboard unchanged.
 - A headless render of the hosted page.
 - CSRF refusal tests.
+
+**As built (APP-8).** Deltas from the scope above, each deliberate:
+- **"Byte-identical" became "the same requests and the same DOM".** The
+  renderer moved to `web/src/dashboard/cockpit.ts` and takes a `Backend`
+  (every request, plus what the page may offer). `dashboard.ts` is now the
+  localhost door's thin entry, and `platform.ts` the hosted one. The committed
+  `dashboard.js` therefore changed bytes. A differential replay of the
+  pre-change bundle against the new one found every request (method, URL,
+  body, headers) and every DOM snapshot identical: 38 requests and 13
+  snapshots across boot, fill, expand, run, unlock, clean, explore, edit,
+  forced save, delete, create, reload, window, refresh and the drawer. The
+  same replay reports a difference for a one-character change. The standing
+  gate stays `smoke-dashboard.mjs`, unchanged and green (52 tests). This is
+  the m14 DEC-3 rule: for a rendering surface, the checkable claim is the DOM.
+- **`platform.js` lives in `abkit/serve/assets/`**, the package that serves
+  it. It is named in both wheel namelists and in `package-data`/`MANIFEST.in`,
+  and `abkit/serve/web.py` joins the CI hex gate's shell list.
+- **The page bakes nothing but `{version, api}`.** It asks `me`, `projects`
+  and a project's `board`. A baked project list would be a second copy of a
+  selection that a refresh or a proposal moves.
+- **Every MCP write tool has a POST route**, derived and gated
+  (`test_every_mcp_write_has_a_web_route`). Two routes have no MCP tool:
+  - `stop` — its starter, or an operator. A job on another replica is refused
+    with that replica's name: the process is not here.
+  - `audit` — analysts; another person's `error` is withheld unless you are an
+    admin or the door exposes errors.
+- **The audit says `via web`.** `WriteContext.via` is new, and the API holds
+  its own copy (`dataclasses.replace(ctx, via="web")`). The caller never
+  states its door.
+- **CSRF, as built:**
+  - the `X-Abk-Request` header and `Content-Type: application/json`;
+  - `Sec-Fetch-Site: same-origin` when the browser sends it;
+  - an `Origin` naming `Host` or `X-Forwarded-Host` when sent.
+
+  A script with the header and no browser metadata passes. The pages send
+  `X-Frame-Options: DENY` and `frame-ancestors 'none'`, because a page with
+  write buttons must not be framable.
+- **`--enable-writes` with the web token set needs `--web-identity-header`**:
+  D3's "an identity header on every enabled door", now that the web writes.
+- **Found on the way:** `queries.experiment_row` and `report_payload` waited
+  for a pool slot even on the hosted handle (`pool_wait` was honoured by
+  `reads` only). Both honour it now, so a full pool answers 503 at once.
+- **Statuses are the control layer's.** A conflict (a stale digest, a job on
+  another replica) is a 400, the dashboard's heritage, not a 409.
+- **"A headless render" is jsdom over the COMMITTED `platform.js`**
+  (`web/test/smoke-platform.mjs`, 20 tests). It covers the boot sequence,
+  role gating, the CSRF header on every write, both two-step flows spending
+  the preview's token, the proposal's base digest, the delete refused on a
+  moved file, the project switcher and hostile text staying text. The served
+  shell is pinned in Python to inline exactly that bundle. No real browser
+  runs in CI.
 
 ### APP-9 — exit gate + release
 

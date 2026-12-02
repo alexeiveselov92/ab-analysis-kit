@@ -123,7 +123,7 @@ jobs:
         # web/src/shared/chart.ts TOKEN_FALLBACKS — every one must appear
         # there so an M6 palette swap cannot silently miss them
         run: |
-          for shell in abkit/reporting/html_report.py abkit/tuning/html.py; do
+          for shell in abkit/reporting/html_report.py abkit/tuning/html.py abkit/serve/web.py; do
             for hex in $(grep -oiE '(#|%23)[0-9a-f]{6}' "$shell" \
                           | sed -E 's/^(#|%23)//' | sort -u); do
               grep -qi "#$hex" web/src/shared/chart.ts \
@@ -296,14 +296,16 @@ jobs:
           import glob, pathlib, zipfile
           wheel = glob.glob("/tmp/wheelhouse/ab_analysis_kit-*.whl")[0]
           names = set(zipfile.ZipFile(wheel).namelist())
-          # the three committed self-contained renderer bundles. Hardcoded on
+          # the four committed self-contained renderer bundles. Hardcoded on
           # purpose (a glob over the source tree would pass on a wheel that
           # shipped none of them), so a NEW bundle must be added here — M11
-          # DASH-6 added dashboard.js, the `abk dashboard` cockpit's client.
+          # DASH-6 added dashboard.js, the `abk dashboard` cockpit's client, and
+          # m17 APP-8 platform.js, the hosted `abk serve` web.
           for bundle in (
               "abkit/reporting/assets/report.js",
               "abkit/tuning/assets/explore.js",
               "abkit/tuning/assets/dashboard.js",
+              "abkit/serve/assets/platform.js",
           ):
               assert bundle in names, f"wheel is missing {bundle}"
           # every `abk init-claude` asset (CLAUDE.section + rules + skills). Derived
@@ -316,7 +318,7 @@ jobs:
           missing = [p for p in claude_assets if p not in names]
           assert not missing, f"wheel is missing init-claude assets: {missing}"
           print(
-              f"wheel contains the report + explore + dashboard bundles and "
+              f"wheel contains the report + explore + dashboard + platform bundles and "
               f"all {len(claude_assets)} init-claude assets"
           )
           EOF

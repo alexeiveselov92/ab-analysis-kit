@@ -1078,6 +1078,11 @@ jobs, roles, two-step confirm tokens, `_ab_jobs`/`_ab_audit_log`, the CLI's
 assignment required, a two-step delete), `--checkout-refresh` + `refresh_project`
 (fast-forward only); the `pr` half (`GitHubStore`, a real-repository run) waits for the
 deployment's bot account.
+✅ **APP-8** — the web on the platform: the dashboard renderer behind `/api/v1` as a fourth
+bundle (`platform.js`), multi-project, role-gated buttons, two-step Unlock/Clean, edits as
+proposals, the audit view, `/report/<p>/<e>`, and the CSRF refusal; the localhost
+`dashboard.js` replays the same requests and DOM. Next: APP-9 (the exit gate) once the `pr`
+half lands.
 
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the

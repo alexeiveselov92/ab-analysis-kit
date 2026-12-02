@@ -156,6 +156,7 @@ class TestBundlesAreSelfContained:
             "reporting/assets/report.js",
             "tuning/assets/explore.js",
             "tuning/assets/dashboard.js",
+            "serve/assets/platform.js",
         ):
             src = (pkg_root / rel).read_text(encoding="utf-8")
             # the only tolerated absolute URI is the SVG namespace in inline markup

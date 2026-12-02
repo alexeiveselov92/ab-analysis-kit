@@ -30,9 +30,9 @@
 > the stdio MCP door; `abk serve`, the hosted read-only door; and the local
 > exploratory path (`abkit/local/`, `abk export`, `get_unit_query`, signed
 > settings, the local file tools — facts below). APP-5 (hosted writes) is merged
-> too, and so is APP-6's `local` half (config proposals + the checkout
-> refresh); APP-6's `pr` half (`0.10.1`) and APP-8, APP-9 (`0.10.2`) are not
-> built yet.
+> too, and so are APP-6's `local` half (config proposals + the checkout
+> refresh) and APP-8 (the web on the platform); APP-6's `pr` half (`0.10.1`)
+> and APP-9 (`0.10.2`) are not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -79,8 +79,11 @@ abkit/
                          #   fill_assignment), checkout (CheckoutRefresher:
                          #   fetch + ff-only, then reload)
   serve/                 # ✅ M17 APP-4: app (the Gate: one token per door,
-                         #   lifespan-only bypass, /health), api_v1 (GET-only,
-                         #   strict query), settings, budget, projects, server
+                         #   lifespan-only bypass, /health), api_v1 (strict
+                         #   query + body), settings, budget, projects, server;
+                         #   ✅ APP-8: web (the `/` shell + `/report/<p>/<e>`),
+                         #   api_v1's web reads + POST writes + CSRF,
+                         #   assets/platform.js (the fourth bundle)
   local/                 # ✅ M17 APP-7a: the local exploratory path — files
                          #   (read/write per-unit CSV|Parquet, normalize_strata),
                          #   sidecar, settings (method_settings, settings_for),
@@ -183,7 +186,10 @@ web/                     # ✅ M3: the dev-only TS toolchain (never wheel-shippe
                          #   THE brand-token layer), payload.ts (lockstep types)
   src/report/ src/explore/  # the renderers → committed assets (build.mjs)
   src/dashboard/         #   ✅ M11 DASH-5: the third renderer + its payload
-                         #   types → abkit/tuning/assets/dashboard.js
+                         #   types; ✅ m17 APP-8: cockpit.ts (the renderer,
+                         #   over a Backend) + two entries — dashboard.ts →
+                         #   abkit/tuning/assets/dashboard.js (localhost) and
+                         #   platform.ts → abkit/serve/assets/platform.js
   test/                  #   jsdom smoke suites + type-checked fixtures
 tests/
   stats/ golden/         # M1 (incl. test_purity.py; golden rel-1e-9)
@@ -2342,6 +2348,42 @@ two-process lock race) is deferred to a Docker-equipped environment.
 - **A moved checkout is audited in every project it moved**: `checkout_moved`
   rows (actor `system` for the loop — a new `Via`). The loop runs in the app's
   lifespan, needs no `--enable-writes`, and never raises.
+
+### M17 APP-8 facts an assistant must know (the web on the platform)
+
+- **One renderer, two doors.** `web/src/dashboard/cockpit.ts` renders and asks
+  a `Backend` for every request and for what the page may offer
+  (`Capabilities`, `maintenance: direct | confirmed`, `explore`, `reload`,
+  `decorate`). `dashboard.ts` is the localhost door; `platform.ts` is the
+  hosted one. A renderer edit changes BOTH bundles. The localhost door must keep
+  sending the requests it always sent: `smoke-dashboard.mjs` pins them, and the
+  APP-8 differential replay found 38 requests and 13 DOM snapshots identical
+  to the pre-split bundle.
+- **The hosted page bakes only `{version, api}`** and asks `me`, `projects`
+  and `board`. Its buttons follow `me.roles`, but that is a convenience: every
+  route checks the role again.
+- **`/api/v1` is the HTTP twin of the MCP door**, writes included.
+  `test_every_mcp_write_has_a_web_route` derives the required POST routes from
+  the declaration table, so a new write tool needs a route.
+  - `stop` and `audit` have no MCP tool.
+  - The web's actors are `via="web"`, through the API's own copy of the
+    `WriteContext` (`WriteContext.via`). The caller never states its door.
+- **A POST must look same-site** (`api_v1.forged_reason`):
+  - the `X-Abk-Request` header and a JSON content type;
+  - `Sec-Fetch-Site: same-origin` when sent;
+  - an `Origin` naming `Host`/`X-Forwarded-Host` when sent.
+
+  The check runs BEFORE the body is read or a job exists, and a forged write
+  leaves no audit row: it never reached an action.
+- **`/` and `/report/<p>/<e>` take the web token and identity header**, like
+  `/api/v1` (the gate routes them as the same door). The pages send
+  `X-Frame-Options: DENY`.
+- **`--enable-writes` with the web token set needs `--web-identity-header`.**
+- **Every hosted checkout honours `pool_wait`**, `queries.experiment_row` and
+  `report_payload` included. Before APP-8 they waited for a slot.
+- **A job's log from another replica is its record's tail**: `truncated`, all
+  at once, then nothing. A record has no offsets. The log goes to whoever ran
+  the job, an admin, or a door exposing errors.
 
 ## The stats core (`abkit.stats`) — the implemented system
 

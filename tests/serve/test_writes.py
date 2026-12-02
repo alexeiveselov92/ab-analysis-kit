@@ -370,6 +370,8 @@ def test_without_the_switch_no_write_tool_is_listed(tmp_path):
         ({"confirm_secret": "short"}, "at least 32"),
         ({"confirm_secret": MCP_TOKEN * 4, "mcp_token": MCP_TOKEN * 4}, "must differ"),
         ({"mcp_token": None, "web_token": "w"}, "ABK_SERVE_MCP_TOKEN"),
+        # m17 APP-8: the web writes too, so its door must name the person
+        ({"web_token": "w" * 8}, "--web-identity-header"),
     ],
 )
 def test_enable_writes_refuses_an_unattributable_setup(tmp_path, overrides, needle):

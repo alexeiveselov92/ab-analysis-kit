@@ -1,8 +1,8 @@
 ---
 name: abk-web-bundle
 description: >-
-  Change one of ab-analysis-kit's three browser renderers (report, explore,
-  dashboard) under the committed-bundle discipline: edit `web/src/**`, rebuild,
+  Change one of ab-analysis-kit's browser renderers (report, explore,
+  dashboard — the last shipped as two bundles) under the committed-bundle discipline: edit `web/src/**`, rebuild,
   commit the regenerated `abkit/*/assets/*.js` in the SAME PR, and satisfy the
   build-time and CI gates (globals, §4 marker classes, the script-tokenizer
   hazard scan, brand-token lockstep, jsdom smoke). Use whenever the task touches
@@ -13,17 +13,23 @@ description: >-
 # Change a renderer, ship its bundle
 
 `web/` is a **dev-only** TypeScript toolchain that never ships in the wheel.
-What ships is its output: three committed, minified IIFE bundles inlined
+What ships is its output: four committed, minified IIFE bundles inlined
 verbatim into the page shells by Python.
 
 | Source | Committed artifact | Global it assigns |
 |---|---|---|
 | `web/src/report/` | `abkit/reporting/assets/report.js` | `__ABK_REPORT__` |
 | `web/src/explore/` | `abkit/tuning/assets/explore.js` | `__ABK_EXPLORE__` |
-| `web/src/dashboard/` | `abkit/tuning/assets/dashboard.js` | `__ABK_DASHBOARD__` |
+| `web/src/dashboard/` (`cockpit.ts` + `dashboard.ts`) | `abkit/tuning/assets/dashboard.js` | `__ABK_DASHBOARD__` |
+| `web/src/dashboard/` (`cockpit.ts` + `platform.ts`) | `abkit/serve/assets/platform.js` | `__ABK_PLATFORM__` |
+
+`cockpit.ts` is the dashboard RENDERER shared by the localhost door
+(`dashboard.ts`) and the hosted `abk serve` web (`platform.ts`), so an edit
+there rebuilds both. The localhost door must keep sending the requests it
+always sent: `web/test/smoke-dashboard.mjs` pins them.
 
 `web/src/shared/` (`chart.ts`, `logo.ts`, `payload.ts`) is shared — **an edit
-there rebuilds all three**, and can also red the `website` CI job, because the
+there rebuilds all four**, and can also red the `website` CI job, because the
 landing page's demo imports `chart.ts`.
 
 ## The loop
