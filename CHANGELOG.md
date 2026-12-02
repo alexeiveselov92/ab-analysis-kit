@@ -65,9 +65,11 @@ number change).
 - **`abk serve --checkout-refresh <interval>` and the `refresh_project` tool**
   keep a served git checkout current: `git fetch` and a fast-forward to the
   branch's upstream, then the projects are re-read. A diverged checkout, a
-  colliding uncommitted file, an uncommitted deletion of an incoming file, a
-  leftover `index.lock` or a running job refuses it, and the previous config
-  stays served; no job starts while a refresh merges. git never prompts, runs
+  colliding uncommitted file, an uncommitted deletion of a file the incoming
+  change modifies or moves, a leftover `index.lock` or a running job refuses
+  it, and the previous config stays served; no job starts while a refresh
+  merges. Every project in the repository is re-read, and a YAML that does not
+  load is logged as `RELOAD FAILED` until it does. git never prompts, runs
   no hooks, and its output reaches the caller only as a summary. Every project
   a refresh moved gets a `checkout_moved` audit row.
 - **`abk serve --replicas N`** declares how many replicas serve the projects,
@@ -79,6 +81,9 @@ number change).
   text reach Python objects — code execution and the server's environment. The
   sandbox refuses underscore attributes and unsafe callables; abkit's SQL
   templating needs neither, and no rendered SQL changes.
+  `*` and `**` are bounded too (a 3 GB string would otherwise be built in the
+  server). The floor is now `jinja2>=3.1.6`: older releases have published
+  sandbox escapes (CVE-2024-56326, CVE-2025-27516).
 
 ## [0.10.0] - 2026-12-01
 

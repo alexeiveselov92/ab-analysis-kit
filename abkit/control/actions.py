@@ -41,6 +41,7 @@ from abkit.control.actor import Actor
 from abkit.control.errors import (
     ConflictError,
     ControlError,
+    ForbiddenError,
     InvalidRequestError,
     NotFoundError,
     UnavailableError,
@@ -92,6 +93,11 @@ def _audited(
     error: str | None = None
     try:
         yield detail
+    except ForbiddenError as exc:
+        # a role the caller lacks, found mid-action (a rename needs admin):
+        # the APP-5 vocabulary calls that a denial, not a refusal
+        outcome, error = "denied", str(exc)
+        raise
     except ControlError as exc:
         outcome, error = "refused", str(exc)
         raise

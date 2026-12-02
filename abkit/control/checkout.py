@@ -186,6 +186,40 @@ def fetch_upstream(repository: Path, *, timeout: float = DEFAULT_GIT_TIMEOUT) ->
     return upstream
 
 
+def _resurrected(repository: Path, timeout: float) -> list[str]:
+    """Files deleted here (uncommitted) that the incoming change would bring back.
+
+    A path the incoming change ADDS or MODIFIES, or MOVES AWAY to a new path
+    (rename detection on, so a folder reorganisation upstream cannot carry a
+    deleted experiment back under a new name). A path the incoming change also
+    DELETES is fine: that is the deletion arriving. NUL-separated on both
+    sides, so quoting (``core.quotePath``) cannot make one side miss the other.
+    """
+    deleted = {
+        p for p in _git(repository, "ls-files", "-z", "--deleted", timeout=timeout).split("\0") if p
+    }
+    if not deleted:
+        return []
+    fields = _git(
+        repository, "diff", "-z", "--name-status", "-M", "HEAD", "@{u}", timeout=timeout
+    ).split("\0")
+    hits: set[str] = set()
+    i = 0
+    while i < len(fields) and fields[i]:
+        status = fields[i]
+        if status[0] in "RC":  # rename/copy: status, old path, new path
+            old, _new = fields[i + 1], fields[i + 2]
+            if old in deleted:
+                hits.add(old)
+            i += 3
+            continue
+        path = fields[i + 1]
+        if status[0] != "D" and path in deleted:
+            hits.add(path)
+        i += 2
+    return sorted(hits)
+
+
 def merge_fast_forward(repository: Path, *, timeout: float = DEFAULT_GIT_TIMEOUT) -> None:
     """``git merge --ff-only @{u}``, after the checks git itself does not make."""
     lock_path = _git(repository, "rev-parse", "--git-path", "index.lock", timeout=timeout)
@@ -195,11 +229,7 @@ def merge_fast_forward(repository: Path, *, timeout: float = DEFAULT_GIT_TIMEOUT
             "inspect it (git status) and remove the lock before it can be refreshed",
             public=True,
         )
-    incoming = set(
-        _git(repository, "diff", "--name-only", "HEAD", "@{u}", timeout=timeout).splitlines()
-    )
-    deleted = set(_git(repository, "ls-files", "--deleted", timeout=timeout).splitlines())
-    resurrected = sorted(incoming & deleted)
+    resurrected = _resurrected(repository, timeout)
     if resurrected:
         raise GitError(
             "the incoming change touches "
@@ -239,7 +269,8 @@ class CheckoutRefresher:
     log: Callable[[str], None]
     git_timeout: float = DEFAULT_GIT_TIMEOUT
     _repo_of: dict[str, Path | None] = field(default_factory=dict)
-    _loaded_head: dict[Path, str] = field(default_factory=dict)
+    #: HEAD the served selection was last loaded at (a reload is owed until equal)
+    _served_head: dict[Path, str] = field(default_factory=dict)
     _refresh_locks: dict[Path, threading.Lock] = field(default_factory=dict)
     _merge_locks: dict[Path, threading.Lock] = field(default_factory=dict)
     _guard: threading.Lock = field(default_factory=threading.Lock)
@@ -252,14 +283,26 @@ class CheckoutRefresher:
         with self._guard:
             if handle.name in self._repo_of:
                 return self._repo_of[handle.name]
+        # git runs OUTSIDE the guard: a slow subprocess must not stall spawn_guard
         repository = repository_root(handle.project_root, timeout=self.git_timeout)
+        head = None
+        if repository is not None:
+            with contextlib.suppress(GitError):
+                head = head_of(repository, timeout=self.git_timeout)
         with self._guard:
             self._repo_of[handle.name] = repository
-            if repository is not None and repository not in self._loaded_head:
+            if repository is not None and head is not None:
                 # the selection was loaded from the tree as it stands now
-                with contextlib.suppress(GitError):
-                    self._loaded_head[repository] = head_of(repository, timeout=self.git_timeout)
+                self._served_head.setdefault(repository, head)
         return repository
+
+    def prime(self) -> None:
+        """Resolve every project's repository now (at start-up): a sibling first
+        seen only at refresh time would be missed by that refresh, and its HEAD
+        would be recorded AFTER an outside change instead of before it."""
+        for handle in self.registry.handles:
+            with contextlib.suppress(GitError):
+                self.repository_of(handle)
 
     def _locks(self, repository: Path) -> tuple[threading.Lock, threading.Lock]:
         with self._guard:
@@ -269,10 +312,15 @@ class CheckoutRefresher:
             )
 
     def _siblings(self, repository: Path) -> list[ProjectHandle]:
-        return sorted(
-            (h for h in self.registry.handles if self._repo_of.get(h.name) == repository),
-            key=lambda h: h.name,
-        )
+        """EVERY served project in *repository*, resolved now if never asked."""
+
+        def in_repository(handle: ProjectHandle) -> bool:
+            try:
+                return self.repository_of(handle) == repository
+            except GitError:
+                return False
+
+        return sorted((h for h in self.registry.handles if in_repository(h)), key=lambda h: h.name)
 
     @contextlib.contextmanager
     def spawn_guard(self, handle: ProjectHandle) -> Iterator[None]:
@@ -369,6 +417,7 @@ class CheckoutRefresher:
         held: list[threading.Lock] = []
         failure: GitError | None = None
         warnings: dict[str, list[str]] = {}
+        stuck: dict[str, list[str]] = {}
         try:
             for sibling in siblings:  # sorted by name: one lock order everywhere
                 if not sibling.editor_lock.acquire(timeout=self.git_timeout):
@@ -377,28 +426,55 @@ class CheckoutRefresher:
                         "retry in a moment"
                     )
                 held.append(sibling.editor_lock)
-            before = self._loaded_head.get(repository)
+            # HEAD right before the merge: "moved" means THIS merge moved it
+            before: str | None = None
+            with contextlib.suppress(GitError):
+                before = head_of(repository, timeout=self.git_timeout)
             try:
                 merge_fast_forward(repository, timeout=self.git_timeout)
             except GitError as exc:
                 failure = exc
             try:
-                after = head_of(repository, timeout=self.git_timeout)
+                after: str | None = head_of(repository, timeout=self.git_timeout)
             except GitError:
                 after = None  # unknown: assume it moved, and reload
-            moved = after is None or after != before
-            if moved or (reload_always and failure is None):
+            moved = after is None or before is None or after != before
+            # owed also covers a HEAD moved OUTSIDE a refresh (a commit or pull
+            # made in the checkout): the served config must follow the disk
+            owed = after is None or after != self._served_head.get(repository)
+            if owed or (reload_always and failure is None):
                 for sibling in siblings:
                     warnings[sibling.name] = sibling.reload()
-                if after is not None:
-                    self._loaded_head[repository] = after
+                    kept = [
+                        w for w in warnings[sibling.name] if sibling.wording.kept_selection in w
+                    ]
+                    if kept:
+                        stuck[sibling.name] = kept
+                if after is not None and not stuck:
+                    self._served_head[repository] = after
         finally:
             for lock in reversed(held):
                 lock.release()
+        for name, kept in stuck.items():
+            # loud, and on every pass until fixed: the disk moved, the served
+            # config did not, and jobs read the disk
+            self.log(
+                f"  [serve] RELOAD FAILED for {name} after the checkout moved — the previous "
+                f"config is still served, and retried on the next refresh: {'; '.join(kept)}"
+            )
         if moved:
-            self._record_move(repository, siblings, before, after, upstream, actor, handle)
+            self._record_move(
+                repository,
+                siblings,
+                before,
+                after,
+                upstream,
+                actor,
+                handle,
+                include_requester=actor is None or failure is not None,
+            )
         if failure is not None:
-            self._raise(handle, failure, moved=moved)
+            self._raise(handle, failure, moved=moved and not stuck)
         return {
             "upstream": upstream,
             "before": before,
@@ -406,6 +482,7 @@ class CheckoutRefresher:
             "moved": moved,
             "projects": [h.name for h in siblings],
             "warnings": {name: w for name, w in warnings.items() if w},
+            "reload_failed": sorted(stuck),
         }
 
     def _record_move(
@@ -417,12 +494,15 @@ class CheckoutRefresher:
         upstream: str,
         actor: Actor | None,
         requester: ProjectHandle,
+        *,
+        include_requester: bool,
     ) -> None:
-        """A log line, and an audit row in every project whose served config moved.
+        """A log line, and an audit row in every project whose checkout moved.
 
-        The requester's own ``refresh_project`` row is written by its action;
-        every OTHER project of the repository (and every project, for the loop)
-        gets ``checkout_moved`` — its served config changed too.
+        A successful ``refresh_project`` row records the move for the requester
+        (with before/after), so the requester is skipped then; every OTHER
+        project of the repository — and every project, for the loop or after a
+        failure whose row carries no before/after — gets ``checkout_moved``.
         """
         from abkit.control import actions
         from abkit.control.actor import Actor as ActorType
@@ -433,7 +513,7 @@ class CheckoutRefresher:
         )
         who = actor if actor is not None else ActorType(identity=None, via="system")
         for sibling in siblings:
-            if actor is not None and sibling is requester:
+            if sibling is requester and not include_requester:
                 continue
             actions._emit(  # noqa: SLF001 — the one audit path
                 sibling,

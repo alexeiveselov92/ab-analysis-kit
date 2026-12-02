@@ -1014,3 +1014,131 @@ def test_redaction_strips_the_root_and_the_dashboards_hint(world):
                 "`abk run` will refuse it until these are fixed)"
             )
     assert str(caught.value) == "not found: sql/x.sql in <project>"
+
+
+# ── review round 2 ──────────────────────────────────────────────────────────
+
+
+def _two_projects_in_one_repo(world):
+    """A second project committed upstream, pulled into the served checkout."""
+    import os
+
+    cwd = os.getcwd()
+    os.chdir(world.author)
+    try:
+        assert runner.invoke(cli, ["init", "second"]).exit_code == 0
+    finally:
+        os.chdir(cwd)
+    git(world.author, "add", "-A")
+    git(world.author, "commit", "-q", "-m", "a second project")
+    git(world.author, "push", "-q")
+    git(world.project, "pull", "-q", "--ff-only")
+    settings = _settings(
+        world.project,
+        projects=(world.project, world.project / "second"),
+        enable_writes=False,
+        config_writes=None,
+    )
+    registry = open_projects(settings)
+    logged: list[str] = []
+    return registry, CheckoutRefresher(registry, logged.append), logged
+
+
+def test_a_refresh_reloads_every_project_in_the_repository(world):
+    registry, refresher, _logged = _two_projects_in_one_repo(world)
+    second_file = world.author / "second" / EXP_FILE
+    second_file.write_text(second_file.read_text().replace("alpha: 0.05\n", "alpha: 0.02\n"))
+    git(world.author, "commit", "-q", "-am", "change the second project")
+    git(world.author, "push", "-q")
+    reply = refresher.refresh(registry.get("demo"))  # asked for the FIRST project
+    assert sorted(reply["projects"]) == ["demo", "second"]
+    assert registry.get("second").require_experiment(EXP)[1].alpha == 0.02
+    registry.close()
+
+
+def test_a_reload_that_fails_after_a_move_is_loud_and_retried(world):
+    _push_change(world, "alpha: 0.05\n", "alpha: [not, a, number]\n")
+    world.refresher.refresh_all()
+    assert any("RELOAD FAILED" in line for line in world.logged)
+    assert world.registry.get("demo").require_experiment(EXP)[1].alpha == 0.05
+    world.logged.clear()
+    world.refresher.refresh_all()  # nothing new upstream: the reload is still owed
+    assert any("RELOAD FAILED" in line for line in world.logged)
+    _push_change(world, "alpha: [not, a, number]\n", "alpha: 0.02\n")
+    world.logged.clear()
+    world.refresher.refresh_all()
+    assert not any("RELOAD FAILED" in line for line in world.logged)
+    assert world.registry.get("demo").require_experiment(EXP)[1].alpha == 0.02
+
+
+def _local_delete(world):
+    preview = _preview(world)
+    assert call(
+        world.client,
+        "propose_experiment_delete",
+        {"name": EXP, "confirm_token": preview["confirm_token"]},
+        who=ADMIN,
+    ).get("applied")
+
+
+def test_a_deletion_committed_upstream_lets_the_refresh_through(world):
+    _local_delete(world)
+    git(world.author, "rm", "-q", EXP_FILE.as_posix())
+    git(world.author, "commit", "-q", "-m", "delete upstream too")
+    git(world.author, "push", "-q")
+    reply = call(world.client, "refresh_project", {}, who=ANALYST)
+    assert reply.get("moved") is True, reply
+    assert not (world.project / EXP_FILE).exists()
+
+
+def test_an_upstream_move_cannot_carry_a_deleted_experiment_back(world):
+    _local_delete(world)
+    (world.author / "experiments" / "sub").mkdir()
+    git(world.author, "mv", EXP_FILE.as_posix(), f"experiments/sub/{EXP}.yml")
+    git(world.author, "commit", "-q", "-m", "reorganise")
+    git(world.author, "push", "-q")
+    reply = call(world.client, "refresh_project", {}, who=ANALYST)
+    assert "deleted in this checkout and not committed" in reply["error"]
+    assert not (world.project / "experiments" / "sub").exists()
+
+
+def test_a_rename_refused_for_role_is_audited_as_denied(world):
+    before = source(world)
+    renamed = before["yaml"].replace(f"name: {EXP}", "name: renamed_one")
+    call(
+        world.client,
+        "propose_experiment_change",
+        {"name": EXP, "yaml": renamed, "base_digest": before["digest"]},
+        who=ANALYST,
+    )
+    [row] = proposal_rows(world, "propose_experiment_change")
+    assert row["outcome"] == "denied"
+
+
+@pytest.mark.parametrize(
+    "template",
+    ['{{ "x" * 3*10**9 }}', "{{ 'x' * 2000000 }}", "{{ 2 ** 100000 }}", "{{ [1] * 10**7 }}"],
+)
+def test_a_template_cannot_allocate_without_bound(template):
+    from abkit.loaders.query_template import QueryTemplate, TemplateRenderError
+
+    with pytest.raises(TemplateRenderError, match="not allowed in SQL"):
+        QueryTemplate().render(template, {})
+
+
+def test_the_refresher_resolves_every_project_at_start(world):
+    settings = _settings(world.project, enable_writes=False, config_writes=None)
+    registry = open_projects(settings)
+    refresher = build_refresher(registry, settings, lambda _l: None)
+    assert set(refresher._repo_of) == {"demo"} and refresher._served_head
+    registry.close()
+
+
+def test_a_commit_made_in_the_checkout_is_served_after_a_refresh(world):
+    path = world.project / EXP_FILE
+    path.write_text(path.read_text().replace("alpha: 0.05\n", "alpha: 0.03\n"))
+    git(world.project, "commit", "-q", "-am", "an operator's own commit")
+    git(world.project, "push", "-q")  # upstream agrees, so nothing to merge
+    reply = call(world.client, "refresh_project", {}, who=ANALYST)
+    assert reply["moved"] is False  # THIS refresh moved nothing
+    assert call(world.client, "get_experiment", {"name": EXP}, who=ANALYST)["alpha"] == 0.03

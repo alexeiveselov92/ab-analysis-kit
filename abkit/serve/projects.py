@@ -149,7 +149,9 @@ def build_refresher(registry: ProjectRegistry, settings: ServeSettings, log: Any
     budget, so an on-demand refresh answers before the door's own deadline."""
     from abkit.control.checkout import CheckoutRefresher
 
-    return CheckoutRefresher(registry, log, git_timeout=max(1.0, settings.tool_timeout * 0.9))
+    refresher = CheckoutRefresher(registry, log, git_timeout=max(1.0, settings.tool_timeout * 0.9))
+    refresher.prime()
+    return refresher
 
 
 def _audit_sink(store: Any, log: Any) -> Any:

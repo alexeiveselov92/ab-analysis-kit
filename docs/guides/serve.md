@@ -218,9 +218,10 @@ name, as after a delete.
 - YAML anchors and aliases (`&name` / `*name`).
 
 The SQL templates of a proposal are rendered in Jinja's sandbox (as every
-abkit template is): a template cannot reach Python objects, the environment or
-files. The sandbox bounds what a template can reach, not what it costs, so a
-role list should name people trusted to write an experiment's SQL. Refusals name
+abkit template is, with Jinja 3.1.6 or newer): a template cannot reach Python
+objects, the environment or files, and `*` / `**` cannot build huge values.
+The sandbox does not bound loops, so a role list should name people trusted to
+write an experiment's SQL. Refusals name
 files relative to the project, never by their server path.
 
 **A planned draft needs its assignment.** `plan_draft` returns YAML whose
@@ -258,15 +259,19 @@ served, when:
   would be overwritten by the incoming one;
 - the branch has no upstream.
 
-- an uncommitted DELETION of a file the incoming change touches (git itself
-  would quietly write it back, undoing a `local`-mode delete);
+- an uncommitted DELETION of a file the incoming change modifies or moves
+  (git itself would quietly write it back, undoing a `local`-mode delete). A
+  change that deletes the same file upstream goes through;
 - an `index.lock` left by an interrupted git command — inspect the checkout
   (`git status`) and remove the lock.
 
 A refresh is also refused while a job of this server runs in the repository,
 since the job reads the project's SQL files as it goes; a job cannot start
-while a refresh merges. If anything fails after the checkout moved, the config
-is re-read anyway, so what is served never lags what is on disk.
+while a refresh merges. Every project in the repository is re-read, whichever
+one was asked for. The config is re-read whenever the checkout's HEAD differs
+from the one it was loaded at — after a failed step, or after a commit made in
+the checkout itself. If the new YAML does not load, the previous config stays
+served and the server log says `RELOAD FAILED` on every refresh until it does.
 
 git never prompts for a credential (ssh runs in batch mode unless you configured
 `core.sshCommand`, `GIT_SSH` or `GIT_SSH_COMMAND`) and runs no repository hooks.

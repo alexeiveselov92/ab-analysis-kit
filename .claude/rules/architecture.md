@@ -2300,7 +2300,10 @@ two-process lock race) is deferred to a Docker-equipped environment.
 - **SQL templates render in Jinja's SANDBOX** (`loaders/query_template.py`).
   A proposal is the first REMOTE text abkit renders on the server (the level-2
   smoke), and the plain environment let `{{ cycler.__init__.__globals__.os… }}`
-  run code and read the server's secrets. The sandbox bounds reach, not CPU.
+  run code and read the server's secrets. `_SqlSandbox` also bounds `*`/`**`
+  (`MAX_REPEAT_ITEMS`, `MAX_EXPONENT`; intercepting them stops compile-time
+  folding too). It does not bound loops. `jinja2>=3.1.6` is a SECURITY floor:
+  older releases have published sandbox escapes.
 - **A proposal may not carry** an `assignment.query_file` outside the project
   (the model resolves `root / path`: an absolute path or `..` escapes, and
   validation READS it) or YAML anchors/aliases (billion laughs). A rename needs
@@ -2317,8 +2320,15 @@ two-process lock race) is deferred to a Docker-equipped environment.
   `index.lock`, and the merge never runs on the fetch's leftover budget (a
   600-second floor; a SIGKILL mid-checkout leaves the lock). A diverged checkout
   or a colliding edit is git's own refusal. Nothing resets or stashes.
-- **The reload follows HEAD**, not success: HEAD differing from the HEAD the
-  selection was loaded at reloads it, after a failure too.
+- **The reload follows HEAD**, not success: HEAD differing from
+  `_served_head` (the HEAD the selection was loaded at) reloads it — after a
+  failure, or after a commit made in the checkout. `_served_head` advances only
+  on a CLEAN reload (no `kept_selection` warning), so a YAML that will not load
+  is retried and logged `RELOAD FAILED` every pass. "Moved" in a reply means
+  THIS merge moved HEAD (read right before it). `_siblings` resolves every
+  served project, and `prime()` does it at start-up.
+- **The deletion check reads `-z --name-status -M`**: an upstream DELETE of a
+  locally deleted file passes, an upstream modify or MOVE of one refuses.
   `GitError.transient` → 503, else 409; `GitError.public` decides whether git's
   text reaches a door that does not expose errors (it always reaches the log).
 - **Hardened git**: `core.hooksPath=/dev/null`, `GIT_TERMINAL_PROMPT=0`, batch

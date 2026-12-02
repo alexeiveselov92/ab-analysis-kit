@@ -1172,7 +1172,18 @@ Q4); everything else shipped. Deltas from the scope above, each deliberate:
   escaped — a file-existence oracle), and YAML anchors/aliases (a 3 kB
   "billion laughs" document cost minutes of CPU in validation).
 - **A rename needs the admin role**: it orphans the history exactly as a delete
-  does, and a delete is admin-only.
+  does, and a delete is admin-only. Refused mid-action, it is audited `denied`
+  (`_audited` maps a `ForbiddenError` there).
+- **Round 2 of the review** found the round-1 fixes' own holes: siblings were
+  found only from a lazy cache (a project never asked about was not reloaded —
+  every project is resolved at start-up now, `prime()`); a reload that failed
+  after a move was silent and never retried (the served HEAD now advances only
+  on a clean reload, and the log says `RELOAD FAILED` each pass); the deletion
+  check refused an upstream that deleted the same file, forever, and missed an
+  upstream MOVE (now NUL-separated `--name-status -M`: deletions pass, renames
+  of a locally deleted file refuse); `*`/`**` could allocate gigabytes in the
+  sandbox; and the `jinja2>=3.0` floor admitted releases with published
+  sandbox escapes (now `>=3.1.6`).
 - **Refusals name files relative to the project** and drop the dashboard's
   "save it anyway" hint, which offers an action this door does not have.
 - **`get_experiment_source` and `list_proposals` are analyst-only and
