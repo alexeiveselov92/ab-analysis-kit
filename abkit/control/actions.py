@@ -41,6 +41,7 @@ from abkit.control.actor import Actor
 from abkit.control.errors import (
     ConflictError,
     ControlError,
+    ForbiddenError,
     InvalidRequestError,
     NotFoundError,
     UnavailableError,
@@ -92,6 +93,11 @@ def _audited(
     error: str | None = None
     try:
         yield detail
+    except ForbiddenError as exc:
+        # a role the caller lacks, found mid-action (a rename needs admin):
+        # the APP-5 vocabulary calls that a denial, not a refusal
+        outcome, error = "denied", str(exc)
+        raise
     except ControlError as exc:
         outcome, error = "refused", str(exc)
         raise
@@ -433,51 +439,81 @@ def save_experiment(
     force: bool,
     max_bytes: int,
 ) -> dict[str, Any]:
-    """Overwrite one experiment's YAML with *text*, verbatim.
+    """Overwrite one experiment's YAML with *text*, verbatim (audited ``save``).
+
+    The body is :func:`apply_save`.
+    """
+    with _audited(handle, actor, "save", name) as audit:
+        return apply_save(
+            handle, name, text, digest=digest, force=force, max_bytes=max_bytes, audit=audit
+        )
+
+
+def apply_save(
+    handle: ProjectHandle,
+    name: str,
+    text: str,
+    *,
+    digest: str | None,
+    force: bool,
+    max_bytes: int,
+    audit: dict[str, Any],
+) -> dict[str, Any]:
+    """The save itself, UN-audited: the caller holds the audit (``audit``).
 
     ``config_files`` validates it (level 1 + the §8 matrix), archives the
     previous bytes and writes atomically. Two refusals precede the write and
     neither is the file system's: a job running on this experiment
     (:func:`_refuse_if_busy`), and a *digest* that no longer matches disk.
     *max_bytes* is the door's transport cap (:func:`_refuse_truncated`).
+
+    Public so a second caller with its OWN audited action — a ``local``-mode
+    proposal (m17 APP-6) — writes one audit row, not two.
     """
     from abkit.tuning import config_files
 
-    with _audited(handle, actor, "save", name) as audit:
-        experiment_path, experiment = handle.require_experiment(name)
-        _refuse_if_busy(handle, experiment.name)
-        _refuse_truncated(experiment_path, max_bytes)
-        written = _edit(
-            handle,
-            f"write {experiment.name}'s config",
-            lambda: config_files.update_experiment_file(
-                project_root=handle.project_root,
-                project=handle.project,
-                path=experiment_path,
-                text=text,
-                expected_digest=digest,
-                force=force,
-            ),
-        )
-        reply = _write_reply(handle, written)
-        if written.renamed_from is not None:
-            audit["renamed_to"] = written.config.name
-            reply["warnings"] = [
-                *reply["warnings"],
-                f"the experiment was renamed {written.renamed_from} → "
-                f"{written.config.name}: its persisted rows are still keyed by the OLD "
-                "name, so the new one starts with no history (`abk clean "
-                "--orphaned-experiments` prunes the old rows)",
-            ]
-        if force:
-            audit["forced"] = True
-        return reply
+    experiment_path, experiment = handle.require_experiment(name)
+    _refuse_if_busy(handle, experiment.name)
+    _refuse_truncated(experiment_path, max_bytes)
+    written = _edit(
+        handle,
+        f"write {experiment.name}'s config",
+        lambda: config_files.update_experiment_file(
+            project_root=handle.project_root,
+            project=handle.project,
+            path=experiment_path,
+            text=text,
+            expected_digest=digest,
+            force=force,
+        ),
+    )
+    reply = _write_reply(handle, written)
+    if written.renamed_from is not None:
+        audit["renamed_to"] = written.config.name
+        reply["warnings"] = [
+            *reply["warnings"],
+            f"the experiment was renamed {written.renamed_from} → "
+            f"{written.config.name}: its persisted rows are still keyed by the OLD "
+            "name, so the new one starts with no history (`abk clean "
+            "--orphaned-experiments` prunes the old rows)",
+        ]
+    if force:
+        audit["forced"] = True
+    return reply
 
 
 def create_experiment(
     handle: ProjectHandle, actor: Actor, text: str, *, folder: str, force: bool
 ) -> dict[str, Any]:
-    """Write a new experiment YAML (file name from its own ``name:``).
+    """Write a new experiment YAML (audited ``create``); the body is :func:`apply_create`."""
+    with _audited(handle, actor, "create", None) as audit:
+        return apply_create(handle, text, folder=folder, force=force, audit=audit)
+
+
+def apply_create(
+    handle: ProjectHandle, text: str, *, folder: str, force: bool, audit: dict[str, Any]
+) -> dict[str, Any]:
+    """The create itself, UN-audited (file name from the config's own ``name:``).
 
     Nothing is looked up in the served index — that is the point of a create —
     so the uniqueness check that stands in for it covers the WHOLE project, not
@@ -485,37 +521,45 @@ def create_experiment(
     """
     from abkit.tuning import config_files
 
-    with _audited(handle, actor, "create", None) as audit:
-        written = _edit(
-            handle,
-            "create a config",
-            lambda: config_files.create_experiment_file(
-                project_root=handle.project_root,
-                project=handle.project,
-                text=text,
-                folder=folder,
-                force=force,
-            ),
-        )
-        audit["target"] = written.config.name
-        reply = _write_reply(handle, written)
-        if handle.experiment_entry(written.config.name) is None:
-            # Created, but outside this handle's selection: it will not appear
-            # in the list, and a silent absence reads as a failed create.
-            reply["warnings"] = [
-                *reply["warnings"],
-                f"{written.config.name} was created but is outside this "
-                f"{handle.wording.scope}, so it is not in the list — "
-                f"{handle.wording.widen_selection}",
-            ]
-            reply["in_selection"] = False
-        return reply
+    written = _edit(
+        handle,
+        "create a config",
+        lambda: config_files.create_experiment_file(
+            project_root=handle.project_root,
+            project=handle.project,
+            text=text,
+            folder=folder,
+            force=force,
+        ),
+    )
+    audit["target"] = written.config.name
+    reply = _write_reply(handle, written)
+    if handle.experiment_entry(written.config.name) is None:
+        # Created, but outside this handle's selection: it will not appear
+        # in the list, and a silent absence reads as a failed create.
+        reply["warnings"] = [
+            *reply["warnings"],
+            f"{written.config.name} was created but is outside this "
+            f"{handle.wording.scope}, so it is not in the list — "
+            f"{handle.wording.widen_selection}",
+        ]
+        reply["in_selection"] = False
+    return reply
 
 
 def delete_experiment(
     handle: ProjectHandle, actor: Actor, name: str, *, digest: str | None
 ) -> dict[str, Any]:
-    """Archive one experiment's YAML, then remove it.
+    """Archive one experiment's YAML, then remove it (audited ``delete``).
+
+    The body is :func:`apply_delete`.
+    """
+    with _audited(handle, actor, "delete", name):
+        return apply_delete(handle, name, digest=digest)
+
+
+def apply_delete(handle: ProjectHandle, name: str, *, digest: str | None) -> dict[str, Any]:
+    """The delete itself, UN-audited.
 
     Only the file goes. The experiment's rows stay in ``_ab_results`` /
     ``_ab_unit_state`` until ``abk clean --orphaned-experiments`` prunes them,
@@ -525,31 +569,30 @@ def delete_experiment(
     from abkit.control.queries import selection_entries
     from abkit.tuning import config_files
 
-    with _audited(handle, actor, "delete", name):
-        experiment_path, experiment = handle.require_experiment(name)
-        _refuse_if_busy(handle, experiment.name)
-        archived = _edit(
-            handle,
-            f"delete {experiment.name}'s config",
-            lambda: config_files.delete_experiment_file(
-                project_root=handle.project_root,
-                project=handle.project,
-                path=experiment_path,
-                expected_digest=digest,
-            ),
-        )
-        warnings = handle.reload()
-        return {
-            "name": experiment.name,
-            "path": relative(experiment_path, handle.project_root),
-            "archived": relative(archived, handle.project_root),
-            "warnings": [
-                *warnings,
-                f"the YAML is gone, but {experiment.name}'s persisted rows are not — "
-                "run `abk clean --orphaned-experiments` to prune them",
-            ],
-            "experiments": selection_entries(handle),
-        }
+    experiment_path, experiment = handle.require_experiment(name)
+    _refuse_if_busy(handle, experiment.name)
+    archived = _edit(
+        handle,
+        f"delete {experiment.name}'s config",
+        lambda: config_files.delete_experiment_file(
+            project_root=handle.project_root,
+            project=handle.project,
+            path=experiment_path,
+            expected_digest=digest,
+        ),
+    )
+    warnings = handle.reload()
+    return {
+        "name": experiment.name,
+        "path": relative(experiment_path, handle.project_root),
+        "archived": relative(archived, handle.project_root),
+        "warnings": [
+            *warnings,
+            f"the YAML is gone, but {experiment.name}'s persisted rows are not — "
+            "run `abk clean --orphaned-experiments` to prune them",
+        ],
+        "experiments": selection_entries(handle),
+    }
 
 
 def reload_selection(handle: ProjectHandle, actor: Actor) -> dict[str, Any]:

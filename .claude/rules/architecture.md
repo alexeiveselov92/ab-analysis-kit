@@ -30,7 +30,9 @@
 > the stdio MCP door; `abk serve`, the hosted read-only door; and the local
 > exploratory path (`abkit/local/`, `abk export`, `get_unit_query`, signed
 > settings, the local file tools — facts below). APP-5 (hosted writes) is merged
-> too; APP-6 (`0.10.1`) and APP-8, APP-9 (`0.10.2`) are not built yet.
+> too, and so is APP-6's `local` half (config proposals + the checkout
+> refresh); APP-6's `pr` half (`0.10.1`) and APP-8, APP-9 (`0.10.2`) are not
+> built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -73,6 +75,9 @@ abkit/
   control/ (APP-5)       # roles (RoleBook), confirm (Confirmer), platform
                          #   (PlatformStore, JobRecorder: _ab_jobs/_ab_audit_log),
                          #   writes (the hosted write set, WriteContext)
+  control/ (APP-6)       # proposals (ConfigChange, ConfigStore, LocalStore,
+                         #   fill_assignment), checkout (CheckoutRefresher:
+                         #   fetch + ff-only, then reload)
   serve/                 # ✅ M17 APP-4: app (the Gate: one token per door,
                          #   lifespan-only bypass, /health), api_v1 (GET-only,
                          #   strict query), settings, budget, projects, server
@@ -2265,6 +2270,78 @@ two-process lock race) is deferred to a Docker-equipped environment.
 - **A write that times out says it MAY have started.** `run()` sets the
   write's `cancelled` event, so an abandoned thread that has not passed its
   gate starts nothing.
+
+### M17 APP-6 facts an assistant must know (local proposals + refresh)
+
+- **A proposal is planned, then submitted to a `ConfigStore`.**
+  - `proposals.plan_*` checks the input, requires the digest and fills a
+    draft's assignment.
+  - `LocalStore.submit` applies the change through the UN-audited bodies
+    `actions.apply_save` / `apply_create` / `apply_delete`. The dashboard's
+    `save_experiment` etc. are now thin audited wrappers over the same bodies.
+  - So a proposal writes ONE audit row under its own action name
+    (`propose_experiment_change`, …), never a second `save` row.
+- **`local` mode never forces level 2.** A dashboard save may insist; a
+  proposal may not, because nobody is looking at the errors before they land.
+- **The draft placeholder is filled by the tool, not by the agent.**
+  `fill_assignment` refuses both arguments, neither (while the placeholder
+  stands), and either one for YAML whose assignment is real. A filled draft is
+  RE-EMITTED with multi-line strings as `|` blocks, so draft comments are lost
+  (the draft header would be false anyway).
+- **The proposal tools need a second switch.** `ToolDecl.proposals` registers
+  only with `--enable-writes` AND `--config-writes`; `for_door(...,
+  proposals=)` is the switch, and `naming_violations` refuses a proposal tool
+  outside the write set. `refresh_project` needs only `--enable-writes`.
+- **`--config-writes local` is refused beside `--replicas > 1`** (D15).
+  `--replicas` is a DECLARATION: nothing counts replicas.
+- **The delete token carries the DIGEST of the file as previewed**, so a file
+  edited between the two steps is refused, never deleted unseen. Single use is
+  the APP-5 rule: `token_used` over `ok` audit rows with `detail.confirm`.
+- **SQL templates render in Jinja's SANDBOX** (`loaders/query_template.py`).
+  A proposal is the first REMOTE text abkit renders on the server (the level-2
+  smoke), and the plain environment let `{{ cycler.__init__.__globals__.os… }}`
+  run code and read the server's secrets. `_SqlSandbox` refuses the crudest
+  `*`/`**` one-liners — a FLOOR, not a bound: `ljust`, `format` and big-int
+  towers still allocate gigabytes, so the render smoke is NOT resource-bounded
+  (named limitation; the fix is an rlimited subprocess). `jinja2>=3.1.6` is a
+  SECURITY floor: older releases have published sandbox escapes.
+- **A proposal may not carry** an `assignment.query_file` outside the project
+  (the model resolves `root / path`: an absolute path or `..` escapes, and
+  validation READS it) or YAML anchors/aliases (billion laughs). A rename needs
+  the admin role. Refusals pass `proposals.redact_paths`: no server path, no
+  dashboard "save it anyway" hint.
+- **The refresh: fetch outside, merge inside** (`checkout.py`). The fetch holds
+  only the repository's refresh lock. The busy check, merge and reload hold its
+  MERGE lock — which every hosted job spawn takes too
+  (`CheckoutRefresher.spawn_guard`, through `writes._steady`) — plus every
+  project's `editor_lock`, in name order. A busy check before the fetch was a
+  54-second window.
+- **Three refusals git does not make**: an uncommitted DELETION of an incoming
+  file (git writes it back and resurrects a `local` delete), a leftover
+  `index.lock`, and the merge never runs on the fetch's leftover budget (a
+  600-second floor; a SIGKILL mid-checkout leaves the lock). A diverged checkout
+  or a colliding edit is git's own refusal. Nothing resets or stashes.
+- **The reload follows HEAD**, not success: HEAD differing from
+  `_served_head` (the HEAD the selection was loaded at) reloads it — after a
+  failure, or after a commit made in the checkout. `_served_head` advances only
+  on a CLEAN reload (no `kept_selection` warning), so a YAML that will not load
+  is retried and logged `RELOAD FAILED` every pass. "Moved" in a reply means
+  THIS merge moved HEAD (read right before it). `_siblings` resolves every
+  served project, and `prime()` does it at start-up.
+- **The deletion check reads `-z --name-status -M`** (no `strip()`, and
+  `surrogateescape` decoding, so a leading space or a non-UTF-8 name still
+  matches): an upstream DELETE of a locally deleted file passes; a modify, a
+  MOVE, or an ADD under the same file name (a move that also rewrote it) refuses.
+- **A HEAD moved outside a refresh** (a commit or pull in the checkout) is
+  re-read, logged and audited as `checkout_moved` by `system`.
+  `GitError.transient` → 503, else 409; `GitError.public` decides whether git's
+  text reaches a door that does not expose errors (it always reaches the log).
+- **Hardened git**: `core.hooksPath=/dev/null`, `GIT_TERMINAL_PROMPT=0`, batch
+  ssh only when the operator configured none, no `ABK_SERVE_*`. "Not a
+  checkout" means no `.git` up the tree; a checkout git refuses to read raises.
+- **A moved checkout is audited in every project it moved**: `checkout_moved`
+  rows (actor `system` for the loop — a new `Via`). The loop runs in the app's
+  lifespan, needs no `--enable-writes`, and never raises.
 
 ## The stats core (`abkit.stats`) — the implemented system
 

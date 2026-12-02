@@ -480,6 +480,7 @@ abk serve [--project <path>]... [--host H] [--port P] [--profile NAME] \
           [--db-pool N] [--plan-budget N] [--anon-plan-budget N] [--max-inflight N] \
           [--max-body BYTES] [--max-history-days N] [--max-candidates N] \
           [--max-looks N] [--max-comparisons N] [--expose-sql] [--enable-writes] \
+          [--config-writes local] [--replicas N] [--checkout-refresh INTERVAL] \
           [--insecure-no-auth]
 ```
 
@@ -490,6 +491,11 @@ Every option also reads `ABK_SERVE_<OPTION>` from the environment
 needs `ABK_SERVE_CONFIRM_SECRET`, `--mcp-identity-header` and the role lists
 `ABK_SERVE_ANALYSTS` / `_OPERATORS` / `_ADMINS` — see
 [Hosting](../guides/serve.md#writes---enable-writes).
+`--config-writes local` (with `--enable-writes`) adds the experiment-YAML tools
+and applies a change to the served checkout at once; it is refused with
+`--replicas` above 1. `--checkout-refresh 5m` fast-forwards every project's git
+checkout to its upstream on a timer and re-reads it; `refresh_project` does it
+on demand — see [Hosting](../guides/serve.md#keeping-the-checkout-current).
 
 `abk run` and `abk validate` print one machine-readable line per experiment —
 `::abk-result::{json}` with the status, `locked` included — when

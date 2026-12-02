@@ -50,6 +50,15 @@ class ServeSettings:
     expose_sql: bool = False
     #: Register the write set (APP-5) and create the platform tables.
     enable_writes: bool = False
+    #: Where experiment-YAML proposals land (APP-6): ``"local"`` writes the
+    #: served checkout in place; ``None`` serves no proposal tools.
+    config_writes: str | None = None
+    #: How many replicas serve these projects — a DECLARATION, used to refuse
+    #: what is single-box only (``--config-writes local``, D15).
+    replicas: int = 1
+    #: Seconds between fast-forward refreshes of every project's checkout
+    #: (D15); ``None`` refreshes only on ``refresh_project``.
+    checkout_refresh: float | None = None
     #: Seconds a call may run before the door answers "did not finish" (504
     #: on /api/v1). Every pooled connection gets a server-side statement
     #: timeout no longer than this, so an abandoned query ends too.
@@ -79,6 +88,13 @@ class ServeSettings:
             raise ServeError("--tool-timeout must be positive")
         if self.db_pool < 1:
             raise ServeError("--db-pool must be at least 1")
+        if self.replicas < 1:
+            raise ServeError("--replicas must be at least 1")
+        if self.checkout_refresh is not None:
+            from abkit.control.checkout import MIN_INTERVAL_SECONDS
+
+            if self.checkout_refresh < MIN_INTERVAL_SECONDS:
+                raise ServeError(f"--checkout-refresh must be at least {MIN_INTERVAL_SECONDS:g}s")
         if min(self.plan_budget, self.anon_plan_budget) < 0:
             raise ServeError("plan budgets cannot be negative")
         for name in (
@@ -124,6 +140,28 @@ class ServeSettings:
 
         if self.enable_writes:
             self._check_writes()
+        if self.config_writes is not None:
+            self._check_config_writes()
+
+    def _check_config_writes(self) -> None:
+        """A proposal is a write (a person, a role, an audit row), and ``local``
+        mode edits ONE checkout (D15)."""
+        if self.config_writes != "local":
+            raise ServeError(
+                f"--config-writes {self.config_writes!r} is not available: only 'local' "
+                "is built (pull-request mode needs the deployment's bot account)"
+            )
+        if not self.enable_writes:
+            raise ServeError(
+                "--config-writes needs --enable-writes: a config change is a write, "
+                "attributed to a person and audited"
+            )
+        if self.replicas > 1:
+            raise ServeError(
+                "--config-writes local edits THIS replica's checkout only, so it cannot "
+                f"serve --replicas {self.replicas}: the others would keep running the old "
+                "YAML. Run one replica (pull-request mode, for several, is not built yet)"
+            )
 
     def _check_writes(self) -> None:
         """--enable-writes needs a person behind every write (D3)."""

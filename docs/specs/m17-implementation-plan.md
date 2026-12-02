@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged (`0.10.0`); APP-5 merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged (`0.10.0`); APP-5 and APP-6's `local` half merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -1113,6 +1113,94 @@ There is no visible change.
 - A fake-GitHub e2e.
 - **One run against a real repository with the bot token.** detectkit never did
   this.
+
+**As built (APP-6, the `local` half).** The `pr` half — `GitHubStore`, the
+fake-GitHub e2e and the real-repository run — waits for the bot account (§6
+Q4); everything else shipped. Deltas from the scope above, each deliberate:
+- **One audit row per proposal.** The editor actions were split into audited
+  wrappers (`save_experiment`, …, the dashboard's, unchanged) over un-audited
+  bodies (`apply_save`, `apply_create`, `apply_delete`). `LocalStore` calls
+  the bodies, so a proposal is audited once, under its own name, with the mode
+  and the digest of what landed.
+- **A proposal never forces level 2.** The dashboard's "save anyway" exists for
+  an operator looking at the errors; nobody is, between an agent's call and the
+  file.
+- **The draft's assignment is filled by the tool.** `assignment_query` or
+  `assignment_query_file` replace the placeholder, and the YAML is re-emitted
+  (multi-line SQL as a `|` block). Giving one for YAML whose assignment is real
+  is refused, not merged. The file must already be in the project, and the
+  path must stay inside it.
+- **A second switch.** `ToolDecl.proposals` registers the six proposal tools
+  only with `--enable-writes` AND `--config-writes`; `refresh_project` needs
+  only `--enable-writes`, and `--checkout-refresh` needs neither (a read-only
+  server must follow merges too).
+- **`--replicas` is new**: the declaration D15 needed to refuse `local` mode on
+  more than one replica. Nothing counts replicas.
+- **The delete's token carries the file's digest**, so the confirm deletes only
+  the text the preview showed.
+- **The refresh groups projects by repository** (`git rev-parse
+  --show-toplevel`). The fetch runs under the repository's refresh lock only;
+  the busy check, the merge and the reload run under its MERGE lock, which the
+  hosted door's job spawns take too (`spawn_guard`), plus every project's
+  editor lock. The first build checked "is a job running" before a 54-second
+  fetch, so a run started meanwhile had the merge land under it.
+- **Three refusals git does not make itself.** An uncommitted DELETION of a
+  file the incoming change touches (git counts a missing file as clean and
+  writes it back, which undid a confirmed `local` delete); an `index.lock` left
+  by an interrupted command; and the merge is never killed by the fetch's
+  leftover budget (a 600-second floor), because a SIGKILL mid-checkout is what
+  leaves that lock and a half-written tree.
+- **The reload follows HEAD, not the step that succeeded.** The selection is
+  reloaded whenever HEAD differs from the HEAD it was loaded at, failures
+  included; the first build skipped the reload when a step after the merge
+  failed, and the loop never repaired it.
+- **Hardened git.** No hooks (`core.hooksPath=/dev/null`), no prompts, batch
+  ssh only when the operator configured no ssh of their own, no `ABK_SERVE_*`
+  secret. git's output goes to the log; a caller sees a summary unless the
+  door exposes errors. "Not a checkout" is decided by looking for `.git`, so a
+  checkout git refuses to read (dubious ownership) is reported as that.
+- **Audited where the config moved.** Every other project of the repository —
+  and every project, for the loop (actor `system`, a new `Via`) — gets a
+  `checkout_moved` row.
+- **SQL templates render in Jinja's SANDBOX**, everywhere. A proposal is the
+  first remote text abkit renders on the server (the level-2 smoke), and the
+  plain environment let it reach the interpreter and the server's secrets — the
+  review's blocker. The sandbox bounds reach, not CPU; the role lists are the
+  trust boundary for cost.
+- **What a proposal may not carry:** an `assignment.query_file` outside the
+  project (the model resolves `root / path`, so an absolute path or `..`
+  escaped — a file-existence oracle), and YAML anchors/aliases (a 3 kB
+  "billion laughs" document cost minutes of CPU in validation).
+- **A rename needs the admin role**: it orphans the history exactly as a delete
+  does, and a delete is admin-only. Refused mid-action, it is audited `denied`
+  (`_audited` maps a `ForbiddenError` there).
+- **Round 2 of the review** found the round-1 fixes' own holes: siblings were
+  found only from a lazy cache (a project never asked about was not reloaded —
+  every project is resolved at start-up now, `prime()`); a reload that failed
+  after a move was silent and never retried (the served HEAD now advances only
+  on a clean reload, and the log says `RELOAD FAILED` each pass); the deletion
+  check refused an upstream that deleted the same file, forever, and missed an
+  upstream MOVE (now NUL-separated `--name-status -M`: deletions pass, renames
+  of a locally deleted file refuse); and the `jinja2>=3.0` floor admitted
+  releases with published sandbox escapes (now `>=3.1.6`).
+- **Round 3** fixed the deletion check's own edges (a leading space eaten by
+  `strip()`, a non-UTF-8 path raising outside `GitError`, a move that also
+  rewrites the file — caught by its file name) and made a reload after a HEAD
+  moved OUTSIDE a refresh audited and worded as such.
+- **Named limitation: the render smoke is not resource-bounded.** The sandbox
+  bounds REACH. Round 2 capped `*`/`**`; round 3 showed `ljust`, `format`,
+  `center` and big-int towers allocate gigabytes anyway, so the caps are a floor
+  against one-liners, not a bound. An analyst can spend the server's CPU and
+  memory while a proposal validates; the role lists are the trust boundary. The
+  fix is the level-2 render smoke in an rlimited subprocess — a follow-up.
+- **Named limitation:** a move upstream that also RENAMES the file and rewrites
+  most of it is not recognised as resurrecting a locally deleted experiment.
+- **Refusals name files relative to the project** and drop the dashboard's
+  "save it anyway" hint, which offers an action this door does not have.
+- **`get_experiment_source` and `list_proposals` are analyst-only and
+  registered with the proposal set**, not in the stakeholder read set of §3;
+  `get_experiment_source` returns inline assignment SQL whatever `--expose-sql`
+  says — whoever may replace a file may read it.
 
 ### APP-8 — the web on the platform
 

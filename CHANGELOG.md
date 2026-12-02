@@ -34,12 +34,58 @@ number change).
     the project runs on any replica; a dead replica's job can be named in
     `abandon_jobs`. Runs are refused while maintenance runs.
   - **Every attempt is audited**: ok, refused, denied or error.
-  - **A write that times out** says it may already have started.
+  - **A write that times out** says it may already have taken effect, and
+    where to check.
   - **Requirements.** `--enable-writes` needs `ABK_SERVE_CONFIRM_SECRET`, an
     MCP identity header, and never runs with `--insecure-no-auth`.
 - **`ABK_RESULT_LINE=1`** makes `abk run` / `abk validate` print one
   `::abk-result::{json}` line per experiment, `locked` included. Off by
   default; the human output is unchanged.
+- **M17 APP-6 (local mode): experiment config changes on the hosted door.**
+  `abk serve --enable-writes --config-writes local` serves
+  `get_experiment_source`, `list_proposals`, `propose_experiment_change`,
+  `propose_experiment_create` and `preview_delete_experiment` →
+  `propose_experiment_delete` on `/mcp`.
+  - **`local` mode applies a change at once**, through the dashboard editor's
+    path: validated at both levels (never forced), the old file archived under
+    `.history/`, the project re-read. It is refused with `--replicas` above 1.
+    Pull-request mode is not built yet (it needs the deployment's bot account).
+  - **A change needs the `digest` it was written against**; a file changed
+    since is refused. A change is refused while a job runs on the experiment.
+  - **A `plan_draft` YAML needs its assignment**: `propose_experiment_create`
+    takes `assignment_query` (the SQL) or `assignment_query_file` (a file in the
+    project) and refuses the placeholder left unfilled.
+  - **A delete is two steps**, the token bound to the person and to the file as
+    previewed; it confirms once. Only the YAML goes.
+  - **A rename needs the admin role** (the history stays under the old name, as
+    after a delete).
+  - **Refused:** an `assignment.query_file` outside the project, YAML
+    anchors/aliases. Refusals name files relative to the project.
+  - Each attempt is one audit row under the tool's own name.
+- **`abk serve --checkout-refresh <interval>` and the `refresh_project` tool**
+  keep a served git checkout current: `git fetch` and a fast-forward to the
+  branch's upstream, then the projects are re-read. A diverged checkout, a
+  colliding uncommitted file, an uncommitted deletion of a file the incoming
+  change modifies or moves, a leftover `index.lock` or a running job refuses
+  it, and the previous config stays served; no job starts while a refresh
+  merges. Every project in the repository is re-read, and a YAML that does not
+  load is logged as `RELOAD FAILED` until it does. git never prompts, runs
+  no hooks, and its output reaches the caller only as a summary. Every project
+  a refresh moved gets a `checkout_moved` audit row.
+- **`abk serve --replicas N`** declares how many replicas serve the projects,
+  so a single-box mode can be refused.
+
+### Security
+- **SQL templates render in Jinja's sandbox.** A hosted proposal is rendered on
+  the server (the validation smoke), and a plain Jinja environment let template
+  text reach Python objects — code execution and the server's environment. The
+  sandbox refuses underscore attributes and unsafe callables; abkit's SQL
+  templating needs neither, and no rendered SQL changes.
+  The floor is now `jinja2>=3.1.6`: older releases have published sandbox
+  escapes (CVE-2024-56326, CVE-2025-27516). The sandbox bounds what a template
+  can reach, not what it costs: the crudest `*` / `**` one-liners are refused,
+  but a template can still spend the server's CPU and memory while a proposal
+  is validated.
 
 ## [0.10.0] - 2026-12-01
 

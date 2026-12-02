@@ -37,11 +37,20 @@ def run_serve(settings: ServeSettings, *, echo: Callable[[str], None] | None = N
     run = _uvicorn_run()
 
     from abkit.serve.app import build_app  # noqa: PLC0415
-    from abkit.serve.projects import enable_writes, open_projects  # noqa: PLC0415
+    from abkit.serve.projects import (  # noqa: PLC0415
+        build_refresher,
+        enable_writes,
+        open_projects,
+    )
 
     registry = open_projects(settings)
-    writes = enable_writes(registry, settings, say) if settings.enable_writes else None
-    app = build_app(registry, settings, log=say, writes=writes)
+    refresher = build_refresher(registry, settings, say)
+    writes = (
+        enable_writes(registry, settings, say, refresher=refresher)
+        if settings.enable_writes
+        else None
+    )
+    app = build_app(registry, settings, log=say, writes=writes, refresher=refresher)
     doors = [
         name
         for name, token in (("/mcp", settings.mcp_token), ("/api/v1", settings.web_token))
@@ -50,7 +59,13 @@ def run_serve(settings: ServeSettings, *, echo: Callable[[str], None] | None = N
     say(
         f"abk serve: http://{settings.host}:{settings.port}  open doors: {' '.join(doors)}  "
         f"/health  {'WRITES ENABLED' if writes is not None else 'read-only'}  "
-        f"projects={','.join(registry.names)}  "
+        + (f"config_writes={settings.config_writes}  " if settings.config_writes else "")
+        + (
+            f"checkout_refresh={settings.checkout_refresh:g}s  "
+            if settings.checkout_refresh
+            else ""
+        )
+        + f"projects={','.join(registry.names)}  "
         f"auth={'none (insecure, loopback only)' if settings.insecure_no_auth else 'bearer per door'}  "
         f"tool_timeout={settings.tool_timeout:g}s  db_pool={settings.db_pool}"
     )

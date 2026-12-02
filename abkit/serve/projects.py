@@ -65,7 +65,9 @@ def open_projects(settings: ServeSettings) -> ProjectRegistry:
         raise
 
 
-def enable_writes(registry: ProjectRegistry, settings: ServeSettings, log: Any) -> Any:
+def enable_writes(
+    registry: ProjectRegistry, settings: ServeSettings, log: Any, refresher: Any = None
+) -> Any:
     """Turn on the write set (APP-5): stores, recorded jobs, the audit sink.
 
     Per project:
@@ -126,12 +128,30 @@ def enable_writes(registry: ProjectRegistry, settings: ServeSettings, log: Any) 
 
     from abkit.control import commands
 
+    config_store = None
+    if settings.config_writes == "local":
+        from abkit.control.proposals import LocalStore
+
+        config_store = LocalStore()
     return WriteContext(
         roles=roles,
         confirmer=Confirmer(settings.confirm_secret.encode("utf-8")),
         prefix=commands.CLI_PREFIX,
         stores=stores,
+        config_store=config_store,
+        refresher=refresher,
     )
+
+
+def build_refresher(registry: ProjectRegistry, settings: ServeSettings, log: Any) -> Any:
+    """The server's one checkout refresher (D15): ``refresh_project`` and, with
+    ``--checkout-refresh``, the background loop. git gets most of a call's
+    budget, so an on-demand refresh answers before the door's own deadline."""
+    from abkit.control.checkout import CheckoutRefresher
+
+    refresher = CheckoutRefresher(registry, log, git_timeout=max(1.0, settings.tool_timeout * 0.9))
+    refresher.prime()
+    return refresher
 
 
 def _audit_sink(store: Any, log: Any) -> Any:

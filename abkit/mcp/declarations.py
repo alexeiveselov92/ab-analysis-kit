@@ -55,6 +55,9 @@ class ToolDecl:
     writes: bool = False
     #: Removes data or force-releases a lock — the MCP ``destructiveHint``.
     destructive: bool = False
+    #: Registered only when the server also runs with ``--config-writes``
+    #: (APP-6): the experiment-YAML proposals and their reads.
+    proposals: bool = False
 
 
 BOTH: frozenset[Door] = frozenset({"stdio", "hosted"})
@@ -321,6 +324,92 @@ TOOLS: tuple[ToolDecl, ...] = (
         destructive=True,
     ),
     ToolDecl(
+        "refresh_project",
+        "Bring the server's checkout of the project up to date with its upstream branch "
+        "(git fetch + fast-forward only, never a merge commit) and reload its configs — "
+        "the step between a merged config proposal and running it. Refused while a job "
+        "runs on this server; a diverged checkout is reported, never reset. Needs the "
+        "analyst role; audited." + _PROJECT,
+        False,
+        "analyst",
+        HOSTED,
+        writes=True,
+    ),
+    ToolDecl(
+        "get_experiment_source",
+        "An experiment's YAML as the server's config source holds it, and the `digest` "
+        "a change must echo as `base_digest`. Needs the analyst role (the file can "
+        "carry the assignment SQL)." + _PROJECT,
+        True,
+        "analyst",
+        HOSTED,
+        writes=True,
+        proposals=True,
+    ),
+    ToolDecl(
+        "list_proposals",
+        "The project's open config proposals, newest first (≤ `limit`, default 20; "
+        "pass `next_cursor` back as `cursor` for more). In local mode a change applies "
+        "at once, so nothing is ever pending. Needs the analyst role." + _PROJECT,
+        True,
+        "analyst",
+        HOSTED,
+        writes=True,
+        proposals=True,
+    ),
+    ToolDecl(
+        "propose_experiment_change",
+        "Replace an experiment's YAML with `yaml` (the WHOLE file). `base_digest` is "
+        "the digest get_experiment_source returned: a file changed since is refused. "
+        "Validated like `abk run --steps validate`, then applied (local mode: archived "
+        "and written at once) or opened as a pull request. Refused while a job runs on "
+        "the experiment. Needs the analyst role; audited." + _PROJECT,
+        False,
+        "analyst",
+        HOSTED,
+        writes=True,
+        proposals=True,
+    ),
+    ToolDecl(
+        "propose_experiment_create",
+        "Add a new experiment from `yaml` (its file name comes from its `name:`; "
+        "`folder` is an optional sub-folder of experiments/). A plan_draft's YAML "
+        "carries a placeholder assignment: fill it with `assignment_query` (the SQL — "
+        "one row per unit: unit_key, variant, exposure_ts) or `assignment_query_file` "
+        "(an SQL file already in the project). Validated like `abk run --steps "
+        "validate`. Needs the analyst role; audited." + _PROJECT,
+        False,
+        "analyst",
+        HOSTED,
+        writes=True,
+        proposals=True,
+    ),
+    ToolDecl(
+        "preview_delete_experiment",
+        "Step one of deleting an experiment's YAML: what goes, what stays (its "
+        "persisted rows), and a `confirm_token` (valid 10 minutes, once, for you and "
+        "this experiment, and only while the file is unchanged). Needs the admin role; "
+        "audited." + _PROJECT,
+        False,
+        "admin",
+        HOSTED,
+        writes=True,
+        proposals=True,
+    ),
+    ToolDecl(
+        "propose_experiment_delete",
+        "Step two: delete the experiment's YAML with the `confirm_token` "
+        "preview_delete_experiment issued (local mode: archived, then removed at "
+        "once). Refused while a job runs on the experiment. Needs the admin role; "
+        "audited." + _PROJECT,
+        False,
+        "admin",
+        HOSTED,
+        writes=True,
+        destructive=True,
+        proposals=True,
+    ),
+    ToolDecl(
         "get_job",
         "One job's record, from any replica: kind, who ran it, status, `outcome` (the "
         "CLI's own per-experiment status — `locked` means it computed nothing), exit "
@@ -345,9 +434,19 @@ TOOLS: tuple[ToolDecl, ...] = (
 BY_NAME: dict[str, ToolDecl] = {tool.name: tool for tool in TOOLS}
 
 
-def for_door(door: Door, *, writes: bool = False) -> tuple[ToolDecl, ...]:
-    """The tools *door* serves, in table order (the write set only with *writes*)."""
-    return tuple(tool for tool in TOOLS if door in tool.doors and (writes or not tool.writes))
+def for_door(door: Door, *, writes: bool = False, proposals: bool = False) -> tuple[ToolDecl, ...]:
+    """The tools *door* serves, in table order.
+
+    The write set only with *writes*; the proposal tools only with *writes* AND
+    *proposals* (``--config-writes`` needs ``--enable-writes``).
+    """
+    return tuple(
+        tool
+        for tool in TOOLS
+        if door in tool.doors
+        and (writes or not tool.writes)
+        and ((writes and proposals) or not tool.proposals)
+    )
 
 
 def naming_violations(tools: tuple[ToolDecl, ...]) -> list[str]:
@@ -371,4 +470,6 @@ def naming_violations(tools: tuple[ToolDecl, ...]) -> list[str]:
             problems.append(f"{tool.name}: a write tool needs a role above reader")
         if not tool.doors:
             problems.append(f"{tool.name}: served by no door")
+        if tool.proposals and not tool.writes:
+            problems.append(f"{tool.name}: a proposal tool is part of the write set")
     return problems

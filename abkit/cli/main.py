@@ -760,6 +760,33 @@ def mcp(
     ),
 )
 @click.option(
+    "--config-writes",
+    type=click.Choice(["local"]),
+    default=None,
+    envvar="ABK_SERVE_CONFIG_WRITES",
+    help=(
+        "Serve the experiment-YAML proposal tools; 'local' applies a change to the "
+        "served checkout at once (single replica only). Needs --enable-writes"
+    ),
+)
+@click.option(
+    "--replicas",
+    default=1,
+    type=int,
+    envvar="ABK_SERVE_REPLICAS",
+    show_default=True,
+    help="How many replicas serve these projects (refuses what is single-box only)",
+)
+@click.option(
+    "--checkout-refresh",
+    default=None,
+    envvar="ABK_SERVE_CHECKOUT_REFRESH",
+    help=(
+        "Fast-forward every project's git checkout to its upstream this often "
+        "(e.g. 60s, 5m) and reload its configs; default: only on refresh_project"
+    ),
+)
+@click.option(
     "--expose-sql",
     is_flag=True,
     envvar="ABK_SERVE_EXPOSE_SQL",
@@ -793,6 +820,9 @@ def serve(
     max_inflight: int,
     max_body: int,
     enable_writes: bool,
+    config_writes: str | None,
+    replicas: int,
+    checkout_refresh: str | None,
     expose_sql: bool,
     insecure_no_auth: bool,
 ) -> None:
@@ -825,6 +855,9 @@ def serve(
         max_inflight=max_inflight,
         max_body=max_body,
         enable_writes=enable_writes,
+        config_writes=config_writes,
+        replicas=replicas,
+        checkout_refresh=checkout_refresh,
         expose_sql=expose_sql,
         insecure_no_auth=insecure_no_auth,
     )

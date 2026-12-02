@@ -25,6 +25,42 @@ from jinja2 import (
     StrictUndefined,
     TemplateSyntaxError,
 )
+from jinja2.exceptions import SecurityError
+from jinja2.sandbox import SandboxedEnvironment
+
+#: The largest string or list a template's ``*`` may build, and the largest
+#: exponent of ``**``. SQL never needs either near these. This refuses the
+#: crudest one-liners (``"x" * 3*10**9``); it is a FLOOR, not a bound —
+#: ``ljust``, ``format`` and big-int towers still allocate, so a template's
+#: cost is not bounded in-process (m17 APP-6 named limitation).
+MAX_REPEAT_ITEMS = 1_000_000
+MAX_EXPONENT = 64
+
+
+class _SqlSandbox(SandboxedEnvironment):
+    """The sandbox, plus a bound on what ``*`` and ``**`` may allocate.
+
+    Intercepting them also stops Jinja folding such an expression at COMPILE
+    time (its optimizer will not fold an intercepted operator in a sandbox).
+    """
+
+    intercepted_binops = frozenset({"*", "**"})
+
+    def call_binop(self, context: Any, operator: str, left: Any, right: Any) -> Any:
+        if operator == "**":
+            if isinstance(right, int | float) and abs(right) > MAX_EXPONENT:
+                raise SecurityError(f"an exponent above {MAX_EXPONENT} is not allowed in SQL")
+        elif operator == "*":
+            for seq, count in ((left, right), (right, left)):
+                if (
+                    isinstance(seq, str | list | tuple)
+                    and isinstance(count, int)
+                    and len(seq) * count > MAX_REPEAT_ITEMS
+                ):
+                    raise SecurityError(
+                        f"a repetition longer than {MAX_REPEAT_ITEMS} is not allowed in SQL"
+                    )
+        return super().call_binop(context, operator, left, right)
 
 
 class TemplateRenderError(Exception):
@@ -193,7 +229,14 @@ class QueryTemplate:
         self._loader = PackageLoader("abkit.loaders", "templates")
 
     def _make_env(self, template_globals: dict[str, Any]) -> Environment:
-        env = Environment(
+        # SANDBOXED (m17 APP-6): a hosted door renders SQL a remote analyst
+        # wrote (the §8 render smoke of a proposal), and a plain Environment
+        # hands that text the interpreter — `{{ cycler.__init__.__globals__.os
+        # .system(...) }}` ran, and `os.environ` read the server's secrets. The
+        # sandbox refuses underscore attributes and unsafe callables; SQL
+        # templating (macros, loops, filters, the ab_* built-ins) needs none of
+        # them. It bounds what a template can REACH, not what it costs.
+        env = _SqlSandbox(
             autoescape=False,  # SQL, not HTML
             trim_blocks=True,
             lstrip_blocks=True,

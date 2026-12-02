@@ -34,6 +34,7 @@ here — the documented residual race.
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -65,12 +66,22 @@ _MAINTENANCE_KINDS = frozenset({"unlock", "clean"})
 @dataclass(frozen=True)
 class WriteContext:
     """What the hosted door hands every write: roles, confirmations, the argv
-    prefix of the ``abk`` a job runs, and each project's store."""
+    prefix of the ``abk`` a job runs, each project's store, and (APP-6) where
+    experiment YAML changes land and what refreshes the checkout."""
 
     roles: RoleBook
     confirmer: Confirmer
     prefix: Sequence[str]
     stores: dict[str, PlatformStore]
+    #: ``--config-writes``'s store (a ``proposals.ConfigStore``); ``None`` = off
+    config_store: Any = None
+    #: the server's ``checkout.CheckoutRefresher``
+    refresher: Any = None
+
+    def require_config_store(self) -> Any:
+        if self.config_store is None:
+            raise NotReadyError("config proposals are off on this server (--config-writes)")
+        return self.config_store
 
     def store(self, handle: ProjectHandle) -> PlatformStore:
         store = self.stores.get(handle.name)
@@ -114,6 +125,14 @@ def require(
     return actor
 
 
+def _steady(ctx: WriteContext, handle: ProjectHandle) -> Any:
+    """Held across a job's gate and spawn: no checkout refresh merges in between
+    (``CheckoutRefresher.spawn_guard``) — a job reads the project as it runs."""
+    if ctx.refresher is None:
+        return contextlib.nullcontext()
+    return ctx.refresher.spawn_guard(handle)
+
+
 def _not_timed_out(cancelled: threading.Event | None, action: str) -> None:
     if cancelled is not None and cancelled.is_set():
         raise UnavailableError(
@@ -147,14 +166,15 @@ def run_experiment(
     cancelled: threading.Event | None = None,
 ) -> dict[str, Any]:
     actor = require(handle, ctx, identity, "analyst", "run", name)
-    reply = actions.spawn_run(
-        handle,
-        actor,
-        name,
-        metric,
-        prefix=ctx.prefix,
-        gate=_run_gate(handle, ctx, "run", cancelled),
-    )
+    with _steady(ctx, handle):
+        reply = actions.spawn_run(
+            handle,
+            actor,
+            name,
+            metric,
+            prefix=ctx.prefix,
+            gate=_run_gate(handle, ctx, "run", cancelled),
+        )
     return {**reply, "note": _JOB_NOTE}
 
 
@@ -167,14 +187,15 @@ def run_validate(
     cancelled: threading.Event | None = None,
 ) -> dict[str, Any]:
     actor = require(handle, ctx, identity, "analyst", "validate", name)
-    reply = actions.spawn_validate(
-        handle,
-        actor,
-        name,
-        metric,
-        prefix=ctx.prefix,
-        gate=_run_gate(handle, ctx, "validate", cancelled),
-    )
+    with _steady(ctx, handle):
+        reply = actions.spawn_validate(
+            handle,
+            actor,
+            name,
+            metric,
+            prefix=ctx.prefix,
+            gate=_run_gate(handle, ctx, "validate", cancelled),
+        )
     return {**reply, "note": _JOB_NOTE}
 
 
@@ -331,7 +352,8 @@ def unlock(
 ) -> dict[str, Any]:
     actor = require(handle, ctx, identity, "operator", "unlock", name)
     gate = _confirm_gate(handle, ctx, actor, "unlock", name, confirm_token, cancelled)
-    return to_jsonable(actions.spawn_unlock(handle, actor, name, prefix=ctx.prefix, gate=gate))
+    with _steady(ctx, handle):
+        return to_jsonable(actions.spawn_unlock(handle, actor, name, prefix=ctx.prefix, gate=gate))
 
 
 def preview_clean(
@@ -349,7 +371,8 @@ def preview_clean(
     def gate() -> None:
         _not_timed_out(cancelled, "preview_clean")
 
-    reply = actions.spawn_clean_preview(handle, actor, name, prefix=ctx.prefix, gate=gate)
+    with _steady(ctx, handle):
+        reply = actions.spawn_clean_preview(handle, actor, name, prefix=ctx.prefix, gate=gate)
     preview = _preview(handle, ctx, actor, "clean", name, abandon, reply["job_id"])
     return to_jsonable(
         {
@@ -374,7 +397,8 @@ def clean(
 ) -> dict[str, Any]:
     actor = require(handle, ctx, identity, "admin", "clean", name)
     gate = _confirm_gate(handle, ctx, actor, "clean", name, confirm_token, cancelled)
-    return to_jsonable(actions.spawn_clean(handle, actor, name, prefix=ctx.prefix, gate=gate))
+    with _steady(ctx, handle):
+        return to_jsonable(actions.spawn_clean(handle, actor, name, prefix=ctx.prefix, gate=gate))
 
 
 # ── job reads: analysts and above (a record names who ran it, and its log can
@@ -440,13 +464,262 @@ def list_jobs(
     return to_jsonable({"jobs": rows})
 
 
+# ── config proposals (APP-6) ────────────────────────────────────────────────
+
+
+def get_experiment_source(
+    handle: ProjectHandle, ctx: WriteContext, identity: str | None, name: str
+) -> dict[str, Any]:
+    """The YAML a change is written against, and its digest.
+
+    Analysts and above: the file can carry the assignment SQL inline, and the
+    person who may replace a file may read it (``--expose-sql`` governs the
+    READ set, which this is not part of).
+    """
+    from abkit.control import proposals
+
+    _reader(handle, ctx, identity, "get_experiment_source")
+    store = ctx.require_config_store()
+    return to_jsonable(
+        {
+            **proposals.current_source(handle, store, name),
+            "note": (
+                "Change it with propose_experiment_change, passing this `digest` as "
+                "base_digest: a file changed in between is refused, never overwritten."
+            ),
+        }
+    )
+
+
+def list_proposals(
+    handle: ProjectHandle,
+    ctx: WriteContext,
+    identity: str | None,
+    limit: int = 20,
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    _reader(handle, ctx, identity, "list_proposals")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise InvalidRequestError("limit must be an integer between 1 and 100")
+    if cursor is not None and not isinstance(cursor, str):
+        raise InvalidRequestError("cursor must be the next_cursor of a previous page")
+    store = ctx.require_config_store()
+    return to_jsonable({"project": handle.name, **store.list_proposals(handle, limit, cursor)})
+
+
+def _propose(
+    handle: ProjectHandle,
+    ctx: WriteContext,
+    actor: Actor,
+    action: str,
+    target: str | None,
+    plan: Callable[[Any], Any],
+    cancelled: threading.Event | None,
+) -> dict[str, Any]:
+    """Plan → submit, as ONE audited action whatever the store does.
+
+    A refusal's text loses the server's absolute project path (validation
+    names files by it; the hosted door does not hand out server paths).
+    """
+    from abkit.control.proposals import redact_paths
+
+    with (
+        redact_paths(handle),
+        actions._audited(handle, actor, action, target) as audit,  # noqa: SLF001
+    ):
+        store = ctx.require_config_store()
+        audit["mode"] = store.mode
+        change = plan(store)
+        audit["target"] = change.experiment
+        audit["summary"] = change.summary
+        if change.renamed_to is not None and not ctx.roles.allows(actor.identity, "admin"):
+            # A rename takes the experiment out of the selection and orphans its
+            # history — what a delete does, and a delete needs the admin role.
+            raise ForbiddenError(
+                f"renaming {change.experiment} to {change.renamed_to} needs the admin role "
+                "(its persisted history stays under the old name, as after a delete)"
+            )
+        _not_timed_out(cancelled, action)
+        return to_jsonable(store.submit(handle, change, actor, audit))
+
+
+def propose_experiment_change(
+    handle: ProjectHandle,
+    ctx: WriteContext,
+    identity: str | None,
+    name: str,
+    yaml: str,
+    base_digest: str,
+    cancelled: threading.Event | None = None,
+) -> dict[str, Any]:
+    from abkit.control import proposals
+
+    actor = require(handle, ctx, identity, "analyst", "propose_experiment_change", name)
+    return _propose(
+        handle,
+        ctx,
+        actor,
+        "propose_experiment_change",
+        name,
+        lambda store: proposals.plan_change(handle, store, name, yaml, base_digest),
+        cancelled,
+    )
+
+
+def propose_experiment_create(
+    handle: ProjectHandle,
+    ctx: WriteContext,
+    identity: str | None,
+    yaml: str,
+    folder: str = "",
+    assignment_query: str | None = None,
+    assignment_query_file: str | None = None,
+    cancelled: threading.Event | None = None,
+) -> dict[str, Any]:
+    from abkit.control import proposals
+
+    actor = require(handle, ctx, identity, "analyst", "propose_experiment_create", None)
+    return _propose(
+        handle,
+        ctx,
+        actor,
+        "propose_experiment_create",
+        None,
+        lambda store: proposals.plan_create(
+            handle, store, yaml, folder, assignment_query, assignment_query_file
+        ),
+        cancelled,
+    )
+
+
+def preview_delete_experiment(
+    handle: ProjectHandle, ctx: WriteContext, identity: str | None, name: str
+) -> dict[str, Any]:
+    """Step one of a delete: what goes and what stays, and a confirm token.
+
+    The token carries the DIGEST of the file as previewed, so a file changed
+    between the two steps is refused rather than deleted unseen.
+    """
+    from abkit.control import proposals
+
+    actor = require(handle, ctx, identity, "admin", "preview_delete_experiment", name)
+    with actions._audited(handle, actor, "preview_delete_experiment", name):  # noqa: SLF001
+        store = ctx.require_config_store()
+        source = proposals.current_source(handle, store, name)
+        if source["digest"] is None:
+            raise InvalidRequestError(
+                f"{source['path']} is larger than {proposals.MAX_SOURCE_BYTES} bytes and "
+                "cannot be shown in full — delete it in the repository instead"
+            )
+        token = ctx.confirmer.issue(
+            action="propose_experiment_delete",
+            project=handle.name,
+            target=name,
+            actor=actor.identity or "",
+            params={"digest": source["digest"]},
+        )
+    return to_jsonable(
+        {
+            "experiment": name,
+            "path": source["path"],
+            "mode": store.mode,
+            "digest": source["digest"],
+            "confirm_token": token,
+            "expires_in_seconds": ctx.confirmer.ttl_seconds,
+            "note": (
+                "Confirming removes the experiment's YAML ("
+                + (
+                    "applied at once: local mode archives it under .history/ first"
+                    if store.mode == "local"
+                    else "as a pull request someone must merge"
+                )
+                + "). Its persisted rows stay until `abk clean --orphaned-experiments` "
+                "(clean) prunes them. A change to the file after this preview makes the "
+                "token refuse."
+            ),
+        }
+    )
+
+
+def propose_experiment_delete(
+    handle: ProjectHandle,
+    ctx: WriteContext,
+    identity: str | None,
+    name: str,
+    confirm_token: str | None,
+    cancelled: threading.Event | None = None,
+) -> dict[str, Any]:
+    """Step two: delete with the token the preview issued (once, unexpired, yours).
+
+    The token's digest becomes the delete's expected digest, so the file is
+    removed only if it is still the text the preview showed.
+    """
+    from abkit.control import proposals
+    from abkit.control.confirm import token_digest
+
+    action = "propose_experiment_delete"
+    actor = require(handle, ctx, identity, "admin", action, name)
+    with (
+        proposals.redact_paths(handle),
+        actions._audited(handle, actor, action, name) as audit,  # noqa: SLF001
+    ):
+        store = ctx.require_config_store()
+        audit["mode"] = store.mode
+        problem, params = ctx.confirmer.check(
+            confirm_token or "",
+            action=action,
+            project=handle.name,
+            target=name,
+            actor=actor.identity or "",
+        )
+        if problem is not None or params is None:
+            raise InvalidRequestError(problem or "the confirm token does not match this action")
+        used = token_digest(confirm_token or "")
+        if ctx.store(handle).token_used(action, used):
+            raise InvalidRequestError(
+                "this confirm token was already used — call the preview again"
+            )
+        audit["confirm"] = used
+        digest = params.get("digest")
+        if not isinstance(digest, str) or not digest:
+            raise InvalidRequestError("the confirm token carries no digest — preview again")
+        change = proposals.plan_delete(handle, store, name, base_digest=digest)
+        audit["summary"] = change.summary
+        _not_timed_out(cancelled, action)
+        return to_jsonable(store.submit(handle, change, actor, audit))
+
+
+def refresh_project(
+    handle: ProjectHandle,
+    ctx: WriteContext,
+    identity: str | None,
+    cancelled: threading.Event | None = None,
+) -> dict[str, Any]:
+    """Fast-forward the project's checkout to its upstream and reload (D15)."""
+    actor = require(handle, ctx, identity, "analyst", "refresh_project", None)
+    with actions._audited(handle, actor, "refresh_project", None) as audit:  # noqa: SLF001
+        if ctx.refresher is None:
+            raise NotReadyError("this server has no checkout refresher")
+        _not_timed_out(cancelled, "refresh_project")
+        result = ctx.refresher.refresh(handle, actor=actor)
+        audit.update(before=result["before"], after=result["after"], moved=result["moved"])
+        return to_jsonable(result)
+
+
 __all__ = [
     "WriteContext",
     "clean",
+    "get_experiment_source",
     "get_job",
     "list_jobs",
+    "list_proposals",
     "preview_clean",
+    "preview_delete_experiment",
     "preview_unlock",
+    "propose_experiment_change",
+    "propose_experiment_create",
+    "propose_experiment_delete",
+    "refresh_project",
     "require",
     "run_experiment",
     "run_validate",

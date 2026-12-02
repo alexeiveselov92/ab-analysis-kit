@@ -9,6 +9,7 @@ import click
 
 
 def run_serve_command(**options: Any) -> None:
+    from abkit.control.checkout import parse_interval_seconds
     from abkit.serve.errors import ServeError
     from abkit.serve.server import run_serve
     from abkit.serve.settings import (
@@ -20,6 +21,11 @@ def run_serve_command(**options: Any) -> None:
         token_from_env,
     )
 
+    refresh = options.pop("checkout_refresh", None)
+    try:
+        options["checkout_refresh"] = None if refresh is None else parse_interval_seconds(refresh)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--checkout-refresh") from exc
     raw = options.pop("projects")
     # ABK_SERVE_PROJECTS arrives as ONE space-separated string; flags arrive split.
     paths = [part for item in raw for part in item.split()]

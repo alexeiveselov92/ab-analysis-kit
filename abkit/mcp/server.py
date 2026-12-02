@@ -181,7 +181,8 @@ def build_server(
                 cancelled.set()
                 raise ToolError(
                     f"{tool} did not finish within {policy.timeout:g}s — it MAY already "
-                    "have started a job: check list_jobs before retrying"
+                    "have taken effect: check list_jobs (a job) or get_experiment_source "
+                    "(a config change) before retrying; a refresh is safe to repeat"
                 ) from exc
             raise ToolError(
                 f"{tool} did not finish within {policy.timeout:g}s — narrow the request "
@@ -412,6 +413,62 @@ def build_server(
     async def clean(name: str, confirm_token: str, project: str | None = None) -> dict[str, Any]:
         return await write("clean", write_ops.clean, project, name, confirm_token)
 
+    async def refresh_project(project: str | None = None) -> dict[str, Any]:
+        return await write("refresh_project", write_ops.refresh_project, project)
+
+    async def get_experiment_source(name: str, project: str | None = None) -> dict[str, Any]:
+        return await read("get_experiment_source", write_ops.get_experiment_source, project, name)
+
+    async def list_proposals(
+        limit: int = 20, cursor: str | None = None, project: str | None = None
+    ) -> dict[str, Any]:
+        return await read("list_proposals", write_ops.list_proposals, project, limit, cursor)
+
+    async def propose_experiment_change(
+        name: str, yaml: str, base_digest: str, project: str | None = None
+    ) -> dict[str, Any]:
+        return await write(
+            "propose_experiment_change",
+            write_ops.propose_experiment_change,
+            project,
+            name,
+            yaml,
+            base_digest,
+        )
+
+    async def propose_experiment_create(
+        yaml: str,
+        folder: str = "",
+        assignment_query: str | None = None,
+        assignment_query_file: str | None = None,
+        project: str | None = None,
+    ) -> dict[str, Any]:
+        return await write(
+            "propose_experiment_create",
+            write_ops.propose_experiment_create,
+            project,
+            yaml,
+            folder,
+            assignment_query,
+            assignment_query_file,
+        )
+
+    async def preview_delete_experiment(name: str, project: str | None = None) -> dict[str, Any]:
+        return await read(
+            "preview_delete_experiment", write_ops.preview_delete_experiment, project, name
+        )
+
+    async def propose_experiment_delete(
+        name: str, confirm_token: str, project: str | None = None
+    ) -> dict[str, Any]:
+        return await write(
+            "propose_experiment_delete",
+            write_ops.propose_experiment_delete,
+            project,
+            name,
+            confirm_token,
+        )
+
     async def get_job(job_id: str, project: str | None = None) -> dict[str, Any]:
         return await read("get_job", write_ops.get_job, project, job_id)
 
@@ -446,9 +503,17 @@ def build_server(
             clean,
             get_job,
             list_jobs,
+            refresh_project,
+            get_experiment_source,
+            list_proposals,
+            propose_experiment_change,
+            propose_experiment_create,
+            preview_delete_experiment,
+            propose_experiment_delete,
         )
     }
-    for declaration in for_door(door, writes=writes is not None):
+    proposals = writes is not None and getattr(writes, "config_store", None) is not None
+    for declaration in for_door(door, writes=writes is not None, proposals=proposals):
         implementation = implementations.get(declaration.name)
         if implementation is None:
             raise McpDependencyMissing(  # a table/door mismatch is a packaging bug

@@ -1071,6 +1071,13 @@ parity proven per family at rel 1e-9). ✅ **APP-7b** — the server half: `get_
 (SQL, never rows, on a render-only cohort path), signed settings (`get_method_settings` /
 `get_settings_check`, project-bound, with `current`), the stdio local file tools under
 `--files-root`, and the `abk-explore-locally` skill. **Released as `0.10.0`.**
+✅ **APP-5** — hosted writes (`--enable-writes`: run/validate/unlock/clean as real `abk`
+jobs, roles, two-step confirm tokens, `_ab_jobs`/`_ab_audit_log`, the CLI's
+`::abk-result::` line). 🚧 **APP-6** — ✅ its `local` half: `--config-writes local`
+(experiment-YAML proposals applied through the editor seam, digest-checked, the draft's
+assignment required, a two-step delete), `--checkout-refresh` + `refresh_project`
+(fast-forward only); the `pr` half (`GitHubStore`, a real-repository run) waits for the
+deployment's bot account.
 
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the
