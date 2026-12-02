@@ -278,8 +278,10 @@ TOOLS: tuple[ToolDecl, ...] = (
     ToolDecl(
         "preview_unlock",
         "Step one of unlock: the experiment's run and validate locks as they stand, "
-        "and a `confirm_token` (valid 10 minutes, for you, this experiment and this "
-        "action only). Needs the operator role; audited." + _PROJECT,
+        "the jobs that would block it, and a `confirm_token` (valid 10 minutes, once, "
+        "for you, this experiment and this action only). A blocking job whose replica "
+        "is gone can be named in `abandon_jobs`: confirming then closes it as abandoned. "
+        "Needs the operator role; audited." + _PROJECT,
         False,
         "operator",
         HOSTED,
@@ -299,8 +301,9 @@ TOOLS: tuple[ToolDecl, ...] = (
     ToolDecl(
         "preview_clean",
         "Step one of clean: runs `abk clean` WITHOUT --execute as a job (its log lists "
-        "exactly what clean would prune) and returns a `confirm_token`. Needs the admin "
-        "role; audited." + _PROJECT,
+        "exactly what clean would prune) and returns a `confirm_token` (valid 10 "
+        "minutes, once). `abandon_jobs` as for preview_unlock. Needs the admin role; "
+        "audited." + _PROJECT,
         False,
         "admin",
         HOSTED,
@@ -321,18 +324,19 @@ TOOLS: tuple[ToolDecl, ...] = (
         "get_job",
         "One job's record, from any replica: kind, who ran it, status, `outcome` (the "
         "CLI's own per-experiment status — `locked` means it computed nothing), exit "
-        "code and the tail of its log. Needs an identity." + _PROJECT,
+        "code and the tail of its log (shown to whoever ran it and to admins; withheld "
+        "from others, since it can quote SQL). Needs the analyst role." + _PROJECT,
         True,
-        "reader",
+        "analyst",
         HOSTED,
         writes=True,
     ),
     ToolDecl(
         "list_jobs",
         "The project's most recent jobs (≤ `limit`, default 20), newest first, "
-        "without logs. Needs an identity." + _PROJECT,
+        "without logs. Needs the analyst role." + _PROJECT,
         True,
-        "reader",
+        "analyst",
         HOSTED,
         writes=True,
     ),

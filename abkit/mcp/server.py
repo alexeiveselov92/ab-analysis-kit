@@ -32,6 +32,7 @@ from __future__ import annotations
 import io
 import os
 import sys
+import threading
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -135,7 +136,9 @@ def build_server(
                 f"internal error ({type(exc).__name__}) — the server log has the details"
             ) from exc
 
-    async def run(tool: str, thunk: Callable[[], Any]) -> Any:
+    async def run(
+        tool: str, thunk: Callable[[], Any], cancelled: threading.Event | None = None
+    ) -> Any:
         # Off the event loop: FastMCP runs a SYNC tool inline, so a slow plan
         # would stall pings and cancellation for the whole session.
         who = policy.identity()
@@ -170,6 +173,16 @@ def build_server(
             # Only the deadline can land here: a TimeoutError raised INSIDE the
             # work (a driver's socket timeout) is already a ToolError — `call`
             # maps every exception the thunk raises.
+            if cancelled is not None:
+                # A WRITE: the abandoned thread may be past its last check and
+                # spawning right now. Tell it to stop if it is not, and tell the
+                # caller the truth — "retry" could repeat a destructive action
+                # (m17 D12, review #10).
+                cancelled.set()
+                raise ToolError(
+                    f"{tool} did not finish within {policy.timeout:g}s — it MAY already "
+                    "have started a job: check list_jobs before retrying"
+                ) from exc
             raise ToolError(
                 f"{tool} did not finish within {policy.timeout:g}s — narrow the request "
                 "(one metric, a shorter window) and retry"
@@ -356,7 +369,18 @@ def build_server(
 
     from abkit.control import writes as write_ops  # noqa: PLC0415
 
-    def write(tool: str, fn: Callable[..., Any], project: str | None, *args: Any) -> Any:
+    def write(
+        tool: str, fn: Callable[..., Any], project: str | None, *args: Any, **kwargs: Any
+    ) -> Any:
+        who = policy.identity()
+        cancelled = threading.Event()
+        return run(
+            tool,
+            lambda: fn(handle(project), writes, who, *args, cancelled=cancelled, **kwargs),
+            cancelled,
+        )
+
+    def read(tool: str, fn: Callable[..., Any], project: str | None, *args: Any) -> Any:
         who = policy.identity()
         return run(tool, lambda: fn(handle(project), writes, who, *args))
 
@@ -370,23 +394,29 @@ def build_server(
     ) -> dict[str, Any]:
         return await write("run_validate", write_ops.run_validate, project, name, metric)
 
-    async def preview_unlock(name: str, project: str | None = None) -> dict[str, Any]:
-        return await write("preview_unlock", write_ops.preview_unlock, project, name)
+    async def preview_unlock(
+        name: str, abandon_jobs: list[str] | None = None, project: str | None = None
+    ) -> dict[str, Any]:
+        return await read("preview_unlock", write_ops.preview_unlock, project, name, abandon_jobs)
 
     async def unlock(name: str, confirm_token: str, project: str | None = None) -> dict[str, Any]:
         return await write("unlock", write_ops.unlock, project, name, confirm_token)
 
-    async def preview_clean(name: str, project: str | None = None) -> dict[str, Any]:
-        return await write("preview_clean", write_ops.preview_clean, project, name)
+    async def preview_clean(
+        name: str, abandon_jobs: list[str] | None = None, project: str | None = None
+    ) -> dict[str, Any]:
+        return await write(
+            "preview_clean", write_ops.preview_clean, project, name, abandon_jobs=abandon_jobs
+        )
 
     async def clean(name: str, confirm_token: str, project: str | None = None) -> dict[str, Any]:
         return await write("clean", write_ops.clean, project, name, confirm_token)
 
     async def get_job(job_id: str, project: str | None = None) -> dict[str, Any]:
-        return await write("get_job", write_ops.get_job, project, job_id)
+        return await read("get_job", write_ops.get_job, project, job_id)
 
     async def list_jobs(limit: int = 20, project: str | None = None) -> dict[str, Any]:
-        return await write("list_jobs", write_ops.list_jobs, project, limit)
+        return await read("list_jobs", write_ops.list_jobs, project, limit)
 
     implementations: dict[str, Callable[..., Any]] = {
         fn.__name__: fn

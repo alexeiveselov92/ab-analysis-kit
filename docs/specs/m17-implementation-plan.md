@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged (`0.10.0`); APP-5 merged.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -1050,6 +1050,54 @@ There is no visible change.
 - `get_job` answers across replicas.
 - A collided `run` reports `locked`, not success.
 - The lock spy holds over every write.
+
+**As built (APP-5).** Deltas from the scope above, each deliberate:
+- **The write set is hosted-only**, registered only under `--enable-writes`.
+  A write needs a person and a role, and the stdio door has neither.
+  `/api/v1` stays GET-only until APP-8's web brings CSRF.
+- **A job's "running" record is written BEFORE the child exists**, on the
+  spawning thread (the registry's `on_create` hook). The first build wrote it
+  from the pump thread. Two lenses found the consequences:
+  - a window in which `get_job` answered "no job" and the cross-replica guard
+    saw nothing;
+  - a failed write that left a live job invisible.
+  
+  Now an unrecordable job is never started. The terminal write comes from the
+  pump (`on_finish`), or from `on_abort` when the spawn fails, so the order
+  cannot invert.
+- **Shutdown joins the pump threads** (bounded) before the stores close, so a
+  stopped job ends `stopped`, not `running`. A closed store refuses rather
+  than reopening, and a broken connection is dropped and retried once. A stuck
+  "running" record would otherwise block clean/unlock everywhere for 12 hours.
+- **A dead replica's job is closed explicitly.** Preview with its id in
+  `abandon_jobs`; the token binds that choice, and confirming writes the
+  record `abandoned`.
+- **The confirm token carries its params** (the abandon list, the preview's dry
+  run), readable but MAC-bound, so the confirming call cannot restate them
+  differently.
+  - A nonce makes each preview distinct.
+  - The token confirms once: its digest is checked against the audit log's
+    `ok` rows. Two replicas confirming the same token in the same instant is
+    the residual race.
+  - The MAC input is JSON, not a separator join.
+- **Every check runs inside the action's audit.** The token, the busy guard and
+  "the call already timed out" are a pre-spawn `gate` in `actions`: a refusal
+  is `refused`, a failing store is `error`. A write the door timed out answers
+  "it MAY already have started — check `list_jobs`". Its abandoned thread
+  starts nothing if it has not passed the gate yet.
+- **`run`/`validate` are refused while an `unlock` or a `clean` runs** on any
+  replica. D13 guarded only the other direction.
+- **The outcome is the CLI's, parsed strictly.** A result line counts only
+  when its `command` is the job's kind and its `experiment` the job's.
+  `no_result` is what a run/validate that printed none reports.
+- **Job reads need the analyst role** (a record names who ran it). The log and
+  any result error go only to the job's own actor and admins: they can quote
+  SQL.
+- **`preview_clean` runs the real dry run as a job**, rather than the server
+  re-deriving what clean would prune.
+- **Named limitation:** a confirmed `clean` is refused on the SAME replica
+  while its preview's dry run is still running (that replica runs one pipeline
+  job at a time). The preview's note says to wait.
 
 ### APP-6 — config proposals + checkout refresh
 

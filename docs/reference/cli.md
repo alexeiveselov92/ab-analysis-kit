@@ -479,12 +479,22 @@ abk serve [--project <path>]... [--host H] [--port P] [--profile NAME] \
           [--mcp-identity-header H] [--web-identity-header H] [--tool-timeout S] \
           [--db-pool N] [--plan-budget N] [--anon-plan-budget N] [--max-inflight N] \
           [--max-body BYTES] [--max-history-days N] [--max-candidates N] \
-          [--max-looks N] [--max-comparisons N] [--expose-sql] [--insecure-no-auth]
+          [--max-looks N] [--max-comparisons N] [--expose-sql] [--enable-writes] \
+          [--insecure-no-auth]
 ```
 
 Every option also reads `ABK_SERVE_<OPTION>` from the environment
 (`ABK_SERVE_PROJECTS` takes space-separated paths). `ABK_SERVE_SETTINGS_SECRET`
 (environment only) is the key method settings are signed with.
+`--enable-writes` adds the write tools (run, validate, unlock, clean, jobs); it
+needs `ABK_SERVE_CONFIRM_SECRET`, `--mcp-identity-header` and the role lists
+`ABK_SERVE_ANALYSTS` / `_OPERATORS` / `_ADMINS` — see
+[Hosting](../guides/serve.md#writes---enable-writes).
+
+`abk run` and `abk validate` print one machine-readable line per experiment —
+`::abk-result::{json}` with the status, `locked` included — when
+`ABK_RESULT_LINE=1` (off by default; a launcher's way to tell a collided run
+from a success, since a locked run exits 0).
 
 ## `abk export`
 

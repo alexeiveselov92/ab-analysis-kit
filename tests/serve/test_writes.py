@@ -52,10 +52,17 @@ ACCEPT = "application/json, text/event-stream"
 ANALYST, OPERATOR, ADMIN, READER = "ana@x.io", "ops@x.io", "adm@x.io", "rea@x.io"
 
 STUB = """
-import json, os, sys
-print("stub " + " ".join(sys.argv[1:]))
+import json, os, pathlib, sys, time
+args = sys.argv[1:]
+print("stub " + " ".join(args))
+experiment = pathlib.Path(args[args.index("--select") + 1]).stem
 status = os.environ.get("STUB_STATUS", "completed")
-print("::abk-result::" + json.dumps({"command": sys.argv[1], "experiment": "e", "status": status}))
+if os.environ.get("STUB_SPOOF"):
+    # a warehouse error quoting a result line for ANOTHER experiment
+    print("::abk-result::" + json.dumps({"command": args[0], "experiment": "other", "status": "failed"}))
+time.sleep(float(os.environ.get("STUB_SLEEP", "0")))
+if os.environ.get("ABK_RESULT_LINE") == "1" and status != "silent":
+    print("::abk-result::" + json.dumps({"command": args[0], "experiment": experiment, "status": status}))
 print("LEAK=" + ",".join(sorted(k for k in os.environ if k.startswith("ABK_SERVE_"))))
 sys.exit(1 if status == "failed" else 0)
 """
@@ -190,7 +197,7 @@ def test_a_collided_run_reports_locked_not_success(world, monkeypatch):
     record = wait_done(store, job_id)
     assert record["returncode"] == 0  # the exit code says nothing…
     assert record["outcome"] == "locked"  # …the result line does
-    got = call(client, "get_job", {"job_id": job_id}, who=READER)
+    got = call(client, "get_job", {"job_id": job_id}, who=ANALYST)
     assert got["outcome"] == "locked"
 
 
@@ -214,7 +221,8 @@ def test_job_reads_need_an_identity(world):
     client, *_ = world
     assert "needs an identity" in call(client, "get_job", {"job_id": "0" * 32})["error"]
     assert "needs an identity" in call(client, "list_jobs", {})["error"]
-    assert "no job" in call(client, "get_job", {"job_id": "0" * 32}, who=READER)["error"]
+    assert "analyst role" in call(client, "get_job", {"job_id": "0" * 32}, who=READER)["error"]
+    assert "no job" in call(client, "get_job", {"job_id": "0" * 32}, who=ANALYST)["error"]
 
 
 def test_list_jobs_is_newest_first_without_logs(world):
@@ -223,7 +231,7 @@ def test_list_jobs_is_newest_first_without_logs(world):
     wait_done(store, first)
     second = call(client, "run_validate", {"name": EXP}, who=ANALYST)["job_id"]
     wait_done(store, second)
-    jobs = call(client, "list_jobs", {}, who=READER)["jobs"]
+    jobs = call(client, "list_jobs", {}, who=ANALYST)["jobs"]
     assert [j["job_id"] for j in jobs[:2]] == [second, first]
     assert all("log_tail" not in j for j in jobs)
 
@@ -280,7 +288,7 @@ def test_a_stale_running_record_does_not_block(world):
     other.write_job(_running("e" * 32, started=long_ago))
     token = call(client, "preview_unlock", {"name": EXP}, who=OPERATOR)["confirm_token"]
     reply = call(client, "unlock", {"name": EXP, "confirm_token": token}, who=OPERATOR)
-    assert reply["stale_running_jobs"] == ["e" * 32]
+    assert "job_id" in reply, reply  # a 12-hour-old "running" record no longer blocks
 
 
 def _running(job_id: str, *, started: datetime) -> dict:
@@ -303,32 +311,45 @@ def _running(job_id: str, *, started: datetime) -> dict:
 
 
 class TestConfirmer:
-    def _issue(self, confirmer, **over):
-        fields = {"action": "clean", "project": "p", "target": "e", "actor": "a", "params": {}}
-        return confirmer.issue(**{**fields, **over}), fields
+    BOUND = {"action": "clean", "project": "p", "target": "e", "actor": "a"}
 
     def test_any_bound_field_breaks_the_token(self):
         confirmer = Confirmer(b"k" * 40)
-        token, fields = self._issue(confirmer)
-        assert confirmer.check(token, **fields) is None
-        for key, value in [
-            ("action", "unlock"),
-            ("project", "q"),
-            ("target", "f"),
-            ("actor", "b"),
-            ("params", {"all": True}),
-        ]:
-            assert confirmer.check(token, **{**fields, key: value}) is not None, key
+        token = confirmer.issue(**self.BOUND, params={"abandon": []})
+        assert confirmer.check(token, **self.BOUND) == (None, {"abandon": []})
+        for key, value in [("action", "unlock"), ("project", "q"), ("target", "f"), ("actor", "b")]:
+            problem, params = confirmer.check(token, **{**self.BOUND, key: value})
+            assert problem is not None and params is None, key
+
+    def test_the_params_cannot_be_edited(self):
+        confirmer = Confirmer(b"k" * 40)
+        token = confirmer.issue(**self.BOUND, params={"abandon": []})
+        prefix, expires, nonce, _payload, mac = token.split(".")
+        import base64
+
+        forged = base64.urlsafe_b64encode(b'{"abandon":["x"]}').decode().rstrip("=")
+        problem, _ = confirmer.check(".".join([prefix, expires, nonce, forged, mac]), **self.BOUND)
+        assert "does not match" in problem
 
     def test_an_expired_token_is_refused(self):
         confirmer = Confirmer(b"k" * 40, ttl_seconds=10)
-        token, fields = self._issue(confirmer, now=1000.0)
-        assert confirmer.check(token, **fields, now=1005.0) is None
-        assert "expired" in confirmer.check(token, **fields, now=1011.0)
+        token = confirmer.issue(**self.BOUND, params={}, now=1000.0)
+        assert confirmer.check(token, **self.BOUND, now=1005.0)[0] is None
+        assert "expired" in confirmer.check(token, **self.BOUND, now=1011.0)[0]
+
+    def test_two_previews_issue_two_tokens(self):
+        confirmer = Confirmer(b"k" * 40)
+        assert confirmer.issue(**self.BOUND, params={}) != confirmer.issue(**self.BOUND, params={})
+
+    def test_a_field_boundary_cannot_move(self):
+        confirmer = Confirmer(b"k" * 40)
+        token = confirmer.issue(action="clean", project="p", target="a", actor="b\x1fc", params={})
+        problem, _ = confirmer.check(token, action="clean", project="p", target="a\x1fb", actor="c")
+        assert problem is not None
 
     def test_another_secret_does_not_confirm(self):
-        token, fields = self._issue(Confirmer(b"k" * 40))
-        assert Confirmer(b"z" * 40).check(token, **fields) is not None
+        token = Confirmer(b"k" * 40).issue(**self.BOUND, params={})
+        assert Confirmer(b"z" * 40).check(token, **self.BOUND)[0] is not None
 
 
 # ── the switch, the settings, the lock spy ──────────────────────────────────
@@ -403,4 +424,237 @@ def test_summarize_results_reads_locked_over_a_zero_exit():
     assert summarize_results([{"status": "locked"}], "done") == "locked"
     assert summarize_results([{"status": "completed"}, {"status": "failed"}], "failed") == "failed"
     assert summarize_results([], "stopped") == "stopped"
-    assert summarize_results([], "done") is None  # no line: nothing is claimed
+    assert summarize_results([], "done") == "no_result"  # a run that said nothing
+    assert summarize_results([], "done", expects_results=False) == "completed"  # unlock/clean
+
+
+# ── the review round, pinned ─────────────────────────────────────────────────
+
+
+def test_clean_refuses_a_missing_or_foreign_token(world):
+    client, *_ = world
+    assert (
+        "no confirm token"
+        in call(client, "clean", {"name": EXP, "confirm_token": ""}, who=ADMIN)["error"]
+    )
+    unlock_token = call(client, "preview_unlock", {"name": EXP}, who=ADMIN)["confirm_token"]
+    reply = call(client, "clean", {"name": EXP, "confirm_token": unlock_token}, who=ADMIN)
+    assert "does not match" in reply["error"]
+
+
+def test_clean_is_refused_while_another_replica_runs_a_job(world):
+    client, store, warehouse, _ = world
+    preview = call(client, "preview_clean", {"name": EXP}, who=ADMIN)
+    wait_done(store, preview["job_id"])
+    PlatformStore("demo", lambda: warehouse, replica="replica-b:1").write_job(
+        _running("f" * 32, started=datetime.utcnow())
+    )
+    reply = call(
+        client, "clean", {"name": EXP, "confirm_token": preview["confirm_token"]}, who=ADMIN
+    )
+    assert "refused while a job of this project runs" in reply["error"]
+
+
+def test_a_token_confirms_once(world):
+    client, store, *_ = world
+    token = call(client, "preview_unlock", {"name": EXP}, who=OPERATOR)["confirm_token"]
+    first = call(client, "unlock", {"name": EXP, "confirm_token": token}, who=OPERATOR)
+    wait_done(store, first["job_id"])
+    again = call(client, "unlock", {"name": EXP, "confirm_token": token}, who=OPERATOR)
+    assert "already used" in again["error"]
+
+
+def test_the_previews_dry_run_only_blocks_while_it_runs(world, monkeypatch):
+    """Across replicas the guard ignores the preview's own dry run (its id rides
+    in the token); on its own replica the one-at-a-time gate still waits for it."""
+    client, store, warehouse, _ = world
+    monkeypatch.setenv("STUB_SLEEP", "1.5")
+    preview = call(client, "preview_clean", {"name": EXP}, who=ADMIN)
+    early = call(
+        client, "clean", {"name": EXP, "confirm_token": preview["confirm_token"]}, who=ADMIN
+    )
+    assert "pipeline job is already running" in early["error"]
+    wait_done(store, preview["job_id"])
+    monkeypatch.setenv("STUB_SLEEP", "0")
+    done = call(
+        client, "clean", {"name": EXP, "confirm_token": preview["confirm_token"]}, who=ADMIN
+    )
+    assert "job_id" in done, done
+
+
+def test_the_guard_ignores_the_tokens_preview_job_on_another_replica(world):
+    client, store, warehouse, _ = world
+    preview = call(client, "preview_clean", {"name": EXP}, who=ADMIN)
+    wait_done(store, preview["job_id"])
+    # the same job id still "running" in another replica's view
+    record = _running(preview["job_id"], started=datetime.utcnow()) | {"kind": "clean"}
+    PlatformStore("demo", lambda: warehouse, replica="replica-b:1").write_job(record)
+    done = call(
+        client, "clean", {"name": EXP, "confirm_token": preview["confirm_token"]}, who=ADMIN
+    )
+    assert "job_id" in done, done
+
+
+def test_a_dead_replicas_job_is_abandoned_only_when_the_preview_names_it(world):
+    client, store, warehouse, _ = world
+    other = PlatformStore("demo", lambda: warehouse, replica="replica-b:1")
+    other.write_job(_running("d" * 32, started=datetime.utcnow()))
+    plain = call(client, "preview_unlock", {"name": EXP}, who=OPERATOR)
+    assert [j["job_id"] for j in plain["blocking_jobs"]] == ["d" * 32]
+    refused = call(
+        client, "unlock", {"name": EXP, "confirm_token": plain["confirm_token"]}, who=OPERATOR
+    )
+    assert "abandon_jobs" in refused["error"]
+    named = call(client, "preview_unlock", {"name": EXP, "abandon_jobs": ["d" * 32]}, who=OPERATOR)
+    done = call(
+        client, "unlock", {"name": EXP, "confirm_token": named["confirm_token"]}, who=OPERATOR
+    )
+    assert "job_id" in done, done
+    assert store.get_job("d" * 32)["status"] == "abandoned"
+
+
+def test_the_running_record_exists_before_the_reply(world, monkeypatch):
+    """Written on the spawning thread BEFORE the child — so another replica's
+    guard and get_job see the job from the moment its id is returned."""
+    client, store, warehouse, _ = world
+    monkeypatch.setenv("STUB_SLEEP", "2")
+    job_id = call(client, "run_experiment", {"name": EXP}, who=ANALYST)["job_id"]
+    other = PlatformStore("demo", lambda: warehouse, replica="replica-b:1")
+    assert other.get_job(job_id)["status"] == "running"
+    assert [r["job_id"] for r in other.running_jobs()[0]] == [job_id]
+    wait_done(store, job_id)
+
+
+def test_a_run_is_refused_while_maintenance_runs_elsewhere(world):
+    client, _store, warehouse, _ = world
+    record = _running("c" * 32, started=datetime.utcnow()) | {"kind": "clean"}
+    PlatformStore("demo", lambda: warehouse, replica="replica-b:1").write_job(record)
+    reply = call(client, "run_experiment", {"name": EXP}, who=ANALYST)
+    assert "maintenance runs" in reply["error"]
+
+
+def test_a_run_whose_cli_said_nothing_is_no_result(world, monkeypatch):
+    client, store, *_ = world
+    monkeypatch.setenv("STUB_STATUS", "silent")
+    job_id = call(client, "run_experiment", {"name": EXP}, who=ANALYST)["job_id"]
+    assert wait_done(store, job_id)["outcome"] == "no_result"
+
+
+def test_a_spoofed_result_line_about_another_experiment_is_ignored(world, monkeypatch):
+    client, store, *_ = world
+    monkeypatch.setenv("STUB_SPOOF", "1")
+    job_id = call(client, "run_experiment", {"name": EXP}, who=ANALYST)["job_id"]
+    assert wait_done(store, job_id)["outcome"] == "completed"
+
+
+def test_an_unrecordable_job_never_starts_and_is_audited(world, monkeypatch):
+    client, store, warehouse, _ = world
+
+    def broken(_record):
+        raise ConnectionError("warehouse gone")
+
+    monkeypatch.setattr(store, "write_job", broken)
+    reply = call(client, "run_experiment", {"name": EXP}, who=ANALYST)
+    assert "nothing was started" in reply["error"]
+    [row] = [r for r in audit_rows(warehouse) if r["action"] == "run"]
+    assert row["outcome"] == "refused"
+
+
+def test_a_timed_out_write_spawns_nothing_and_says_so(world):
+    """The gate runs last before the spawn: a call the door already timed out
+    starts no job, and the refusal is audited."""
+    import threading
+
+    from abkit.control import writes as write_ops
+    from abkit.control.errors import UnavailableError
+
+    _client, store, warehouse, registry = world
+    ctx = write_ops.WriteContext(
+        roles=RoleBook(analysts=frozenset({ANALYST})),
+        confirmer=Confirmer(CONFIRM.encode()),
+        prefix=(sys.executable, "-c", "pass"),
+        stores={"demo": store},
+    )
+    cancelled = threading.Event()
+    cancelled.set()
+    with pytest.raises(UnavailableError, match="already timed out"):
+        write_ops.run_experiment(registry.get(None), ctx, ANALYST, EXP, None, cancelled=cancelled)
+    assert store.list_jobs(100) == []
+    [row] = [r for r in audit_rows(warehouse) if r["action"] == "run"]
+    assert row["outcome"] == "refused" and "timed out" in row["error"]
+
+
+def test_job_logs_are_withheld_from_other_analysts(world):
+    client, store, *_ = world
+    job_id = call(client, "run_experiment", {"name": EXP}, who=ANALYST)["job_id"]
+    wait_done(store, job_id)
+    mine = call(client, "get_job", {"job_id": job_id}, who=ANALYST)
+    assert any("stub run" in line for line in mine["log_tail"])
+    admin = call(client, "get_job", {"job_id": job_id}, who=ADMIN)
+    assert any("stub run" in line for line in admin["log_tail"])
+    other = call(client, "get_job", {"job_id": job_id}, who=OPERATOR)  # an analyst, not its actor
+    assert other["log_tail"] == ["(withheld: the log can quote SQL; ask whoever ran the job)"]
+
+
+def test_identities_are_recorded_lower_case(world):
+    client, store, warehouse, _ = world
+    job_id = call(client, "run_experiment", {"name": EXP}, who=ANALYST.upper())["job_id"]
+    assert wait_done(store, job_id)["actor"] == ANALYST
+
+
+def test_shutdown_leaves_no_record_running(world, monkeypatch):
+    """shutdown() returns only after the pumps wrote their terminal records — a
+    slow terminal write (a busy warehouse) must not be cut off by store.close()."""
+    client, store, warehouse, registry = world
+    monkeypatch.setenv("STUB_SLEEP", "30")
+    job_id = call(client, "run_experiment", {"name": EXP}, who=ANALYST)["job_id"]
+    real_write = store.write_job
+
+    def slow_terminal(record):
+        if record.get("status") != "running":
+            time.sleep(1.0)
+        real_write(record)
+
+    monkeypatch.setattr(store, "write_job", slow_terminal)
+    registry.get(None).jobs.shutdown()
+    record = PlatformStore("demo", lambda: warehouse, replica="r").get_job(job_id)
+    assert record["status"] == "stopped"
+
+
+def test_the_store_reconnects_after_a_broken_connection(world):
+    _client, store, warehouse, _ = world
+    calls = {"n": 0}
+
+    class Flaky:
+        def __getattr__(self, name):
+            return getattr(warehouse, name)
+
+        def execute_query(self, *a, **k):
+            raise ConnectionError("server closed the connection")
+
+        def close(self):
+            calls["n"] += 1
+
+    fresh = PlatformStore("demo", lambda: Flaky() if calls["n"] == 0 else warehouse, replica="r")
+    assert fresh.list_jobs() == fresh.list_jobs()  # retried on a new connection, twice
+    assert calls["n"] == 1
+
+
+def test_a_closed_store_does_not_reopen(world):
+    _client, _store, warehouse, _ = world
+    store = PlatformStore("demo", lambda: warehouse, replica="r")
+    store.close()
+    with pytest.raises(Exception, match="closed"):
+        store.list_jobs()
+
+
+def test_the_version_clock_is_strictly_increasing(world, monkeypatch):
+    """Two writes in one millisecond must still order (an equal-version tie
+    re-opens the last-writer-wins question)."""
+    import abkit.control.platform as platform
+
+    _client, store, *_ = world
+    frozen = datetime(2026, 12, 2, 12, 0, 0, 123456)
+    monkeypatch.setattr(platform, "_now", lambda: frozen)
+    first, second, third = store._version(), store._version(), store._version()  # noqa: SLF001
+    assert first < second < third

@@ -13,6 +13,34 @@ number change).
 
 ## [Unreleased]
 
+### Added
+- **M17 APP-5: writes on the hosted door.** `abk serve --enable-writes` serves
+  `run_experiment`, `run_validate`, `preview_unlock` → `unlock`,
+  `preview_clean` → `clean`, `get_job` and `list_jobs` on `/mcp`. Each write
+  is a real `abk` process (the server never runs the pipeline or takes its
+  lock).
+  - **Who may.** Every write needs an identity from the gateway and a role from
+    `ABK_SERVE_ANALYSTS` / `_OPERATORS` / `_ADMINS` (cumulative, matched
+    case-insensitively).
+  - **Two steps.** `unlock` and `clean` need a confirm token from their
+    preview. The token is bound to the person, the experiment, the action and
+    what the preview decided; it is valid 10 minutes and confirms once.
+  - **The new platform tables** `_ab_jobs` and `_ab_audit_log` are created
+    only here.
+  - **A job's record** is written before the job starts. It is readable from
+    any replica, and `outcome` is the CLI's own per-experiment status: `locked`
+    for a collided run that exited 0, `no_result` for one that said nothing.
+  - **Not beside running work.** `unlock`/`clean` are refused while any job of
+    the project runs on any replica; a dead replica's job can be named in
+    `abandon_jobs`. Runs are refused while maintenance runs.
+  - **Every attempt is audited**: ok, refused, denied or error.
+  - **A write that times out** says it may already have started.
+  - **Requirements.** `--enable-writes` needs `ABK_SERVE_CONFIRM_SECRET`, an
+    MCP identity header, and never runs with `--insecure-no-auth`.
+- **`ABK_RESULT_LINE=1`** makes `abk run` / `abk validate` print one
+  `::abk-result::{json}` line per experiment, `locked` included. Off by
+  default; the human output is unchanged.
+
 ## [0.10.0] - 2026-12-01
 
 M17's first cut: the read-only doors and the local exploratory path —

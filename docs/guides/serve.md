@@ -2,8 +2,10 @@
 
 `abk serve` runs abkit as a service: the MCP endpoint (`/mcp`) for agents and a
 read-only JSON API (`/api/v1`) for the web and scripts, over one or more
-projects. It is **read-only**. Running, validating and editing experiments stay
-with the scheduler and the CLI.
+projects. By default it is **read-only**. With `--enable-writes` it can also run,
+validate, unlock and clean, as real `abk` processes, for people the gateway names
+and the role lists allow (see [Writes](#writes---enable-writes)). Editing
+experiment YAML stays with the CLI and the dashboard.
 
 > **Read this first: the service trusts its caller.** It does not log anyone
 > in. The gateway in front of it authenticates the person and forwards their
@@ -60,9 +62,10 @@ flag: a flag shows up in process listings.
 ## What it serves
 
 - **`/mcp`** (Streamable HTTP, stateless, JSON responses) serves the same
-  read-only tools as [`abk mcp`](mcp.md). Every name starts with `list_`,
-  `get_`, `query_` or `plan_` and carries `readOnlyHint`, so a gateway's tool
-  selector can admit "reads only" with one rule.
+  read-only tools as [`abk mcp`](mcp.md). Every read tool's name starts with
+  `list_`, `get_`, `query_` or `plan_` and carries `readOnlyHint`, and no write
+  tool's name does, so a gateway's tool selector can admit "reads only" with
+  one rule. The write tools exist only under `--enable-writes`.
 - **`/api/v1`** is GET only, and the project is named in the path:
 
   ```
@@ -107,6 +110,72 @@ replies, which name only the error's type; the details go to the server log.
   what the experiment is configured with). Neither proves a number was computed
   with the settings. Without the key, settings are returned unsigned. See
   [Exploring locally](local.md).
+
+## Writes (`--enable-writes`)
+
+By default the service only reads. With `--enable-writes`, `/mcp` also serves
+the write tools. Each one starts a real `abk` process, exactly as if it were
+typed; the server itself never runs the pipeline or takes its lock.
+
+| Tool | Role | What it does |
+|---|---|---|
+| `run_experiment` | analyst | `abk run` on an experiment (or one of its comparisons) |
+| `run_validate` | analyst | `abk validate` |
+| `preview_unlock` → `unlock` | operator | shows the experiment's locks and the jobs that would block, then force-releases the locks |
+| `preview_clean` → `clean` | admin | runs `abk clean` as a dry run, then `abk clean --execute` |
+| `get_job` / `list_jobs` | analyst | a job's record, from any replica |
+
+**Writes need:**
+- a gateway that sends an identity, on `--mcp-identity-header`. A caller
+  without one may only read.
+- `ABK_SERVE_CONFIRM_SECRET` (environment only, at least 32 characters,
+  shared by every replica, different from every other key). It binds the two
+  steps of `unlock` and `clean`.
+- the role lists `ABK_SERVE_ANALYSTS`, `ABK_SERVE_OPERATORS`, `ABK_SERVE_ADMINS`.
+  They are comma-separated emails, compared case-insensitively, and each role
+  includes the ones below it. Anyone else who is identified is a reader. With
+  no lists, every write is refused.
+- a warehouse user that may create and write the platform's two tables,
+  `_ab_jobs` and `_ab_audit_log`. They are created at start-up, and only
+  here. `abk clean` never touches them.
+
+**Two steps.**
+- A preview returns a `confirm_token`. It is valid for 10 minutes, once, for
+  the person who asked, for that experiment and that action.
+- `preview_clean` runs the real dry run as a job: its log lists exactly what
+  `clean` would prune.
+
+**Not beside running work.**
+- `unlock` and `clean` are refused while any job of the project is running on
+  any replica.
+- `run_experiment` and `run_validate` are refused while an `unlock` or a
+  `clean` runs.
+- A job whose replica died stays `running`:
+  - preview again with its id in `abandon_jobs`, and confirming closes it as
+    `abandoned`;
+  - a record over 12 hours old no longer blocks.
+- An `abk run` typed in a terminal is invisible to this check.
+
+**A job's outcome** is the CLI's own per-experiment status. `abk run` and
+`abk validate` print one machine-readable line per experiment when
+`ABK_RESULT_LINE=1`, which every job here sets.
+- `locked` means the run collided with another and computed nothing, although
+  its exit code was 0.
+- `no_result` means it said nothing about the experiment.
+
+**Logs.** A job's log can quote SQL and warehouse errors. `get_job` shows it
+to whoever ran the job and to admins, and withholds it from everyone else.
+
+**A write that times out may already have started its job.** The reply says
+so: check `list_jobs` before retrying.
+
+**Every attempt is audited** in `_ab_audit_log`, one row each:
+- `ok`, with the `job_id`;
+- `refused` (a bad token, a busy project);
+- `denied` (no identity, or not the role);
+- `error`.
+
+A failed audit write is logged loudly on the server.
 
 ## A local trial
 

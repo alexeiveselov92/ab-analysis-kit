@@ -99,7 +99,14 @@ def enable_writes(registry: ProjectRegistry, settings: ServeSettings, log: Any) 
         profiles, profile = handle.profiles, handle.profile_name
 
         def factory(profiles: Any = profiles, profile: Any = profile) -> Any:
-            return profiles.create_manager(profile)
+            manager = profiles.create_manager(profile)
+            # the store's connection is bounded like the read pool's (D12): a
+            # hung warehouse must not park a pump thread or the guard forever
+            try:
+                manager.set_statement_timeout(settings.tool_timeout)
+            except Exception:  # noqa: BLE001 - APP-4 warns about this backend at open
+                pass
+            return manager
 
         store = PlatformStore(handle.name, factory)
         try:

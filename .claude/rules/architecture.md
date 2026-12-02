@@ -29,8 +29,8 @@
 > `abkit/control/`, the layer every door calls; planning as an API; `abk mcp`,
 > the stdio MCP door; `abk serve`, the hosted read-only door; and the local
 > exploratory path (`abkit/local/`, `abk export`, `get_unit_query`, signed
-> settings, the local file tools — facts below). APP-5, APP-6 (`0.10.1`) and
-> APP-8, APP-9 (`0.10.2`) are not built yet.
+> settings, the local file tools — facts below). APP-5 (hosted writes) is merged
+> too; APP-6 (`0.10.1`) and APP-8, APP-9 (`0.10.2`) are not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -70,6 +70,9 @@ abkit/
                          #   takes an Actor; every attempt an ActionEvent),
                          #   commands (the job argv + selector), actor, errors,
                          #   serialize. Never imports stats/cli (AST-gated)
+  control/ (APP-5)       # roles (RoleBook), confirm (Confirmer), platform
+                         #   (PlatformStore, JobRecorder: _ab_jobs/_ab_audit_log),
+                         #   writes (the hosted write set, WriteContext)
   serve/                 # ✅ M17 APP-4: app (the Gate: one token per door,
                          #   lifespan-only bypass, /health), api_v1 (GET-only,
                          #   strict query), settings, budget, projects, server
@@ -2221,6 +2224,47 @@ two-process lock race) is deferred to a Docker-equipped environment.
 - **A stratified comparison over a CSV refuses an untyped stratum** rather than
   guess `str`. `np.unique` sorts strata, and the guess measured 13% off. A
   CUPED file without its covariate names `covariate_file`.
+
+### M17 APP-5 facts an assistant must know (hosted writes)
+
+- **The write set is hosted-only and switched.**
+  - Write tools (`ToolDecl.writes`) are registered only with
+    `--enable-writes`, on `doors={"hosted"}`.
+  - `for_door(door, writes=...)` is the switch. The naming test runs with
+    every switch on.
+  - `unlock`/`clean` carry `destructive=True` (the MCP `destructiveHint`).
+- **Every write is a real `abk` child through `control.actions`**, with the
+  m11 launcher discipline: no in-process lock. The lock spy covers every write.
+- **The record lands BEFORE the child:** the `JobManager(on_create=…)` hook,
+  on the spawning thread. If it fails, nothing starts. The terminal write is
+  the pump's `on_finish` (or `on_abort`), so "running" can never land after
+  "done". A pump-thread "running" write is the bug the first build had.
+- **`shutdown()` joins the pumps** before the stores close. `PlatformStore`
+  owns one connection: a broken connection is dropped and retried once, and a
+  closed store refuses rather than reopening.
+- **Checks run in the action's `gate`**, inside its audit: the confirm token,
+  "used once", the busy guard, "already timed out". A refusal is `refused`, a
+  store failure is `error`, a denial (`require`) is `denied`. There is ONE
+  audit path, `ProjectHandle.on_action`.
+- **Confirm tokens** (`abkc2.expiry.nonce.params.mac`):
+  - they carry their params (the abandon list, the preview's job id),
+    MAC-bound, and are bound to the action, project, experiment and person;
+  - they are single-use through the audit log's `ok` rows;
+  - the MAC input is JSON.
+- **The busy guard is two-way.** `unlock`/`clean` are refused while ANY job of
+  the project runs on any replica, except the token's abandoned jobs and its
+  preview's dry run. `run`/`validate` are refused while an `unlock`/`clean`
+  runs. A record older than 12 hours no longer blocks.
+- **`::abk-result::` is parsed strictly.** A line counts only when its
+  `command`/`experiment` are the job's own. `summarize_results` reports:
+  - `failed` > `locked` > `completed`/`skipped`;
+  - `no_result` for a run/validate that printed nothing;
+  - the process status for unlock/clean.
+- **Job reads need the analyst role.** The log and result errors go to the
+  job's actor, admins, or a door with `errors_exposed`.
+- **A write that times out says it MAY have started.** `run()` sets the
+  write's `cancelled` event, so an abandoned thread that has not passed its
+  gate starts nothing.
 
 ## The stats core (`abkit.stats`) — the implemented system
 
