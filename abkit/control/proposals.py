@@ -30,6 +30,7 @@ a placeholder left unfilled.
 from __future__ import annotations
 
 import contextlib
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -85,9 +86,17 @@ class ConfigStore(Protocol):
         """Whether *path* is a regular file in the source of truth (not read)."""
 
     def submit(
-        self, handle: ProjectHandle, change: ConfigChange, actor: Actor, audit: dict[str, Any]
+        self,
+        handle: ProjectHandle,
+        change: ConfigChange,
+        actor: Actor,
+        audit: dict[str, Any],
+        cancelled: threading.Event | None = None,
     ) -> dict[str, Any]:
-        """Apply or propose *change*; what it produced goes into *audit* too."""
+        """Apply or propose *change*; what it produced goes into *audit* too.
+
+        *cancelled* is set when the door gave up on the call: a store that
+        makes several remote steps stops at the next one."""
 
     def list_proposals(self, handle: ProjectHandle, limit: int, cursor: str | None) -> dict:
         """This project's open proposals, newest first."""
@@ -414,8 +423,14 @@ class LocalStore:
         return target
 
     def submit(
-        self, handle: ProjectHandle, change: ConfigChange, actor: Actor, audit: dict[str, Any]
+        self,
+        handle: ProjectHandle,
+        change: ConfigChange,
+        actor: Actor,
+        audit: dict[str, Any],
+        cancelled: threading.Event | None = None,
     ) -> dict[str, Any]:
+        # one local step, already gated by the caller's timeout check
         if change.kind == "update":
             assert change.text is not None
             reply = actions.apply_save(

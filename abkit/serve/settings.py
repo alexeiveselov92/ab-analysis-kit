@@ -151,6 +151,11 @@ class ServeSettings:
             self._check_writes()
         if self.config_writes is not None:
             self._check_config_writes()
+        if self.git_repo is not None and self.config_writes != "pr":
+            raise ServeError(
+                "--git-repo is used only by --config-writes pr; without it nothing "
+                "would open a pull request"
+            )
 
     def _check_config_writes(self) -> None:
         """A proposal is a write (a person, a role, an audit row), and ``local``
@@ -163,6 +168,14 @@ class ServeSettings:
                 "attributed to a person and audited"
             )
         if self.config_writes == "pr":
+            from urllib.parse import urlsplit
+
+            api = urlsplit(self.git_api_url)
+            if api.scheme != "https" and api.hostname not in _LOOPBACK:
+                raise ServeError(
+                    f"--git-api-url must be https (it carries the bot's token), not "
+                    f"{self.git_api_url!r}"
+                )
             if not self.git_repo:
                 raise ServeError(
                     "--config-writes pr needs --git-repo OWNER/NAME: the repository the "
@@ -173,7 +186,12 @@ class ServeSettings:
                     "--config-writes pr needs ABK_SERVE_GIT_TOKEN: the token of the bot "
                     "account that opens the pull requests"
                 )
-            if self.git_token in (self.mcp_token, self.web_token, self.confirm_secret):
+            if self.git_token in (
+                self.mcp_token,
+                self.web_token,
+                self.confirm_secret,
+                self.settings_secret,
+            ):
                 raise ServeError(
                     "ABK_SERVE_GIT_TOKEN must differ from the door tokens and the confirm "
                     "secret: it is a credential for the repository, not for this server"

@@ -480,7 +480,8 @@ abk serve [--project <path>]... [--host H] [--port P] [--profile NAME] \
           [--db-pool N] [--plan-budget N] [--anon-plan-budget N] [--max-inflight N] \
           [--max-body BYTES] [--max-history-days N] [--max-candidates N] \
           [--max-looks N] [--max-comparisons N] [--expose-sql] [--enable-writes] \
-          [--config-writes local] [--replicas N] [--checkout-refresh INTERVAL] \
+          [--config-writes local|pr] [--git-repo OWNER/NAME] [--git-api-url URL] \
+          [--replicas N] [--checkout-refresh INTERVAL] \
           [--insecure-no-auth]
 ```
 
@@ -495,7 +496,10 @@ and the role lists
 [Hosting](../guides/serve.md#writes---enable-writes).
 `--config-writes local` (with `--enable-writes`) adds the experiment-YAML tools
 and applies a change to the served checkout at once; it is refused with
-`--replicas` above 1. `--checkout-refresh 5m` fast-forwards every project's git
+`--replicas` above 1. `--config-writes pr` opens a GitHub pull request on
+`--git-repo` instead, as the bot whose token is in `ABK_SERVE_GIT_TOKEN`
+(environment only); `--git-api-url` points it at GitHub Enterprise Server —
+see [Config changes](../guides/serve.md#config-changes---config-writes). `--checkout-refresh 5m` fast-forwards every project's git
 checkout to its upstream on a timer and re-reads it; `refresh_project` does it
 on demand — see [Hosting](../guides/serve.md#keeping-the-checkout-current).
 

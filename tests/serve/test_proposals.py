@@ -947,6 +947,16 @@ def test_git_never_prompts_and_gets_no_server_secret(monkeypatch):
         ({"config_writes": "pr"}, "needs --git-repo"),
         ({"config_writes": "pr", "git_repo": "o/n"}, "needs ABK_SERVE_GIT_TOKEN"),
         ({"config_writes": "pr", "git_repo": "o/n", "git_token": MCP_TOKEN}, "must differ"),
+        (
+            {
+                "config_writes": "pr",
+                "git_repo": "o/n",
+                "git_token": "t" * 30,
+                "git_api_url": "http://gh.corp/api/v3",
+            },
+            "must be https",
+        ),
+        ({"git_repo": "o/n"}, "used only by --config-writes pr"),
         ({"checkout_refresh": 5.0}, "at least 10s"),
         ({"replicas": 0}, "at least 1"),
     ],

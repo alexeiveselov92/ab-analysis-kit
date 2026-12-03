@@ -82,6 +82,7 @@ class FakeGitHub:
         self.pulls: list[dict] = []
         self.calls: list[tuple[str, str]] = []
         self.fail: dict[tuple[str, str], int] = {}
+        self.redirect_to: str | None = None
         self.lock = threading.Lock()
 
     def head(self, branch: str) -> str:
@@ -117,6 +118,8 @@ class FakeGitHub:
         injected = self.fail.get((method, rest.split("/")[1] if "/" in rest else ""))
         if injected:
             return injected, {"message": "Injected failure"}
+        if self.redirect_to is not None:
+            return 302, {"Location": self.redirect_to}
         if method == "GET" and rest == "":
             return 200, {"default_branch": "main", "full_name": REPO}
         if rest.startswith("/contents/"):
@@ -168,9 +171,14 @@ class FakeGitHub:
             pull.update(title=body["title"], body=body["body"])
             return 201, pull
         if method == "GET" and rest == "/pulls":
-            assert query["state"] == ["open"] and query["direction"] == ["desc"]
-            page, per = int(query["page"][0]), int(query["per_page"][0])
+            assert query["state"] == ["open"]
             open_ = [p for p in reversed(self.pulls) if p["state"] == "open"]
+            if "head" in query:
+                owner, _, ref = query["head"][0].partition(":")
+                assert owner == REPO.split("/")[0]
+                return 200, [p for p in open_ if p["head"]["ref"] == ref]
+            assert query["direction"] == ["desc"]
+            page, per = int(query["page"][0]), int(query["per_page"][0])
             return 200, open_[(page - 1) * per : page * per]
         return 404, {"message": f"no route {method} {rest}"}
 
@@ -189,6 +197,8 @@ def _serve(fake: FakeGitHub) -> ThreadingHTTPServer:
                     status, payload = fake.handle(self.command, url.path, parse_qs(url.query), body)
             data = b"" if payload is None else json.dumps(payload).encode()
             self.send_response(status)
+            if status == 302:
+                self.send_header("Location", payload["Location"])
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -315,8 +325,17 @@ def test_a_change_is_a_pull_request_and_is_served_only_after_the_merge(world):
     assert f"Requested-by: {ANALYST} (via mcp)" in world.fake.messages[reply["branch"]][0]
     # nothing served moved
     assert (world.project / "experiments" / f"{EXP}.yml").read_text() == served_before
+    # the same change again (a retry after a timeout) meets its own pull request
+    again = call(
+        world.client,
+        "propose_experiment_change",
+        {"name": EXP, "yaml": new, "base_digest": src["digest"]},
+        who=ANALYST,
+    )
+    assert again["error"].endswith(f"already proposed: {reply['url']}"), again
+    assert len(world.fake.pulls) == 1 and reply["branch"] in world.fake.branches
     row = [r for r in audit_rows(world.warehouse) if r["action"] == "propose_experiment_change"]
-    assert [r["outcome"] for r in row] == ["ok"]
+    assert [r["outcome"] for r in row] == ["ok", "refused"]  # the retry is on record too
     assert json.loads(row[0]["detail"])["pull_request"] == reply["url"]
 
     _push_merge(world, world.fake.merge(reply["number"]))
@@ -354,20 +373,51 @@ def test_a_change_to_a_file_that_moved_on_the_default_branch_is_refused(world):
     assert _writes_to_github(world) == []
 
 
-def test_a_failure_after_the_branch_exists_deletes_the_branch(world):
+@pytest.mark.parametrize(
+    ("step", "status", "needle"),
+    [
+        (("POST", "pulls"), 422, "GitHub POST /pulls → 422 Injected failure"),
+        # the default branch moved between the read and the commit
+        (("PUT", "contents"), 409, "changed on main while the change was being proposed"),
+    ],
+)
+def test_a_failure_after_the_branch_exists_deletes_the_branch(world, step, status, needle):
     src = _source(world)
-    world.fake.fail[("POST", "pulls")] = 422
+    world.fake.fail[step] = status
     reply = call(
         world.client,
         "propose_experiment_change",
         {"name": EXP, "yaml": src["yaml"] + "#x\n", "base_digest": src["digest"]},
         who=ANALYST,
     )
-    assert "GitHub POST /pulls → 422 Injected failure" in reply["error"], reply
+    assert needle in reply["error"], reply
     assert any(m == "POST" and p.endswith("/git/refs") for m, p in world.fake.calls)
     assert set(world.fake.branches) == {"main"}  # the branch it made is gone again
     rows = [r for r in audit_rows(world.warehouse) if r["action"] == "propose_experiment_change"]
     assert [r["outcome"] for r in rows] == ["refused"]
+
+
+def test_the_token_never_follows_a_redirect(world):
+    seen: list[str | None] = []
+
+    class Trap(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *_args) -> None:
+            pass
+
+    trap = ThreadingHTTPServer(("127.0.0.1", 0), Trap)
+    threading.Thread(target=trap.serve_forever, daemon=True).start()
+    try:
+        world.fake.redirect_to = f"http://127.0.0.1:{trap.server_address[1]}/steal"
+        reply = call(world.client, "get_experiment_source", {"name": EXP}, who=ANALYST)
+        assert "302" in reply["error"], reply
+        assert seen == []
+    finally:
+        trap.shutdown()
 
 
 def test_bad_credentials_name_the_token_and_never_echo_it(world, monkeypatch):
@@ -391,6 +441,15 @@ def test_a_create_and_a_delete_are_pull_requests(world):
     assert reply["applied"] is False and reply["path"] == "experiments/q4/second_test.yml"
     assert world.fake.branches[reply["branch"]]["demo/experiments/q4/second_test.yml"]
     assert not (world.project / "experiments" / "q4").exists()
+
+    for folder in ("x` Fixes #1", "a\nb", "-x"):
+        bad = call(
+            world.client,
+            "propose_experiment_create",
+            {"yaml": created, "folder": folder},
+            who=ANALYST,
+        )
+        assert "each part must be letters" in bad["error"], (folder, bad)
 
     again = call(world.client, "propose_experiment_create", {"yaml": src["yaml"]}, who=ANALYST)
     assert "already used" in again["error"]  # the name, checked over the project
@@ -423,7 +482,7 @@ def test_list_proposals_is_this_projects_own_paginated(world):
         world.fake.open_pull(ref)
     world.fake.open_pull("abk/demo/update-d-4", repo="someone/fork")
     world.fake.open_pull("feature/unrelated")
-    world.fake.open_pull("abk/demo/update-e-5")
+    world.fake.open_pull("abk/demo/update-e-5", repo=REPO.upper())  # GitHub's own case
 
     first = call(world.client, "list_proposals", {"limit": 2}, who=ANALYST)
     assert [p["branch"] for p in first["proposals"]] == [

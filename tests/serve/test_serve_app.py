@@ -408,11 +408,13 @@ def test_the_command_hands_every_option_to_the_settings(tmp_path, monkeypatch):
             "exclude",
             "settings_secret",  # env-only, like the tokens
             "confirm_secret",
+            "git_token",
         }:
             continue
         assert f"--{field.name.replace('_', '-')}" in documented, field.name
     assert "ABK_SERVE_SETTINGS_SECRET" in documented
     assert "ABK_SERVE_CONFIRM_SECRET" in documented
+    assert "ABK_SERVE_GIT_TOKEN" in documented
 
 
 # ── the review round, pinned ─────────────────────────────────────────────────

@@ -34,9 +34,10 @@ Transport is stdlib ``urllib``: the store needs eight REST calls, not a client.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
-import secrets
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -66,14 +67,41 @@ _TIMEOUT = 20.0
 #: (100 each). A repository with more open ones than that is told so.
 _MAX_PAGES = 10
 _REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+#: A create's folder, part by part: the experiment-name charset. The folder
+#: lands in a repository path AND in the pull request's text, where a backtick,
+#: a newline or ``Fixes #1`` would be Markdown the requester wrote in the bot's
+#: name (local mode only needs a usable directory name).
+_FOLDER_PART_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+#: Said with a refusal that may come from a checkout behind the default branch.
+_REFRESH_HINT = (
+    " (validation reads the project as this server has it; if the default branch "
+    "has changes it has not pulled yet, call refresh_project first)"
+)
 
 
 class ForgeError(UnavailableError):
     """GitHub refused or failed a request (auth, permissions, network): a 503.
 
     Not the caller's fault and not a conflict, so the door answers "try later /
-    tell the operator" rather than "fix your input".
+    tell the operator" rather than "fix your input". *status* is GitHub's HTTP
+    status (``None`` when it did not answer).
     """
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib copies ``Authorization`` onto a redirect, to any host and to
+    plain http; the store never follows one, so the token goes only where the
+    operator pointed it."""
+
+    def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def branch_part(value: str) -> str:
@@ -144,7 +172,7 @@ class GitHubStore:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:  # noqa: S310
+            with _OPENER.open(request, timeout=self._timeout) as response:
                 status, raw = response.status, response.read()
         except urllib.error.HTTPError as exc:
             status, raw = exc.code, exc.read()
@@ -162,7 +190,9 @@ class GitHubStore:
                 if status in (401, 403, 404)
                 else ""
             )
-            raise ForgeError(f"GitHub {method} {suffix or '/'} → {status} {detail}".rstrip() + hint)
+            raise ForgeError(
+                f"GitHub {method} {suffix or '/'} → {status} {detail}".rstrip() + hint, status
+            )
         return status, payload
 
     def base_branch(self) -> str:
@@ -179,13 +209,20 @@ class GitHubStore:
             raise ControlError(f"project {handle.name} has no place in {self.repo}") from None
         return str(PurePosixPath(prefix) / path) if prefix else path
 
-    def _file(self, repo_path: str, ref: str) -> tuple[str, str] | None:
-        """``(text, blob sha)`` of *repo_path* on *ref*; ``None`` when absent or
-        not a regular file."""
+    def _entry(self, repo_path: str, ref: str) -> dict[str, Any] | None:
+        """GitHub's contents entry for a regular file at *repo_path*, or ``None``."""
         status, body = self._request(
             "GET", f"/contents/{quote(repo_path)}", ok=(200, 404), params={"ref": ref}
         )
         if status == 404 or not isinstance(body, dict) or body.get("type") != "file":
+            return None
+        return body
+
+    def _file(self, repo_path: str, ref: str) -> tuple[str, str] | None:
+        """``(text, blob sha)`` of *repo_path* on *ref*; ``None`` when absent or
+        not a regular file."""
+        body = self._entry(repo_path, ref)
+        if body is None:
             return None
         if body.get("encoding") != "base64":
             # over 1 MB GitHub sends no content; a proposal carries at most 512 kB
@@ -200,28 +237,51 @@ class GitHubStore:
         return None if found is None else found[0]
 
     def exists(self, handle: ProjectHandle, path: str) -> bool:
-        return self.read(handle, path) is not None
+        # an entry, not the text: an assignment SQL file may be past what the
+        # contents API inlines, and its size is not this question
+        return self._entry(self.repo_path(handle, path), self.base_branch()) is not None
 
     def submit(
-        self, handle: ProjectHandle, change: ConfigChange, actor: Actor, audit: dict[str, Any]
+        self,
+        handle: ProjectHandle,
+        change: ConfigChange,
+        actor: Actor,
+        audit: dict[str, Any],
+        cancelled: threading.Event | None = None,
     ) -> dict[str, Any]:
+        from abkit.control import actions
         from abkit.control.serialize import relative
         from abkit.tuning import config_files
 
         warnings: tuple[str, ...] = ()
         path = change.path
+        if change.kind == "create":
+            for part in change.folder.strip().strip("/").split("/"):
+                if part and not _FOLDER_PART_RE.fullmatch(part):
+                    raise InvalidRequestError(
+                        f"folder {change.folder!r}: each part must be letters, digits, "
+                        "'_' or '-', starting with a letter or a digit"
+                    )
         if change.kind != "delete":
             assert change.text is not None
+            text = change.text
             try:
-                _config, target, warnings = config_files.check_experiment_text(
-                    project_root=handle.project_root,
-                    project=handle.project,
-                    text=change.text,
-                    path=None if change.kind == "create" else handle.project_root / path,
-                    folder=change.folder,
+                # under the editor lock, like a local write: a refresh holds it
+                # across merge + reload, so validation never reads a half-merged
+                # tree, and a burst of proposals is refused, not queued
+                _config, target, warnings = actions._edit(  # noqa: SLF001
+                    handle,
+                    "validate a proposal",
+                    lambda: config_files.check_experiment_text(
+                        project_root=handle.project_root,
+                        project=handle.project,
+                        text=text,
+                        path=None if change.kind == "create" else handle.project_root / path,
+                        folder=change.folder,
+                    ),
                 )
-            except ValueError as exc:
-                raise InvalidRequestError(str(exc)) from exc
+            except InvalidRequestError as exc:
+                raise InvalidRequestError(str(exc) + _REFRESH_HINT) from exc
             path = relative(target, handle.project_root)
 
         base = self.base_branch()
@@ -239,36 +299,48 @@ class GitHubStore:
             )
 
         _status, ref = self._request("GET", f"/git/ref/heads/{quote(base)}", ok=(200,))
-        branch = (
-            f"{project_branch_prefix(handle.name)}{change.kind}-"
-            f"{branch_part(change.experiment)}-{secrets.token_hex(6)}"
-        )
-        self._request(
-            "POST",
-            "/git/refs",
-            ok=(201,),
-            body={"ref": f"refs/heads/{branch}", "sha": ref["object"]["sha"]},
-        )
+        branch = _branch_name(handle.name, change, repo_path)
+        _abandon_if(cancelled, "before its branch was created")
+        try:
+            self._request(
+                "POST",
+                "/git/refs",
+                ok=(201,),
+                body={"ref": f"refs/heads/{branch}", "sha": ref["object"]["sha"]},
+            )
+        except ForgeError as exc:
+            if exc.status == 422:  # the same change, proposed before
+                raise self._already_proposed(branch) from exc
+            raise
         try:
             message = _commit_message(handle, change, actor)
-            if change.kind == "delete":
-                assert current is not None
-                self._request(
-                    "DELETE",
-                    f"/contents/{quote(repo_path)}",
-                    ok=(200,),
-                    body={"message": message, "sha": current[1], "branch": branch},
-                )
-            else:
-                assert change.text is not None
-                put: dict[str, Any] = {
-                    "message": message,
-                    "content": base64.b64encode(change.text.encode("utf-8")).decode("ascii"),
-                    "branch": branch,
-                }
-                if current is not None:
-                    put["sha"] = current[1]
-                self._request("PUT", f"/contents/{quote(repo_path)}", ok=(200, 201), body=put)
+            try:
+                if change.kind == "delete":
+                    assert current is not None
+                    self._request(
+                        "DELETE",
+                        f"/contents/{quote(repo_path)}",
+                        ok=(200,),
+                        body={"message": message, "sha": current[1], "branch": branch},
+                    )
+                else:
+                    assert change.text is not None
+                    put: dict[str, Any] = {
+                        "message": message,
+                        "content": base64.b64encode(change.text.encode("utf-8")).decode("ascii"),
+                        "branch": branch,
+                    }
+                    if current is not None:
+                        put["sha"] = current[1]
+                    self._request("PUT", f"/contents/{quote(repo_path)}", ok=(200, 201), body=put)
+            except ForgeError as exc:
+                if exc.status in (409, 422):  # the file moved between read and commit
+                    raise ConflictError(
+                        f"{path} changed on {base} while the change was being proposed; "
+                        "nothing was proposed — read it again and redo the change"
+                    ) from exc
+                raise
+            _abandon_if(cancelled, "before its pull request was opened")
             _status, pull = self._request(
                 "POST",
                 "/pulls",
@@ -308,7 +380,7 @@ class GitHubStore:
         first; *cursor* is the number of the last one already returned."""
         below: int | None = None
         if cursor is not None:
-            if not cursor.isdigit():
+            if not (cursor.isascii() and cursor.isdigit()):
                 raise InvalidRequestError("cursor must be the next_cursor of a previous page")
             below = int(cursor)
         prefix = project_branch_prefix(handle.name)
@@ -334,7 +406,8 @@ class GitHubStore:
                 if not isinstance(number, int) or (below is not None and number >= below):
                     continue
                 # a fork's branch can carry the same name; only the bot's count
-                if (head.get("repo") or {}).get("full_name") != self.repo:
+                full_name = str((head.get("repo") or {}).get("full_name", ""))
+                if full_name.lower() != self.repo.lower():  # GitHub's names are case-blind
                     continue
                 if not str(head.get("ref", "")).startswith(prefix):
                     continue
@@ -367,11 +440,53 @@ class GitHubStore:
             )
         return reply
 
+    def _already_proposed(self, branch: str) -> ConflictError:
+        owner = self.repo.split("/", 1)[0]
+        _status, pulls = self._request(
+            "GET",
+            "/pulls",
+            ok=(200,),
+            params={"state": "open", "head": f"{owner}:{branch}", "per_page": 1},
+        )
+        if pulls:
+            return ConflictError(
+                f"this exact change is already proposed: {pulls[0].get('html_url')}"
+            )
+        return ConflictError(
+            f"branch {branch} already holds this exact change but has no open pull "
+            "request (closed without merging?) — delete the branch in the repository "
+            "to propose it again"
+        )
+
     def _delete_branch(self, branch: str) -> None:
         try:
             self._request("DELETE", f"/git/refs/heads/{quote(branch)}", ok=(204, 404, 422))
         except Exception:  # noqa: BLE001 - cleanup must not mask the failure it follows
             self._log(f"  [serve] could not delete the abandoned branch {branch}")
+
+
+def _branch_name(project: str, change: ConfigChange, repo_path: str) -> str:
+    """``abk/<project>/<kind>-<experiment>-<hex12>`` (D6).
+
+    The hex is a digest of the CHANGE — what it replaces and with what — not a
+    random draw, so proposing the same change twice (a retry after a timeout, a
+    double click) meets its own branch instead of opening a second pull request.
+    """
+    identity = json.dumps(
+        [project, change.kind, repo_path, change.base_digest, change.text], ensure_ascii=True
+    )
+    digest = hashlib.sha256(identity.encode("ascii")).hexdigest()[:12]
+    return (
+        f"{project_branch_prefix(project)}{change.kind}-{branch_part(change.experiment)}-{digest}"
+    )
+
+
+def _abandon_if(cancelled: threading.Event | None, when: str) -> None:
+    if cancelled is not None and cancelled.is_set():
+        raise UnavailableError(
+            f"the call ran out of time {when}; nothing was proposed — retry when GitHub "
+            "answers faster"
+        )
 
 
 def _requester(actor: Actor) -> str:

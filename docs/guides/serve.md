@@ -6,8 +6,8 @@ endpoint (`/mcp`) for agents, a JSON API (`/api/v1`) for scripts, and the web
 is **read-only**. With `--enable-writes` it can also run,
 validate, unlock and clean, as real `abk` processes, for people the gateway names
 and the role lists allow (see [Writes](#writes---enable-writes)). With
-`--config-writes local` on top, it can also change experiment YAML (see
-[Config changes](#config-changes---config-writes-local)).
+`--config-writes local` or `--config-writes pr` on top, it can also change
+experiment YAML (see [Config changes](#config-changes---config-writes)).
 
 > **Read this first: the service trusts its caller.** It does not log anyone
 > in. The gateway in front of it authenticates the person and forwards their
@@ -190,15 +190,16 @@ retrying. A refresh is safe to repeat.
 
 A failed audit write is logged loudly on the server.
 
-## Config changes (`--config-writes local`)
+## Config changes (`--config-writes`)
 
-With `--config-writes local` on top of `--enable-writes`, `/mcp` also serves
-tools that change an experiment's YAML. Metric YAML is not covered.
+With `--config-writes local` or `--config-writes pr` on top of
+`--enable-writes`, `/mcp` also serves tools that change an experiment's YAML.
+Metric YAML is not covered.
 
 | Tool | Role | What it does |
 |---|---|---|
 | `get_experiment_source` | analyst | the experiment's YAML (inline assignment SQL included, whatever `--expose-sql` says: whoever may replace a file may read it) and its `digest` |
-| `list_proposals` | analyst | open proposals (always empty in `local` mode) |
+| `list_proposals` | analyst | this project's open pull requests, newest first, paged by `limit` and `cursor` (always empty in `local` mode) |
 | `propose_experiment_change` | analyst | replaces the whole YAML |
 | `propose_experiment_create` | analyst | adds a new experiment |
 | `preview_delete_experiment` → `propose_experiment_delete` | admin | removes an experiment's YAML, in two steps |
@@ -213,8 +214,49 @@ tools that change an experiment's YAML. Metric YAML is not covered.
 So the checkout the server serves IS the source of truth, and the change is
 not committed anywhere. That is a single-box setup: `--config-writes local` is
 refused with `--replicas` above 1, since the other replicas would keep running
-the old YAML. A pull-request mode, where a change waits for a person to merge
-it, is planned.
+the old YAML.
+
+**`pr` mode opens a pull request instead**, and nothing runs until a person
+merges it. The served projects must be checkouts of one GitHub repository,
+named with `--git-repo OWNER/NAME`; a bot account's token goes in
+`ABK_SERVE_GIT_TOKEN` (environment only — no `abk` job ever sees it). The bot
+needs write access to the repository's contents and pull requests. For GitHub
+Enterprise Server, point `--git-api-url` at its API root
+(`https://<host>/api/v3`); it must be https, and the server never follows a
+redirect with the token. For every change:
+1. the YAML is validated at both levels against the project as the server has
+   it, exactly as in `local` mode;
+2. the file is read on the repository's **default branch** — that is what
+   `get_experiment_source` returns and what the `digest` is of — and a change
+   to a file that moved there since it was read is refused;
+3. the change is committed on a new branch,
+   `abk/<project>/<update|create|delete>-<experiment>-<12 hex>`, with a
+   `Requested-by:` trailer naming the person;
+4. a pull request is opened saying who asked and through which door. The reply
+   carries its `url`.
+
+abkit never merges. When something fails after the branch was created, the
+branch is deleted again. The same change proposed twice (a retry after a
+timeout) gets the same branch and is answered "already proposed", with the
+open pull request's URL, rather than opening a second one. In `pr` mode a new
+experiment's `folder` may hold only letters, digits, `_` and `-` per part: it
+appears in the pull request's text.
+
+**Validation reads the checkout; the source reads the default branch.** When a
+pull request was merged and the server has not pulled it yet, a change that
+depends on it (a new metric, a renamed experiment) is refused; the refusal says
+to call `refresh_project` first.
+
+**The bot's branches run your repository's workflows.** A branch the bot
+pushes is a branch of the repository itself, not a fork, so its pull request's
+`pull_request` workflows run with the repository's secrets. Its content is
+experiment YAML only, but review what those workflows do with a changed file. A project in a subdirectory of the repository is
+found by its place in the checkout (`demo/` in the checkout is `demo/` in the
+repository). A project that is not in a git checkout is refused at start-up.
+After the merge, `refresh_project` (or `--checkout-refresh`) brings the
+server's checkout up to date — see
+[Keeping the checkout current](#keeping-the-checkout-current). `pr` mode keeps
+no state of its own, so it serves any number of `--replicas`.
 
 **A change is written against what was read.** `propose_experiment_change`
 needs the `digest` that `get_experiment_source` returned, as `base_digest`. If
@@ -253,7 +295,8 @@ If the file changes after the preview, the delete is refused. Only the YAML
 goes: the experiment's rows stay until `abk clean --orphaned-experiments`.
 
 Every attempt is one audit row under the tool's own name, with the mode and,
-for a change that landed, the digest of the new file.
+for a change that landed, the digest of the new file (`local`) or the pull
+request's URL and branch (`pr`).
 
 ## Keeping the checkout current
 

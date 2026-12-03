@@ -32,7 +32,8 @@
 > settings, the local file tools — facts below). APP-5 (hosted writes) is merged
 > too, and so are APP-6's `local` half (config proposals + the checkout
 > refresh) and APP-8 (the web on the platform), released with the bounded
-> render as `0.10.1`; APP-6's `pr` half and APP-9 (`0.10.2`) are not built yet.
+> render as `0.10.1`; APP-6's `pr` half is merged (only its real-repository run
+> waits for the bot account) and APP-9 (`0.10.2`) is not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -75,7 +76,8 @@ abkit/
   control/ (APP-5)       # roles (RoleBook), confirm (Confirmer), platform
                          #   (PlatformStore, JobRecorder: _ab_jobs/_ab_audit_log),
                          #   writes (the hosted write set, WriteContext)
-  control/ (APP-6)       # proposals (ConfigChange, ConfigStore, LocalStore,
+  control/ (APP-6)       # forge (GitHubStore — the `pr` mode store),
+                         #   proposals (ConfigChange, ConfigStore, LocalStore,
                          #   fill_assignment), checkout (CheckoutRefresher:
                          #   fetch + ff-only, then reload)
   serve/                 # ✅ M17 APP-4: app (the Gate: one token per door,
@@ -2365,6 +2367,35 @@ two-process lock race) is deferred to a Docker-equipped environment.
   rows (actor `system` for the loop — a new `Via`). The loop runs in the app's
   lifespan, needs no `--enable-writes`, and never raises.
 
+### M17 APP-6 facts an assistant must know (the `pr` half)
+
+- **`GitHubStore` (`control/forge.py`) is the `pr`-mode `ConfigStore`**, over
+  GitHub's REST API with stdlib `urllib` — no clone, no `git`, no state, so any
+  `--replicas`. Token: `ABK_SERVE_GIT_TOKEN` (an `ABK_SERVE_*` name, so no job
+  child sees it). It NEVER follows a redirect (urllib would carry the token to
+  any host), and `--git-api-url` must be https outside loopback.
+- **Reads come from the default branch; validation from the checkout.**
+  `get_experiment_source` and every digest are the default branch's text;
+  `config_files.check_experiment_text` validates against the served project
+  under `editor_lock` (the lock the refresh holds across merge + reload, and
+  the one that refuses a burst instead of queuing it on the render slots). A
+  refusal says "call refresh_project first", because a checkout behind the
+  default branch refuses falsely.
+- **The branch hex is a DIGEST of the change** (`_branch_name`), so an
+  identical retry meets its own branch (422) and answers "already proposed:
+  <url>" — a random hex made every retry after a 504 a duplicate pull request.
+  `ConfigStore.submit` takes the door's `cancelled` event; the store checks it
+  before the branch and before the pull request.
+- **A create's folder is held to the name charset in `pr` mode**: it reaches the
+  pull request's Markdown, where `` ` ``, a newline or `Fixes #1` would speak
+  in the bot's name.
+- **A project's place in the repository is read off its checkout**
+  (`build_github_store`); outside a checkout it is refused at start-up, and an
+  `origin` that does not name `--git-repo` is a warning.
+- **`list_proposals`** compares the repository name case-blind (GitHub reports
+  its canonical case), drops a fork's same-named branch, and pages by PR number
+  (`cursor` = the last number returned) over at most ten pages of 100.
+
 ### M17 APP-8 facts an assistant must know (the web on the platform)
 
 - **One renderer, two doors.** `web/src/dashboard/cockpit.ts` renders and asks
@@ -2632,8 +2663,8 @@ M17 (next) has its design contract —
 (APP-1…APP-9: `abkit/control/` extracted from the dashboard, planning as an
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
 exploratory path, writes + proposals, the web) — **APP-1…APP-8 are merged
-except APP-6's `pr` half** (released as `0.10.0` and `0.10.1`; facts above);
-APP-6's `pr` half and APP-9 are not built yet (`0.10.2`);
+** (released as `0.10.0` and `0.10.1`, plus APP-6's `pr` half on `main`; facts
+above); APP-9 is not built yet (`0.10.2`);
 M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../docs/specs/cli-and-dx.md) "`abk plan` sizing

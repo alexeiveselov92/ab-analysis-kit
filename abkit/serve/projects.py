@@ -172,6 +172,15 @@ def build_github_store(registry: ProjectRegistry, settings: ServeSettings, log: 
         prefixes[handle.name] = handle.project_root.resolve().relative_to(work_tree).as_posix()
         if prefixes[handle.name] == ".":
             prefixes[handle.name] = ""
+        origin = _origin_url(work_tree)
+        if origin is None or not _names_repo(origin, settings.git_repo):
+            # a warning, not a refusal: a mirror or an internal host can serve
+            # the same repository under another URL
+            log(
+                f"  [serve] ⚠ project {handle.name!r}: its checkout's origin "
+                f"({origin or 'none'}) does not look like {settings.git_repo} — merged "
+                "pull requests reach this server only if it pulls from that repository"
+            )
     try:
         return GitHubStore(
             repo=settings.git_repo,
@@ -183,6 +192,22 @@ def build_github_store(registry: ProjectRegistry, settings: ServeSettings, log: 
         )
     except ControlError as exc:
         raise ServeError(str(exc)) from exc
+
+
+def _origin_url(work_tree: Any) -> str | None:
+    from abkit.control.checkout import GitError, _git
+
+    try:
+        url = _git(work_tree, "config", "--get", "remote.origin.url", timeout=10.0, check=False)
+    except GitError:
+        return None
+    return url or None
+
+
+def _names_repo(url: str, repo: str) -> bool:
+    """Whether a remote URL (https, ssh or scp-style) points at OWNER/NAME."""
+    tail = url.rstrip("/").removesuffix(".git").replace(":", "/").lower()
+    return tail.endswith("/" + repo.lower())
 
 
 def build_refresher(registry: ProjectRegistry, settings: ServeSettings, log: Any) -> Any:
