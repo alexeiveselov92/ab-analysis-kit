@@ -1,7 +1,7 @@
 # abkit architecture — as built
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M14 shipped, plus M17's first cut (latest `0.10.0`)** and
+> Reflects: **M1–M14 shipped, plus M17's first two cuts (latest `0.10.1`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -31,8 +31,8 @@
 > exploratory path (`abkit/local/`, `abk export`, `get_unit_query`, signed
 > settings, the local file tools — facts below). APP-5 (hosted writes) is merged
 > too, and so are APP-6's `local` half (config proposals + the checkout
-> refresh) and APP-8 (the web on the platform); APP-6's `pr` half (`0.10.1`)
-> and APP-9 (`0.10.2`) are not built yet.
+> refresh) and APP-8 (the web on the platform), released with the bounded
+> render as `0.10.1`; APP-6's `pr` half and APP-9 (`0.10.2`) are not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
@@ -2598,7 +2598,7 @@ column `fpr_negative_share`, with **no default moved** and no
 `ALGORITHM_VERSION` bumped (facts above; record:
 [m13](../../docs/specs/m13-implementation-plan.md)).
 
-**Next — the polish track continues: M17 → `0.10.0`, then M15 → `0.11.0`, M16 →
+**Next — the polish track continues: M17 → `0.10.x` (`0.10.0` and `0.10.1` released), then M15 → `0.11.0`, M16 →
 `0.12.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
 approved 2026-07-18; it absorbs the whole "Post-baseline hardening" backlog —
 see the track section in [ROADMAP.md](../../ROADMAP.md);
@@ -2631,9 +2631,9 @@ M17 (next) has its design contract —
 [m17-implementation-plan.md](../../docs/specs/m17-implementation-plan.md)
 (APP-1…APP-9: `abkit/control/` extracted from the dashboard, planning as an
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
-exploratory path, writes + proposals, the web) — **APP-1…APP-4 are merged**
-(the control layer, planning as an API, the stdio and the hosted door; facts
-above); the rest is not built yet;
+exploratory path, writes + proposals, the web) — **APP-1…APP-8 are merged
+except APP-6's `pr` half** (released as `0.10.0` and `0.10.1`; facts above);
+APP-6's `pr` half and APP-9 are not built yet (`0.10.2`);
 M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../docs/specs/cli-and-dx.md) "`abk plan` sizing

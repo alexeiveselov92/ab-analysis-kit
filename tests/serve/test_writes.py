@@ -80,7 +80,7 @@ def world(seeded_demo, tmp_path, monkeypatch):
         mcp_identity_header="X-Identity",
         confirm_secret=CONFIRM,
         enable_writes=True,
-        tool_timeout=10.0,
+        tool_timeout=60.0,  # generous: a loaded parallel run must not read as a timeout
     )
     registry = open_projects(settings)
     writes = enable_writes(registry, settings, lambda _line: None)

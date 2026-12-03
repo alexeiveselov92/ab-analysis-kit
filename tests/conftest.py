@@ -6,8 +6,19 @@ put the root on ``sys.path``, which silently broke CI collection (m4 CI fix). Th
 conftest is the ancestor of every test module, so it runs before any collection.
 """
 
+import os
 import sys
 from pathlib import Path
+
+# One BLAS thread per test process, set BEFORE numpy is first imported. The
+# suite runs in parallel (pytest-xdist), and OpenBLAS defaults to one thread per
+# CORE in EVERY worker: 4 workers x 12 threads oversubscribe the machine, and
+# even serially the default threading made the M7 perf gate's small GEMMs 3-5x
+# slower (measured 14-16 s vs 3-5 s per reference cell), so it flaked under
+# load. One thread is also the fixed BLAS configuration under which float
+# aggregates are byte-reproducible (M7 D13). An explicit setting still wins.
+for _blas_threads in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_blas_threads, "1")
 
 _ROOT = Path(__file__).parent.parent
 _HELPERS = Path(__file__).parent / "_helpers"

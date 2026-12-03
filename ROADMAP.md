@@ -198,7 +198,8 @@ below** (maintainer decision), laid out as milestones M7–M17. **One minor
 release per milestone** (M7→`0.2.0` … M14→`0.9.0`), each published to PyPI
 (tag → `publish.yml`). **Reordered 2026-11-29 (maintainer):** M17 (app
 integration — the hosted backend + MCP) is pulled ahead and ships as `0.10.x` (its
-first cut, `0.10.0`, is released: the read-only doors and the local path);
+first cut, `0.10.0`, is released: the read-only doors and the local path; the second,
+`0.10.1`, adds the writes, `local` proposals and the web);
 M15 follows as `0.11.0` and M16 as `0.12.0`. The milestone NAMES are kept,
 because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
 polished library, 2.0 = the finished product; both come later. The plan itself
@@ -1053,7 +1054,7 @@ and two review-found repairs beyond the plan — the catalog-migration gate had
 gone blind to its own class of defect, and the inherited `--full-refresh --to
 <horizon>` advice was off by one look.
 
-### M17 — app integration (agentic) → `0.10.x` 🚧 IN PROGRESS — `0.10.0` released (APP-1…APP-4, APP-7a/7b); next `0.10.1` (APP-5/APP-6), then `0.10.2` (APP-8/APP-9)
+### M17 — app integration (agentic) → `0.10.x` 🚧 IN PROGRESS — `0.10.0` released (APP-1…APP-4, APP-7a/7b); `0.10.1` released (APP-5, APP-6 `local`, APP-8, the bounded render); next `0.10.2` (APP-6 `pr`, APP-9)
 **Design session ran 2026-11-29** → [m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) (APP-1…APP-9; the text below is its input and is kept as written).
 
 **Progress:** ✅ **APP-1** — `abkit/control/` extracted and the dashboard
