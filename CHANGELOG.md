@@ -13,6 +13,17 @@ number change).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-03
+
+M17's second cut: the hosted door can now act and the web is on it. Writes
+(APP-5: run, validate, unlock, clean as audited `abk` jobs, roles, two-step
+confirmations), config proposals in `local` mode and the checkout refresh
+(APP-6's `local` half), the web on the platform (APP-8), and a bounded SQL
+render for the serving process. No statistical number moves. The cut differs
+from the plan (m17 D14, amended): the web ships here, ahead of APP-6's `pr`
+half, which waits for the deployment's bot account; `pr` mode and the exit
+gate (APP-9) follow in `0.10.2`.
+
 ### Added
 - **M17 APP-5: writes on the hosted door.** `abk serve --enable-writes` serves
   `run_experiment`, `run_validate`, `preview_unlock` → `unlock`,

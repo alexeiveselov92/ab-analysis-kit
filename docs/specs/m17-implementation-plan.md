@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b merged (`0.10.0`); APP-5, APP-6's `local` half and APP-8 merged.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b released as `0.10.0`; APP-5, APP-6's `local` half and APP-8 released as `0.10.1`; APP-6's `pr` half and APP-9 are next (`0.10.2`).** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -556,6 +556,11 @@ take locks is a CLI change, recorded as a follow-up (review #15).
 - **`0.10.2`:** the web and the exit gate, APP-8 and APP-9.
 
 This follows the `0.6.x` precedent, so no milestone is renumbered.
+
+**Amended 2026-12-03 (maintainer).** APP-6's `pr` half waits for the
+deployment's bot account, and APP-8 did not need it. So `0.10.1` shipped
+APP-5, APP-6's `local` half, APP-8 and the bounded render; `0.10.2` carries
+APP-6's `pr` half and APP-9.
 
 ### D15 — The served checkout is refreshed, and `local` mode is single-replica
 

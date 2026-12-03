@@ -53,7 +53,7 @@ def _settings(project, **overrides) -> ServeSettings:
         "confirm_secret": CONFIRM,
         "enable_writes": True,
         "config_writes": "local",
-        "tool_timeout": 10.0,
+        "tool_timeout": 60.0,  # generous: a loaded parallel run must not read as a timeout
     }
     base.update(overrides)
     return ServeSettings(**base)

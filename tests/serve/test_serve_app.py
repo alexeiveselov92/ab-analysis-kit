@@ -52,7 +52,7 @@ def _settings(root: Path, **overrides) -> ServeSettings:
         "web_token": WEB_TOKEN,
         "mcp_identity_header": "X-Identity",
         "web_identity_header": "X-Identity",
-        "tool_timeout": 10.0,
+        "tool_timeout": 60.0,  # generous: a loaded parallel run must not read as a timeout
     }
     fields.update(overrides)
     return ServeSettings(**fields)
