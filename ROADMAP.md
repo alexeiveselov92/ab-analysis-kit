@@ -1077,13 +1077,14 @@ jobs, roles, two-step confirm tokens, `_ab_jobs`/`_ab_audit_log`, the CLI's
 `::abk-result::` line). 🚧 **APP-6** — ✅ its `local` half: `--config-writes local`
 (experiment-YAML proposals applied through the editor seam, digest-checked, the draft's
 assignment required, a two-step delete), `--checkout-refresh` + `refresh_project`
-(fast-forward only); the `pr` half (`GitHubStore`, a real-repository run) waits for the
-deployment's bot account.
+(fast-forward only); ✅ its `pr` half: `--config-writes pr` (`GitHubStore` over the REST
+API — a branch and a pull request per change, validated as in `local` mode, deduplicated,
+any `--replicas`) with a fake-GitHub e2e; only the run against a real repository waits for
+the deployment's bot account.
 ✅ **APP-8** — the web on the platform: the dashboard renderer behind `/api/v1` as a fourth
 bundle (`platform.js`), multi-project, role-gated buttons, two-step Unlock/Clean, edits as
 proposals, the audit view, `/report/<p>/<e>`, and the CSRF refusal; the localhost
-`dashboard.js` replays the same requests and DOM. Next: APP-9 (the exit gate) once the `pr`
-half lands.
+`dashboard.js` replays the same requests and DOM. Next: APP-9 (the exit gate).
 
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the

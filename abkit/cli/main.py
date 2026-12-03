@@ -761,13 +761,27 @@ def mcp(
 )
 @click.option(
     "--config-writes",
-    type=click.Choice(["local"]),
+    type=click.Choice(["local", "pr"]),
     default=None,
     envvar="ABK_SERVE_CONFIG_WRITES",
     help=(
         "Serve the experiment-YAML proposal tools; 'local' applies a change to the "
-        "served checkout at once (single replica only). Needs --enable-writes"
+        "served checkout at once (single replica only), 'pr' opens a pull request on "
+        "--git-repo (token: ABK_SERVE_GIT_TOKEN). Needs --enable-writes"
     ),
+)
+@click.option(
+    "--git-repo",
+    default=None,
+    envvar="ABK_SERVE_GIT_REPO",
+    help="For --config-writes pr: the GitHub repository (OWNER/NAME) the projects are cloned from",
+)
+@click.option(
+    "--git-api-url",
+    default="https://api.github.com",
+    envvar="ABK_SERVE_GIT_API_URL",
+    show_default=True,
+    help="For --config-writes pr: the GitHub API root (GitHub Enterprise Server differs)",
 )
 @click.option(
     "--replicas",
@@ -821,6 +835,8 @@ def serve(
     max_body: int,
     enable_writes: bool,
     config_writes: str | None,
+    git_repo: str | None,
+    git_api_url: str,
     replicas: int,
     checkout_refresh: str | None,
     expose_sql: bool,
@@ -856,6 +872,8 @@ def serve(
         max_body=max_body,
         enable_writes=enable_writes,
         config_writes=config_writes,
+        git_repo=git_repo,
+        git_api_url=git_api_url,
         replicas=replicas,
         checkout_refresh=checkout_refresh,
         expose_sql=expose_sql,

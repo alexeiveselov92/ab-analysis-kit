@@ -11,10 +11,10 @@ the digest the caller read required — and **submitted** to a
   atomic write) and re-resolves the selection, like ``abk dashboard``'s editor.
   For a single-box install whose checkout is what runs; refused beside
   ``--replicas`` > 1 (D15), since each replica has its own checkout.
-- ``pr`` — a pull request on the project repository, opened by a bot naming
-  the person; nothing is live until someone merges it, then
-  ``refresh_project`` brings the checkout up to date. Not built yet: it needs
-  the deployment's bot account (m17 §6 Q4).
+- ``pr`` — :class:`abkit.control.forge.GitHubStore`: a pull request on the
+  project repository, opened by a bot naming the person; nothing is live until
+  someone merges it, then ``refresh_project`` brings the checkout up to date.
+  Reads come from the repository's default branch, not the checkout.
 
 A proposal covers experiment YAML only; metric YAML stays the UI-3 deferral.
 Paths are project-relative POSIX paths, so a store maps them onto its own
@@ -30,6 +30,7 @@ a placeholder left unfilled.
 from __future__ import annotations
 
 import contextlib
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -85,9 +86,17 @@ class ConfigStore(Protocol):
         """Whether *path* is a regular file in the source of truth (not read)."""
 
     def submit(
-        self, handle: ProjectHandle, change: ConfigChange, actor: Actor, audit: dict[str, Any]
+        self,
+        handle: ProjectHandle,
+        change: ConfigChange,
+        actor: Actor,
+        audit: dict[str, Any],
+        cancelled: threading.Event | None = None,
     ) -> dict[str, Any]:
-        """Apply or propose *change*; what it produced goes into *audit* too."""
+        """Apply or propose *change*; what it produced goes into *audit* too.
+
+        *cancelled* is set when the door gave up on the call: a store that
+        makes several remote steps stops at the next one."""
 
     def list_proposals(self, handle: ProjectHandle, limit: int, cursor: str | None) -> dict:
         """This project's open proposals, newest first."""
@@ -414,8 +423,14 @@ class LocalStore:
         return target
 
     def submit(
-        self, handle: ProjectHandle, change: ConfigChange, actor: Actor, audit: dict[str, Any]
+        self,
+        handle: ProjectHandle,
+        change: ConfigChange,
+        actor: Actor,
+        audit: dict[str, Any],
+        cancelled: threading.Event | None = None,
     ) -> dict[str, Any]:
+        # one local step, already gated by the caller's timeout check
         if change.kind == "update":
             assert change.text is not None
             reply = actions.apply_save(

@@ -1,12 +1,13 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b released as `0.10.0`; APP-5, APP-6's `local` half and APP-8 released as `0.10.1`; APP-6's `pr` half and APP-9 are next (`0.10.2`).** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b released as `0.10.0`; APP-5, APP-6's `local` half and APP-8 released as `0.10.1`; APP-6's `pr` half is merged (its real-repository run waits for the bot account); APP-9 is next (`0.10.2`).** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
 > The owner answered all eight §6 questions the same day; the answers are
 > recorded there and in the decisions they settle. One thing is still to come,
-> and only APP-6 needs it: the bot account for `pr` mode.
+> and only APP-6's run against the real repository needs it: the bot account
+> for `pr` mode.
 >
 > M17 was pulled ahead of M15/M16 on 2026-11-29 (maintainer). It keeps its name
 > and ships as `0.10.0`.
@@ -1119,9 +1120,8 @@ There is no visible change.
 - **One run against a real repository with the bot token.** detectkit never did
   this.
 
-**As built (APP-6, the `local` half).** The `pr` half — `GitHubStore`, the
-fake-GitHub e2e and the real-repository run — waits for the bot account (§6
-Q4); everything else shipped. Deltas from the scope above, each deliberate:
+**As built (APP-6, the `local` half).** The `pr` half shipped separately
+(below); only its real-repository run waits for the bot account (§6 Q4). Deltas from the scope above, each deliberate:
 - **One audit row per proposal.** The editor actions were split into audited
   wrappers (`save_experiment`, …, the dashboard's, unchanged) over un-audited
   bodies (`apply_save`, `apply_create`, `apply_delete`). `LocalStore` calls
@@ -1216,6 +1216,50 @@ Q4); everything else shipped. Deltas from the scope above, each deliberate:
   registered with the proposal set**, not in the stakeholder read set of §3;
   `get_experiment_source` returns inline assignment SQL whatever `--expose-sql`
   says — whoever may replace a file may read it.
+
+
+**As built (APP-6, the `pr` half).** `abkit/control/forge.py`'s `GitHubStore`,
+`--config-writes pr --git-repo OWNER/NAME [--git-api-url]` with the bot's token in
+`ABK_SERVE_GIT_TOKEN`, and the fake-GitHub e2e (`tests/serve/test_pr_proposals.py`,
+a real HTTP server over an in-memory repository, the project in a SUBDIRECTORY of
+it, through to merge → `refresh_project` → served). The real-repository run is the
+one DoD item still open: it waits for the bot account (§6 Q4). Deltas:
+- **REST only, stdlib `urllib`.** No clone and no `git` on the write path, so the
+  store keeps no state and serves any `--replicas`. Redirects are NOT followed:
+  urllib copies `Authorization` onto a redirect, to any host and to plain http.
+  `--git-api-url` must be https (loopback excepted, for tests).
+- **The project's place in the repository is read off its checkout** (its root
+  relative to `rev-parse --show-toplevel`), and a project outside a checkout is
+  refused at start-up. A checkout whose `origin` does not name `--git-repo` is
+  warned about, not refused (a mirror can serve the same repository).
+- **Validation is local mode's, against the served checkout, under the editor
+  lock** (`config_files.check_experiment_text`: both levels, name uniqueness over
+  the project, never forced). The lock is the refresh's: it holds every project's
+  `editor_lock` across merge + reload, so nothing validates against a half-merged
+  tree, and a burst of proposals is refused at once rather than queued on the
+  bounded-render slots. Reads and the digest come from the DEFAULT BRANCH, so a
+  checkout behind it can refuse falsely; every validation refusal says to call
+  `refresh_project` first.
+- **The branch hex is a digest of the change, not a random draw.** The same
+  change proposed twice — the retry after a 504, a double click — meets its own
+  branch (422) and answers "already proposed: <url>" instead of a second pull
+  request. A store call checks the door's `cancelled` event before the branch and
+  before the pull request, so a timed-out call stops at the next step
+  (`ConfigStore.submit` gained the argument; `LocalStore` ignores it).
+- **A create's folder is held to the experiment-name charset** in `pr` mode. It
+  lands in the pull request's text, where a backtick, a newline or `Fixes #1`
+  would be Markdown the requester writes in the bot's name.
+- **Failures:** anything after the branch exists deletes it; a 409/422 on the
+  commit (the default branch moved between read and commit) is a conflict telling
+  the caller to re-read; any other GitHub failure is `ForgeError`, a 503, audited
+  `refused`. `list_proposals` matches the repository name case-blind (GitHub
+  reports its canonical case) and drops a fork's branch of the same name.
+- **Named limitations.** The proposal tools have no per-identity budget (the
+  analyst role and the audit log are the bound; an identical retry is already
+  deduplicated). A branch the bot pushes runs the repository's `pull_request`
+  workflows with its secrets, unlike a fork's: the content is experiment YAML
+  only, but the deployment guide says so. A client-side timeout on the
+  branch-creating call can leave that branch behind.
 
 ### APP-8 — the web on the platform
 
@@ -1358,7 +1402,7 @@ All eight were answered by the owner on 2026-11-29.
    library's own local MCP; the hosted server never computes a breakdown.
 4. **The repository and bot account for `pr` mode.** ✅ Repository identified.
    It is named in the private deployment repo, not here (Q7). The bot account
-   is still open and blocks APP-6 only.
+   is still open and blocks only APP-6's run against the real repository.
 5. **Release cadence.** ✅ D14's three cuts.
 6. **Roles.** ✅ D5's three lists. Membership is a deployment setting.
 7. **Nothing company-specific in this repository.** ✅ A private repo beside the

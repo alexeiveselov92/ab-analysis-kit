@@ -24,6 +24,8 @@ SETTINGS_SECRET_ENV = "ABK_SERVE_SETTINGS_SECRET"
 #: --enable-writes and SHARED by every replica: a per-replica random one would
 #: break "preview on A, confirm on B".
 CONFIRM_SECRET_ENV = "ABK_SERVE_CONFIRM_SECRET"
+#: ``--config-writes pr``: the bot account's token (``abkit.control.forge``).
+GIT_TOKEN_ENV = "ABK_SERVE_GIT_TOKEN"
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -51,8 +53,15 @@ class ServeSettings:
     #: Register the write set (APP-5) and create the platform tables.
     enable_writes: bool = False
     #: Where experiment-YAML proposals land (APP-6): ``"local"`` writes the
-    #: served checkout in place; ``None`` serves no proposal tools.
+    #: served checkout in place, ``"pr"`` opens a pull request on ``git_repo``;
+    #: ``None`` serves no proposal tools.
     config_writes: str | None = None
+    #: ``pr`` mode: the repository the served checkouts are clones of
+    #: (``OWNER/NAME``), its API root (GitHub Enterprise Server differs) and the
+    #: bot's token (``ABK_SERVE_GIT_TOKEN``, environment only).
+    git_repo: str | None = None
+    git_api_url: str = "https://api.github.com"
+    git_token: str | None = field(default=None, repr=False)
     #: How many replicas serve these projects — a DECLARATION, used to refuse
     #: what is single-box only (``--config-writes local``, D15).
     replicas: int = 1
@@ -142,25 +151,56 @@ class ServeSettings:
             self._check_writes()
         if self.config_writes is not None:
             self._check_config_writes()
+        if self.git_repo is not None and self.config_writes != "pr":
+            raise ServeError(
+                "--git-repo is used only by --config-writes pr; without it nothing "
+                "would open a pull request"
+            )
 
     def _check_config_writes(self) -> None:
         """A proposal is a write (a person, a role, an audit row), and ``local``
         mode edits ONE checkout (D15)."""
-        if self.config_writes != "local":
-            raise ServeError(
-                f"--config-writes {self.config_writes!r} is not available: only 'local' "
-                "is built (pull-request mode needs the deployment's bot account)"
-            )
+        if self.config_writes not in ("local", "pr"):
+            raise ServeError(f"--config-writes must be 'local' or 'pr', not {self.config_writes!r}")
         if not self.enable_writes:
             raise ServeError(
                 "--config-writes needs --enable-writes: a config change is a write, "
                 "attributed to a person and audited"
             )
-        if self.replicas > 1:
+        if self.config_writes == "pr":
+            from urllib.parse import urlsplit
+
+            api = urlsplit(self.git_api_url)
+            if api.scheme != "https" and api.hostname not in _LOOPBACK:
+                raise ServeError(
+                    f"--git-api-url must be https (it carries the bot's token), not "
+                    f"{self.git_api_url!r}"
+                )
+            if not self.git_repo:
+                raise ServeError(
+                    "--config-writes pr needs --git-repo OWNER/NAME: the repository the "
+                    "served checkouts are clones of, where the pull requests are opened"
+                )
+            if not self.git_token:
+                raise ServeError(
+                    "--config-writes pr needs ABK_SERVE_GIT_TOKEN: the token of the bot "
+                    "account that opens the pull requests"
+                )
+            if self.git_token in (
+                self.mcp_token,
+                self.web_token,
+                self.confirm_secret,
+                self.settings_secret,
+            ):
+                raise ServeError(
+                    "ABK_SERVE_GIT_TOKEN must differ from the door tokens and the confirm "
+                    "secret: it is a credential for the repository, not for this server"
+                )
+        elif self.replicas > 1:
             raise ServeError(
                 "--config-writes local edits THIS replica's checkout only, so it cannot "
                 f"serve --replicas {self.replicas}: the others would keep running the old "
-                "YAML. Run one replica (pull-request mode, for several, is not built yet)"
+                "YAML. Run one replica, or use --config-writes pr"
             )
 
     def _check_writes(self) -> None:

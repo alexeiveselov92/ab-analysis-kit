@@ -695,7 +695,7 @@ def _propose(
                 "(its persisted history stays under the old name, as after a delete)"
             )
         _not_timed_out(cancelled, action)
-        return to_jsonable(store.submit(handle, change, actor, audit))
+        return to_jsonable(store.submit(handle, change, actor, audit, cancelled=cancelled))
 
 
 def propose_experiment_change(
@@ -841,7 +841,7 @@ def propose_experiment_delete(
         change = proposals.plan_delete(handle, store, name, base_digest=digest)
         audit["summary"] = change.summary
         _not_timed_out(cancelled, action)
-        return to_jsonable(store.submit(handle, change, actor, audit))
+        return to_jsonable(store.submit(handle, change, actor, audit, cancelled=cancelled))
 
 
 def refresh_project(

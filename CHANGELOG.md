@@ -13,6 +13,24 @@ number change).
 
 ## [Unreleased]
 
+### Added
+- **M17 APP-6, the `pr` half: config proposals as pull requests.**
+  `abk serve --enable-writes --config-writes pr --git-repo OWNER/NAME` turns
+  `propose_experiment_change`, `propose_experiment_create` and the two-step
+  delete into GitHub pull requests, opened by a bot whose token is in
+  `ABK_SERVE_GIT_TOKEN` (environment only, never passed to a job). Each change
+  is validated at both levels against the served project (never forced), read
+  and digest-checked on the repository's default branch, committed on
+  `abk/<project>/<kind>-<experiment>-<12 hex>` with a `Requested-by:` trailer,
+  and opened as a pull request naming the person; nothing runs until someone
+  merges it, then `refresh_project` serves it. A failure after the branch
+  exists deletes the branch. `list_proposals` lists this project's open pull
+  requests, newest first, paged. A project's place in the repository is read
+  off its checkout, and a project outside a checkout is refused at start-up.
+  `pr` mode keeps no state, so it serves any `--replicas`.
+  `--git-api-url` serves GitHub Enterprise Server. Only the HTTP API is used:
+  no clone, no `git` binary on the write path.
+
 ## [0.10.1] - 2026-12-03
 
 M17's second cut: the hosted door can now act and the web is on it. Writes
