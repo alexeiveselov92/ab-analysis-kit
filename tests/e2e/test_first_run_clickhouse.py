@@ -19,6 +19,7 @@ is a claim about the warehouse.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from datetime import datetime, timezone
@@ -34,17 +35,40 @@ pytest.importorskip("clickhouse_driver", reason="clickhouse-driver not installed
 
 from tests._helpers.scaffold import set_incremental_reads  # noqa: E402
 
+#: How long `docker info` may take. Docker Desktop pauses its VM when idle
+#: (Resource Saver), and the first call after that took 11 s on a dev machine —
+#: past the old 10 s limit, so this whole module skipped on the first run after
+#: a break and ran on the next. Every xdist worker also asks at collection, all
+#: at once.
+DOCKER_PROBE_TIMEOUT = 60
 
-def _docker_available() -> bool:
+
+def _docker_unavailable_reason() -> str | None:
+    """Why this module cannot reach Docker, or ``None`` when it can."""
     if shutil.which("docker") is None:
-        return False
+        return "Docker not available: no `docker` on PATH"
     try:
-        return subprocess.run(["docker", "info"], capture_output=True, timeout=10).returncode == 0
-    except Exception:
-        return False
+        probe = subprocess.run(
+            ["docker", "info"], capture_output=True, text=True, timeout=DOCKER_PROBE_TIMEOUT
+        )
+    except subprocess.TimeoutExpired:
+        return f"Docker not available: `docker info` did not answer in {DOCKER_PROBE_TIMEOUT} s"
+    except OSError as exc:
+        return f"Docker not available: `docker info` could not start ({exc})"
+    if probe.returncode != 0:
+        lines = probe.stderr.strip().splitlines()
+        detail = lines[-1] if lines else ""
+        return f"Docker not available: `docker info` exited {probe.returncode} {detail}".rstrip()
+    return None
 
 
-pytestmark = pytest.mark.skipif(not _docker_available(), reason="Docker not available")
+_UNAVAILABLE = _docker_unavailable_reason()
+if _UNAVAILABLE is not None and os.environ.get("ABK_REQUIRE_DOCKER") == "1":
+    # CI's ClickHouse job sets this: there a skip would turn the job green with
+    # nothing run, so a missing Docker is an error.
+    pytest.fail(f"ABK_REQUIRE_DOCKER=1 but {_UNAVAILABLE}", pytrace=False)
+
+pytestmark = pytest.mark.skipif(_UNAVAILABLE is not None, reason=_UNAVAILABLE or "")
 
 runner = CliRunner()
 
