@@ -943,7 +943,10 @@ def test_git_never_prompts_and_gets_no_server_secret(monkeypatch):
     [
         ({"enable_writes": False}, "needs --enable-writes"),
         ({"replicas": 2}, "cannot serve --replicas 2"),
-        ({"config_writes": "pr"}, "only 'local' is built"),
+        ({"config_writes": "git"}, "must be 'local' or 'pr'"),
+        ({"config_writes": "pr"}, "needs --git-repo"),
+        ({"config_writes": "pr", "git_repo": "o/n"}, "needs ABK_SERVE_GIT_TOKEN"),
+        ({"config_writes": "pr", "git_repo": "o/n", "git_token": MCP_TOKEN}, "must differ"),
         ({"checkout_refresh": 5.0}, "at least 10s"),
         ({"replicas": 0}, "at least 1"),
     ],

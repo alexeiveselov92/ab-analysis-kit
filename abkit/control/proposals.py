@@ -11,10 +11,10 @@ the digest the caller read required — and **submitted** to a
   atomic write) and re-resolves the selection, like ``abk dashboard``'s editor.
   For a single-box install whose checkout is what runs; refused beside
   ``--replicas`` > 1 (D15), since each replica has its own checkout.
-- ``pr`` — a pull request on the project repository, opened by a bot naming
-  the person; nothing is live until someone merges it, then
-  ``refresh_project`` brings the checkout up to date. Not built yet: it needs
-  the deployment's bot account (m17 §6 Q4).
+- ``pr`` — :class:`abkit.control.forge.GitHubStore`: a pull request on the
+  project repository, opened by a bot naming the person; nothing is live until
+  someone merges it, then ``refresh_project`` brings the checkout up to date.
+  Reads come from the repository's default branch, not the checkout.
 
 A proposal covers experiment YAML only; metric YAML stays the UI-3 deferral.
 Paths are project-relative POSIX paths, so a store maps them onto its own

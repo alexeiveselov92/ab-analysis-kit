@@ -128,11 +128,13 @@ def enable_writes(
 
     from abkit.control import commands
 
-    config_store = None
+    config_store: Any = None
     if settings.config_writes == "local":
         from abkit.control.proposals import LocalStore
 
         config_store = LocalStore()
+    elif settings.config_writes == "pr":
+        config_store = build_github_store(registry, settings, log)
     return WriteContext(
         roles=roles,
         confirmer=Confirmer(settings.confirm_secret.encode("utf-8")),
@@ -141,6 +143,46 @@ def enable_writes(
         config_store=config_store,
         refresher=refresher,
     )
+
+
+def build_github_store(registry: ProjectRegistry, settings: ServeSettings, log: Any) -> Any:
+    """``--config-writes pr``'s store, with every project placed in the repository.
+
+    A project's place is its root's path inside the checkout it is served from,
+    so a project that is not in a checkout is refused here: its pull requests
+    would have nowhere to land on this server.
+    """
+    from abkit.control.checkout import GitError, repository_root
+    from abkit.control.forge import GitHubStore
+
+    assert settings.git_repo is not None and settings.git_token is not None
+    prefixes: dict[str, str] = {}
+    for handle in registry.handles:
+        try:
+            work_tree = repository_root(handle.project_root)
+        except GitError as exc:
+            raise ServeError(
+                f"project {handle.name!r}: git cannot read its checkout ({exc})"
+            ) from exc
+        if work_tree is None:
+            raise ServeError(
+                f"project {handle.name!r} is not in a git checkout: --config-writes pr "
+                f"opens pull requests on {settings.git_repo}, and serves a clone of it"
+            )
+        prefixes[handle.name] = handle.project_root.resolve().relative_to(work_tree).as_posix()
+        if prefixes[handle.name] == ".":
+            prefixes[handle.name] = ""
+    try:
+        return GitHubStore(
+            repo=settings.git_repo,
+            token=settings.git_token,
+            api_url=settings.git_api_url,
+            prefixes=prefixes,
+            log=log,
+            timeout=max(1.0, min(20.0, settings.tool_timeout / 4)),
+        )
+    except ControlError as exc:
+        raise ServeError(str(exc)) from exc
 
 
 def build_refresher(registry: ProjectRegistry, settings: ServeSettings, log: Any) -> Any:

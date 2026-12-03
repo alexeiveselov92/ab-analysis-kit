@@ -447,6 +447,36 @@ def check_level2(
     )
 
 
+def check_experiment_text(
+    *,
+    project_root: Path,
+    project: ProjectConfig,
+    text: str,
+    path: Path | None = None,
+    folder: str = "",
+) -> tuple[ExperimentConfig, Path, tuple[str, ...]]:
+    """Every check a write makes, and no write: ``(config, path, warnings)``.
+
+    *path* is the file an update replaces; without it this is a create, and the
+    path is derived from ``name:`` under *folder* exactly as
+    :func:`create_experiment_file` derives it. Level 2 is never forced. For a
+    change that lands somewhere other than this directory (m17 APP-6, a pull
+    request): "it was proposed" then means "it would have saved".
+    """
+    config, _body = parse_experiment_text(text)
+    exclude = path  # an update may keep its own name; a create may not reuse one
+    if path is None:
+        base_dir = project_root / project.paths.experiments
+        path = _safe_folder(base_dir, folder) / f"{_safe_stem(config.name)}.yml"
+    else:
+        guard_editable(path, project_root / project.paths.experiments)
+    _ensure_unique_name(project_root, project, config.name, exclude=exclude)
+    warnings = check_level2(
+        config=config, experiment_path=path, project_root=project_root, project=project
+    )
+    return config, path, warnings
+
+
 def create_experiment_file(
     *,
     project_root: Path,
