@@ -79,6 +79,13 @@ export default defineConfig({
           label: 'Development',
           items: [
             { label: 'Architecture', link: '/development/architecture/' },
+            { label: '· statistics', link: '/development/architecture-stats/' },
+            { label: '· pipeline', link: '/development/architecture-pipeline/' },
+            { label: '· decision layer', link: '/development/architecture-decisions/' },
+            { label: '· surfaces', link: '/development/architecture-surfaces/' },
+            { label: '· app layer', link: '/development/architecture-serve/' },
+            { label: '· history', link: '/development/architecture-history/' },
+            { label: '· milestones', link: '/development/architecture-milestones/' },
             { label: 'Contributing', link: '/development/contributing/' },
           ],
         },

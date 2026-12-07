@@ -26,7 +26,7 @@ that is part of the job:
 | Source | What it is |
 |---|---|
 | `ROADMAP.md` (the WP's own bullet) | the contract: scope, the trap the planner already saw, the size estimate |
-| `.claude/rules/architecture.md` | the system **as built** — the "facts an assistant must know" blocks per milestone |
+| `.claude/rules/architecture.md` + `.claude/rules/areas/*.md` | the system **as built** — the core (always loaded) and the per-area "facts an assistant must know" blocks (loaded by `paths:`; read the area file yourself if no matching file has been opened yet) |
 | `docs/specs/*.md` | the canonical design contract for the area |
 | `CLAUDE.md` status section | what is released vs merged vs open |
 
@@ -104,7 +104,12 @@ Two recorded rules:
 Drift is a defect here. Every behaviour change touches:
 
 1. **`docs/**`** — the user body, rendered to the site.
-2. **`.claude/rules/{architecture,contributing}.md`** — the contributor body.
+2. **`.claude/rules/{architecture,contributing}.md` + `.claude/rules/areas/*.md`**
+   — the contributor body. A WP's "facts an assistant must know" block goes in
+   the AREA file whose `paths:` cover the code it changed, never in the
+   always-loaded core; a new area needs its own file + a row in the core's
+   routing table. Keep each area file under 40 000 characters (`wc -m`): past
+   that, Claude Code loads only its start.
 3. **`abkit/cli/assets/claude/**`** — the packaged operator body, shipped in the
    wheel and written into a *user's* project by `abk init-claude`.
 

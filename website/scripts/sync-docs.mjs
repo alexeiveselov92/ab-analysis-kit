@@ -48,6 +48,15 @@ const PAGES = [
   // "Development" — sourced from the repo's own .claude/rules so the dev
   // context is single-source (in Claude Code) and rendered on the site.
   { src: '.claude/rules/architecture.md', dest: 'development/architecture.md', title: 'Architecture' },
+  // The per-area rules (loaded by Claude Code through `paths:` frontmatter,
+  // which is stripped here) render as sub-pages of Architecture.
+  { src: '.claude/rules/areas/stats.md', dest: 'development/architecture-stats.md', title: 'Architecture — statistics' },
+  { src: '.claude/rules/areas/pipeline.md', dest: 'development/architecture-pipeline.md', title: 'Architecture — pipeline' },
+  { src: '.claude/rules/areas/decisions.md', dest: 'development/architecture-decisions.md', title: 'Architecture — decision layer' },
+  { src: '.claude/rules/areas/surfaces.md', dest: 'development/architecture-surfaces.md', title: 'Architecture — surfaces' },
+  { src: '.claude/rules/areas/serve.md', dest: 'development/architecture-serve.md', title: 'Architecture — app layer' },
+  { src: '.claude/rules/areas/history.md', dest: 'development/architecture-history.md', title: 'Architecture — history' },
+  { src: '.claude/rules/areas/milestones.md', dest: 'development/architecture-milestones.md', title: 'Architecture — milestones' },
   { src: '.claude/rules/contributing.md', dest: 'development/contributing.md', title: 'Contributing' },
   { src: 'CHANGELOG.md', dest: 'changelog.md', title: 'Changelog' },
 ];
@@ -64,13 +73,20 @@ const DIR_TO_ROUTE = new Map([
   ['docs/getting-started', '/getting-started/installation/'],
   ['docs/guides', '/guides/configuration/'],
   ['docs/reference', '/reference/cli/'],
+  ['.claude/rules/areas', '/development/architecture/'],
 ]);
 
 let warnings = 0;
 
+/** Drop a leading YAML frontmatter block (the rules' `paths:`); Starlight gets its own. */
+function stripFrontmatter(content) {
+  const m = content.match(/^---\n[\s\S]*?\n---\n/);
+  return m ? content.slice(m[0].length) : content;
+}
+
 /** Pull the first `# H1` out of the content; return { title, body }. */
 function extractTitle(content, override) {
-  const lines = content.split('\n');
+  const lines = stripFrontmatter(content).split('\n');
   let title = override;
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(/^#\s+(.+?)\s*$/);
