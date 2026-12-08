@@ -51,7 +51,7 @@ quietest kind of wrong. Sweep every one of these:
 | File | What goes stale |
 |---|---|
 | `CLAUDE.md` | the `## Status:` line, the "Next —" paragraph, per-milestone "Released as" sentences |
-| `.claude/rules/architecture.md` | the header quote block (what is shipped / released / open), the "Next" paragraph |
+| `.claude/rules/areas/history.md` | the status narrative (what is shipped / released / open), the "Next" paragraph — the always-loaded core `architecture.md` carries no release status on purpose |
 | `ROADMAP.md` | the milestone/interstitial headers (📋 → 🚧 → ✅), the "pending" bullets |
 | `README.md`, `docs/README.md` | any "latest on PyPI" claim |
 
