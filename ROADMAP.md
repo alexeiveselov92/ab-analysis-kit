@@ -187,7 +187,7 @@ The implementation record + decisions are in
 - **Named future deferral** (no version promise): `alpha_spending`/group-sequential
   (see the hardening tiers below + the v2 list).
 
-## The polish track — M7–M17 → `0.2.0` … `0.12.0` (approved 2026-07-18)
+## The polish track — M7–M18 → `0.2.0` … `0.13.0` (approved 2026-07-18)
 
 The post-`0.1.x` plan, **approved 2026-07-18**: the code-verified pain audit
 ([docs/research/2026-07-data-flow-audit/REPORT.md](docs/research/2026-07-data-flow-audit/REPORT.md)
@@ -200,7 +200,8 @@ release per milestone** (M7→`0.2.0` … M14→`0.9.0`), each published to PyPI
 integration — the hosted backend + MCP) is pulled ahead and ships as `0.10.x` (its
 first cut, `0.10.0`, is released: the read-only doors and the local path; the second,
 `0.10.1`, adds the writes, `local` proposals and the web);
-M15 follows as `0.11.0` and M16 as `0.12.0`. The milestone NAMES are kept,
+**Extended 2026-12-07 (maintainer):** M18 (the readout in the warehouse) is
+added after M17 as `0.11.0`; M15 follows as `0.12.0` and M16 as `0.13.0`. The milestone NAMES are kept,
 because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
 polished library, 2.0 = the finished product; both come later. The plan itself
 passed a 3-critic adversarial review (11 findings, incl. 1 blocker — folded in
@@ -1141,7 +1142,77 @@ the code and cuts the WPs.
   extra and a container image. The design session takes it as the starting
   point and records where abkit must differ.
 
-### M15 — new methods (bucket C, statistics) → `0.11.0` 📐 contour
+### M18 — the readout in the warehouse → `0.11.0` 📐 contour (added 2026-12-07)
+**Why, and why here.** A reporting platform that reads abkit only through the
+warehouse — it refreshes a report by re-running SQL over tables, with no agent
+and no call to abkit's MCP — cannot show abkit's decision today, because the
+decision is not in any table. `_ab_results` carries the per-look numbers, but a
+p-value is not a verdict: on a real experiment the bare p-value read
+significant while `readout.evaluate()` said INCONCLUSIVE (not stabilized), so a
+report built on the numbers alone would mislead. Whatever a report decides on
+must be persisted by abkit; a consumer must never re-derive a statistic in SQL.
+It goes **after M17** (whose remaining work is its exit gate — a different
+door, and adding scope would hold `0.10.2` back) and **before M15/M16** (the
+consumer needs this now and needs neither new methods nor owned
+randomization). M15 and M16 move one minor each (`0.12.0`, `0.13.0`); their
+names stay, as M17's did. ~4–5 sessions; design session first.
+
+**Already there (no work):** per-look `_ab_results` (effect, interval, p,
+two-tier alpha, MDE, `is_horizon`, SRM flag) — enough for an effect-over-time
+and a metrics-forest view; planning as data through the MCP (`plan_experiment`,
+`plan_draft`, `plan_metric_candidates`) — a plan report is a snapshot by nature,
+so nothing needs persisting; the verdict through the MCP (`get_readout`) —
+enough for an agent, not for a SQL refresh.
+
+**Open decision for the design session — it reverses a recorded one.** The
+readout and the rollup are "never persisted" (data-contract-and-reporting §1,
+m3 D5(f); m14 D10; m13 D12), because a stored decision goes stale the moment a
+metric or the contrast set moves, and BI then disagrees with the product. The
+proposed resolution keeps that reason honoured: the table is a **snapshot of
+what abkit says NOW about every look**, rewritten whole by each `abk run` and
+stamped with the config identity it was computed under — not an archive of what
+was said then. Whether an archive is also wanted ("what did the report show on
+day 7") is the session's call; it is a different table with different staleness
+semantics, not a flag on this one.
+
+**Work packages (contour):**
+- **RO-0 — design session.** Snapshot vs archive; the row grain (experiment ×
+  metric × pair × look, plus one rollup row per main metric × look); how a
+  narrowed family / a re-declared control / `abk run --metric` rewrite it; the
+  read-time family under BH/Holm persisted as the COMPOSED decision beside the
+  pre-family `reject` (which stays what it is — D12); the m17 doors keep reading
+  `evaluate()` live, so a test must pin the two equal.
+- **RO-1 — `_ab_readouts`.** Verdict, rationale, caveats, role, the rollup
+  (leader, separation), the guardrail outcome, significance after a read-time
+  correction — written by `abk run` after COMPUTE through `readout.evaluate()`
+  (nothing re-derived: the m11/m12 discipline). Experiment-keyed, so `abk clean
+  --orphaned-experiments` purges it.
+- **RO-2 — per-arm unit counts and SRM as of each look.** Today the counts live
+  only in the HTML report and one whole-cohort SRM p-value is copied onto every
+  row of a run; a launch-validation view ("groups not skewed") needs them per
+  look, through `build_cohort_backend` (both cohort modes).
+- **RO-3 — the readout's inputs in `_ab_experiments`.** `desired_direction`,
+  `guardrail_policy`, `min_effect`, `stabilization_days` — the `comparisons` JSON
+  carries none of them today. Additive (`POST_0_7_0_CATALOG_COLUMNS` +
+  `_EXPERIMENT_FIELDS` + the emitter: the STAT-6 three-edit rule).
+- **RO-4 — exit gate + `0.11.0`.** Persisted readout == live `evaluate()` on
+  every look, every surface; two-arm and multi-arm; both cohort modes; a
+  reproduction against the `0.10.x` release for every table that existed.
+
+**Deliberately not in M18:**
+- **Decision steps** (+1 / +3 / +7 days, the horizon). With the readout
+  persisted per look, a consumer picks its own checkpoints from the looks abkit
+  already computes; abkit would declare steps only if a consumer needs them in
+  the config. Confirm with the consumer before adding anything.
+- **Pre-launch A/A on a historical window** — `abk validate` needs a launched
+  cohort today. An extension of the A/A instrument; weigh it in M15.
+- **The fixed interval kept beside the always-valid one** under
+  `sequential.enabled` (today it replaces it) — backlog, only if a consumer turns
+  sequential mode on.
+- **Outside abkit:** the consumer's warehouse view over the `_ab_*` tables, and
+  upgrading the deployed abkit to a version that writes them.
+
+### M15 — new methods (bucket C, statistics) → `0.12.0` 📐 contour
 Student-t (Welch–Satterthwaite), BCa bootstrap, Mann-Whitney, cross-fitted
 CUPED/CUPAC, cluster-robust SE — each through the plugin checklist
 (`BaseMethod` + `ParamSpec` + dual entry + identity test + A/A through the
@@ -1164,14 +1235,14 @@ effect). Neither is a solution; an honest answer for a non-converged sizing
 solve (the feasible floor, or an explicit "below the minimum" result) is a
 number change under change control — and lifting the pin depends on it.
 
-### M16 — owned randomization (opt-in) → `0.12.0` 📐 contour
+### M16 — owned randomization (opt-in) → `0.13.0` 📐 contour
 abkit today only *reads* assignments. An optional deterministic hash-split
 module (`unit_id`+salt → arm) for teams without their own assignment system:
 cohort generation written through the existing exposures path, the SRM gate as
 a sanity check of our own split. **Never a default**; no-copy semantics per
 M8. Design session mandatory (boundary questions). ~3–4 sessions.
 
-> **M15 and M16 have no detailed WP breakdowns yet — each opens with its own
+> **M18, M15 and M16 have no detailed WP breakdowns yet — each opens with its own
 > design session** (verification pass → WP breakdown → design doc in
 > `docs/specs/`) before any implementation, exactly like the M7–M14 docs were
 > produced. (M13's ran on 2026-08-03 and shipped as

@@ -35,7 +35,7 @@
 > render as `0.10.1`; APP-6's `pr` half is merged (only its real-repository run
 > waits for the bot account) and APP-9 (`0.10.2`) is not built yet.
 > Design contracts for what is being *built next* (M17 first — reordered
-> 2026-11-29 — then M15, M16)
+> 2026-11-29 — then M18, added 2026-12-07, then M15, M16)
 > live in [docs/specs/](../../docs/specs/) + [ROADMAP.md](../../ROADMAP.md);
 > this file must never claim unbuilt code exists.
 > Keep in sync with `docs/` and the packaged `init-claude` payload
@@ -2629,8 +2629,9 @@ column `fpr_negative_share`, with **no default moved** and no
 `ALGORITHM_VERSION` bumped (facts above; record:
 [m13](../../docs/specs/m13-implementation-plan.md)).
 
-**Next — the polish track continues: M17 → `0.10.x` (`0.10.0` and `0.10.1` released), then M15 → `0.11.0`, M16 →
-`0.12.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
+**Next — the polish track continues: M17 → `0.10.x` (`0.10.0` and `0.10.1` released), then M18 → `0.11.0`
+(the readout in the warehouse, added 2026-12-07), M15 → `0.12.0`, M16 →
+`0.13.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
 approved 2026-07-18; it absorbs the whole "Post-baseline hardening" backlog —
 see the track section in [ROADMAP.md](../../ROADMAP.md);
 [m7](../../docs/specs/m7-implementation-plan.md),
@@ -2665,7 +2666,7 @@ API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
 exploratory path, writes + proposals, the web) — **APP-1…APP-8 are merged
 ** (released as `0.10.0` and `0.10.1`, plus APP-6's `pr` half on `main`; facts
 above); APP-9 is not built yet (`0.10.2`);
-M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
+M18 (the readout in the warehouse, `0.11.0`), M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../docs/specs/cli-and-dx.md) "`abk plan` sizing
 gaps"); the second `0.6.x` interstitial is closed too, released as `0.6.4` —
