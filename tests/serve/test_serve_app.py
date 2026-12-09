@@ -263,6 +263,8 @@ class TestBounds:
         spent = client.get(url, headers=web(**{"X-Identity": "a@x"}))
         assert spent.status_code == 429 and "budget" in spent.json()["error"]
         assert spent.headers["retry-after"] == "60"
+        # case-folded like the roles: a capitalised header is the same person
+        assert client.get(url, headers=web(**{"X-Identity": "A@X"})).status_code == 429
         assert client.get(url, headers=web(**{"X-Identity": "b@x"})).status_code == 200
         assert client.get(url, headers=web()).status_code == 200  # anonymous, its own budget
         assert client.get(url, headers=web()).status_code == 429
@@ -271,6 +273,17 @@ class TestBounds:
             client, "plan_experiment", {"name": EXP, "arrival_rate": 100}, **{"X-Identity": "a@x"}
         )
         assert result.json()["result"]["isError"] is True
+
+    def test_a_no_copy_report_page_spends_the_budget(self, client_for):
+        """The demo experiment is no-copy: its report snapshots the live cohort,
+        a warehouse scan an anonymous loop must not get for free."""
+        client = client_for(plan_budget=1, anon_plan_budget=1)
+        page = f"/report/demo/{EXP}"
+        assert client.get(page, headers=web()).status_code == 200
+        spent = client.get(page, headers=web())
+        assert spent.status_code == 429 and "budget" in spent.text
+        assert spent.headers["retry-after"] == "60"
+        assert client.get(page, headers=web(**{"X-Identity": "a@x"})).status_code == 200
 
     def test_reads_are_not_budgeted(self, client_for):
         client = client_for(plan_budget=0, anon_plan_budget=0)

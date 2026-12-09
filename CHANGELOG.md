@@ -31,6 +31,52 @@ number change).
   `--git-api-url` serves GitHub Enterprise Server. Only the HTTP API is used:
   no clone, no `git` binary on the write path.
 
+### Tests
+- **M17's exit gate (APP-9)**, `tests/e2e/test_m17_exit_gate.py`: `abk serve`
+  started through its CLI on a real socket, over a real ClickHouse that the
+  server and its `abk run` jobs both reach, serving two projects to a
+  gateway-shaped HTTP client. Every door (`/mcp`, `/api/v1`, the hosted
+  report page) agrees with `abk run --report` on every verdict; a product
+  manager's experiment goes from `plan_metric_candidates` to a pull request,
+  a merge, `refresh_project`, a real `abk run` job and `get_readout`; and a
+  session spy proves the serving process takes no pipeline lock and its
+  `control`/`serve`/`mcp` code imports no `abkit.stats`. The import and lock
+  AST gates now cover `abkit/serve/` and `abkit/mcp/` as well as
+  `abkit/control/`.
+- **`scripts/image-smoke/run.sh`**: a live smoke of the `abk serve` image on
+  PostgreSQL. It builds the image (or takes `IMAGE=`), runs it as a job and as
+  the door against a seeded PostgreSQL, and checks the doors over HTTP. It
+  fails, rather than reports, an unhealthy container or a uid other than the
+  image's 10001.
+
+### Fixed
+Found by the exit gate's adversarial review; no statistical number moves.
+- **The hosted report page no longer carries metric SQL** unless the server
+  runs with `--expose-sql`. The report payload holds each metric's query; no
+  renderer shows it, but `/report/<p>/<e>` baked it into the page source, so a
+  web-token caller read the SQL that `get_metric` withholds. The localhost
+  dashboard and `abk run --report` are unchanged.
+- **The hosted report page names a failed cohort source by its type only**,
+  like the row and the MCP reads. It quoted the driver's message, which can
+  carry SQL, a host or a user.
+- **A no-copy experiment's report page spends the warehouse budget**
+  (`--plan-budget` / `--anon-plan-budget`): it counts the live cohort, and an
+  anonymous loop got that scan for free; over it the page answers 429 with
+  `Retry-After`. The budget key is now case-folded, like the roles, so
+  `Ana@x` and `ana@x` share one budget.
+- **A denied Stop is audited.** An anonymous or role-less `POST …/jobs/<id>/stop`
+  answered 403 without the `denied` row every other write leaves.
+- **A successful proposal or refresh reply names files relative to the
+  project.** Its warnings (a sibling YAML that no longer loads) quoted the
+  server's absolute path; only refusals were redacted. The stripping now
+  stops at a path boundary, so sibling projects `growth` and `growth-eu` no
+  longer garble each other's names.
+- **The hosted MCP door's instructions say whether it writes.** With
+  `--enable-writes` they told agents "Nothing here writes".
+- **The serve guide** now matches the code on the stdio-only file tools, what
+  `source`/`proposals` need, what the budget counts, the Pull configs button
+  and the `local`-only busy refusal of a proposal.
+
 ## [0.10.1] - 2026-12-03
 
 M17's second cut: the hosted door can now act and the web is on it. Writes

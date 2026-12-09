@@ -197,7 +197,9 @@ def experiment_source(handle: ProjectHandle, name: str, *, max_bytes: int) -> di
     }
 
 
-def report_payload(handle: ProjectHandle, name: str) -> dict[str, Any]:
+def report_payload(
+    handle: ProjectHandle, name: str, *, error_detail: bool = True
+) -> dict[str, Any]:
     """The §5.3 report payload for one experiment — ``abk run --report``'s own.
 
     Built under one pooled connection. The BAKE (HTML) is the door's, outside
@@ -216,6 +218,11 @@ def report_payload(handle: ProjectHandle, name: str) -> dict[str, Any]:
     manager-less form and names the failure in the warnings. That is
     ``abk run``'s "never fail the run on a report" rule, applied to a read. A
     failure the retry reproduces is a genuinely broken read and propagates.
+
+    ``error_detail=False`` names that failure by its TYPE only: the message is a
+    driver's, and can quote the assignment SQL, a host or a user. The hosted
+    report page passes ``handle.errors_exposed`` (m17 APP-9 review); the
+    localhost dashboard keeps the operator's full text.
     """
     entry = handle.experiment_entry(name)
     if entry is None:
@@ -226,7 +233,9 @@ def report_payload(handle: ProjectHandle, name: str) -> dict[str, Any]:
     # idle behind it while the row fills queue.
     metrics = handle.metrics
     with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
-        return _report_payload(handle, experiment, metrics, slot.tables, slot.manager)
+        return _report_payload(
+            handle, experiment, metrics, slot.tables, slot.manager, error_detail=error_detail
+        )
 
 
 def _report_payload(
@@ -235,6 +244,8 @@ def _report_payload(
     metrics: Mapping[str, MetricConfig],
     tables: Any,
     manager: BaseDatabaseManager | None,
+    *,
+    error_detail: bool = True,
 ) -> dict[str, Any]:
     from abkit.reporting import build_report_payload
     from abkit.utils.datetime_utils import now_utc_naive
@@ -263,8 +274,9 @@ def _report_payload(
         try:
             payload = build(manager)
         except Exception as exc:  # noqa: BLE001 — the counts are not worth the page
+            cause = f"{type(exc).__name__}: {exc}" if error_detail else type(exc).__name__
             note = (
-                f"the cohort source could not be read ({type(exc).__name__}: {exc}), so "
+                f"the cohort source could not be read ({cause}), so "
                 "the SRM chip shows ZERO observed units — the flag and p-value are "
                 "still the persisted gate's own"
             )

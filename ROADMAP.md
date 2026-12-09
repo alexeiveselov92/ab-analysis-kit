@@ -1055,7 +1055,7 @@ and two review-found repairs beyond the plan — the catalog-migration gate had
 gone blind to its own class of defect, and the inherited `--full-refresh --to
 <horizon>` advice was off by one look.
 
-### M17 — app integration (agentic) → `0.10.x` 🚧 IN PROGRESS — `0.10.0` released (APP-1…APP-4, APP-7a/7b); `0.10.1` released (APP-5, APP-6 `local`, APP-8, the bounded render); next `0.10.2` (APP-6 `pr`, APP-9)
+### M17 — app integration (agentic) → `0.10.x` 🚧 IN PROGRESS — `0.10.0` released (APP-1…APP-4, APP-7a/7b); `0.10.1` released (APP-5, APP-6 `local`, APP-8, the bounded render); `0.10.2` (APP-6 `pr`, APP-9) merged, the cut is next
 **Design session ran 2026-11-29** → [m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) (APP-1…APP-9; the text below is its input and is kept as written).
 
 **Progress:** ✅ **APP-1** — `abkit/control/` extracted and the dashboard
@@ -1085,7 +1085,14 @@ the deployment's bot account.
 ✅ **APP-8** — the web on the platform: the dashboard renderer behind `/api/v1` as a fourth
 bundle (`platform.js`), multi-project, role-gated buttons, two-step Unlock/Clean, edits as
 proposals, the audit view, `/report/<p>/<e>`, and the CSRF refusal; the localhost
-`dashboard.js` replays the same requests and DOM. Next: APP-9 (the exit gate).
+`dashboard.js` replays the same requests and DOM. ✅ **APP-9** — the exit gate
+(`tests/e2e/test_m17_exit_gate.py`): `abk serve` through its CLI on a real socket over a
+real ClickHouse, two projects, a gateway-shaped client; every door agrees with
+`abk run --report` on every verdict; the product manager's path
+(candidates → draft → pull request → merge → refresh → a real `abk run` job → readout) end
+to end; a whole-session lock + `abkit.stats` import spy; the import/lock AST gates widened
+to `serve/` and `mcp/`; and the image's live smoke on PostgreSQL
+(`scripts/image-smoke/run.sh`). Next: the `0.10.2` cut.
 
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the

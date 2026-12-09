@@ -532,3 +532,70 @@ paths:
   calls the helper.
 - **A refused confirm does not spend its token** (only an `ok` audit row
   does), so the page keeps the token when the server refuses one.
+
+### M17 APP-9 facts an assistant must know (the exit gate)
+
+- **`tests/e2e/test_m17_exit_gate.py` is the only test where a hosted job's
+  rows come back to the server.** The server and its `abk run` child are two
+  processes, and every in-memory fake lives in one. So the gate runs on a
+  real ClickHouse and only in CI's E2E job (`ABK_REQUIRE_DOCKER=1`; the Test
+  jobs lack the integration extra and skip it). Locally it needs Docker:
+  `pytest tests/e2e/test_m17_exit_gate.py -p no:xdist` (~20 s plus the
+  container).
+- **It starts `abk serve` through `cli.main([...], standalone_mode=False)`**
+  in a thread, replacing only `abkit.serve.server._uvicorn_run` with a
+  stoppable `uvicorn.Server`. A new serve flag or env variable is exercised
+  there for free; a new start-up step that only runs under `uvicorn.run` is
+  not.
+- **The session spy is asserted at the end of EVERY test** (`assert_clean`),
+  because xdist may split the module and a once-at-the-end check would then
+  see a fresh fixture. A new test in the module calls it too. The fixture's
+  shutdown is CHECKED as well (the thread exits, no `cli.main` error, the
+  spy clean after the lifespan's teardown), and every piece `_build` installs
+  is registered on an `ExitStack` BEFORE it is installed: a half-built
+  platform once would have left a patched lock API for every later e2e module.
+- **The spy is `tests/_helpers/session_spy.py`, proven in
+  `tests/control/test_session_spy.py`** (no Docker). It catches the lock by
+  NAME (the four calls, on `_TasksMixin` and every backend) and by EFFECT (a
+  write naming `_ab_tasks` through `upsert_record`/`insert_batch`/`delete_rows`
+  or a non-read `execute_query`; a `SELECT` and `CREATE … IF NOT EXISTS` pass).
+  Imports: absolute, relative (`from ..stats`), bare `__import__` and
+  `importlib.import_module`. A MODULE-level import ran before the spy existed
+  and is the static gate's — the first spy saw only the one spelling the AST
+  gate already covers.
+- **A refusal assertion names the refusal.** `"error" in reply` passed for a
+  reader's proposal that never reached the role check (no `project` with two
+  served). Assert the role's own words ("needs the analyst role").
+- **Two projects must DIFFER to prove isolation**: same fact tables, so only
+  `alpha` (growth 0.01) tells them apart, and it is in every compared tuple,
+  with `reports["demo"] != reports["growth"]` asserted first.
+- **Shared ClickHouse helpers live in `tests/_helpers/clickhouse.py`**: the
+  Docker probe (`UNAVAILABLE`, `SKIP_WITHOUT_DOCKER` — a helper's own
+  `pytestmark` does not reach the importing module, so each module applies
+  it), `iter_seed_statements` and `CLICKHOUSE_IMAGE`.
+- **The import and lock AST gates cover the doors too**
+  (`tests/control/test_control_gates.py`, `GATED_SOURCES` = `control/` +
+  `serve/` + `mcp/`, globbed RECURSIVELY). A relative import resolves against
+  the file's own package (`_package_of`, nested packages included);
+  `_forbidden_imports(source, package=…)` takes it.
+- **The hosted report page is a door like `/row`** (the APP-9 review's two
+  MAJORs): `metrics[].query` is the metric's raw SQL — no renderer shows it,
+  the page source holds it — so `reads.redact_report_payload` nulls it unless
+  `--expose-sql`; and `queries.report_payload(error_detail=False)` names a
+  failed cohort source by its TYPE. The localhost dashboard and `abk run
+  --report` keep both (their reader is the operator). A no-copy report spends
+  the warehouse budget (`admit("report", who)`): it counts the live cohort.
+- **Smaller review fixes, each pinned:** a denied Stop is audited (`stop_job`
+  goes through `require`); a SUCCESS reply's warnings lose server paths too
+  (`proposals.strip_reply_paths`, for proposals and refresh — `redact_paths`
+  only rewrote refusals); the MCP instructions follow the door
+  (`instructions_for(writes)`: the write door no longer says "Nothing here
+  writes"); the budget key is case-folded like the roles.
+- **`scripts/image-smoke/run.sh` is the image's live smoke** (PostgreSQL, a
+  job run and a door run of one image, HTTP checks). It is a script, not a
+  test, because it builds an image. `pg_isready` answers during initdb's
+  temporary server, which then shuts down: the script waits for the
+  entrypoint's "init process complete" line first.
+- **`plan_metric_candidates` ranks against a draft that already has a main
+  metric.** The gate passes a placeholder and swaps in the winner; changing
+  that contract is a separate decision.

@@ -97,9 +97,11 @@ _PAGE_HEADERS = [
 ]
 
 
-async def _send_page(send: Any, status: int, html: str) -> None:
+async def _send_page(send: Any, status: int, html: str, *, retry_after: str | None = None) -> None:
     body = html.encode("utf-8")
     headers = [*_PAGE_HEADERS, (b"content-length", str(len(body)).encode())]
+    if retry_after is not None:  # the same hint `/api/v1` gives a 429 / 503
+        headers.append((b"retry-after", retry_after.encode()))
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": body})
 
@@ -122,11 +124,15 @@ class WebPages:
         timeout: float,
         log: Callable[[str], None],
         inflight: Any = None,
+        identity_header: bytes | None = None,
+        admit: Callable[[str, str | None], None] | None = None,
     ) -> None:
         self._registry = registry
         self._timeout = timeout
         self._log = log
         self._inflight = inflight
+        self._identity_header = identity_header
+        self._admit = admit
         self._shell: str | None = None
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
@@ -146,14 +152,15 @@ class WebPages:
             await _send_page(send, 404, _message_page("Not found", f"no page {path}"))
             return
         project, experiment = parts
-        self._log(f"  [serve] GET {path}")
+        who = self._identity(scope)
+        self._log(f"  [serve] GET {path} actor={who or 'anonymous'}")
         deadline: Any = None
         try:
             if self._inflight is not None and not self._inflight.try_enter():
                 raise BusyError(
                     "this server is busy (too many calls still running) — retry shortly"
                 )
-            work = functools.partial(self._report, project, experiment)
+            work = functools.partial(self._report, project, experiment, who)
             with anyio.fail_after(self._timeout) as deadline:
                 html = await anyio.to_thread.run_sync(work, abandon_on_cancel=True)
         except TimeoutError as exc:
@@ -169,24 +176,46 @@ class WebPages:
             await self._unexpected(send, exc)
             return
         except ControlError as exc:
-            await _send_page(send, exc.http_status, _message_page("Not available", str(exc)))
+            retry = {429: "60", 503: "5"}.get(exc.http_status)
+            page = _message_page("Not available", str(exc))
+            await _send_page(send, exc.http_status, page, retry_after=retry)
             return
         except Exception as exc:  # noqa: BLE001 — a server bug answers, never kills the app
             await self._unexpected(send, exc)
             return
         await _send_page(send, 200, html)
 
-    def _report(self, project: str, experiment: str) -> str:
-        from abkit.control import queries  # noqa: PLC0415
+    def _report(self, project: str, experiment: str, who: str | None) -> str:
+        from abkit.control import queries, reads  # noqa: PLC0415
         from abkit.reporting import render_report_html  # noqa: PLC0415
 
         try:
             handle = self._registry.get(project)
-            payload = queries.report_payload(handle, experiment)
+            entry = handle.experiment_entry(experiment)
+            # A no-copy experiment's report snapshots the live cohort: a
+            # warehouse scan, so it spends the caller's budget like a plan_*
+            # call does (APP-9 review). A copy-mode report reads _ab_* only.
+            if self._admit is not None and entry and not entry[1].assignment.cohort_copy.enabled:
+                self._admit("report", who)
+            # The page is a door like `/row`: the cohort failure's text and the
+            # metric SQL follow the same switches as the MCP reads.
+            payload = reads.redact_report_payload(
+                handle,
+                queries.report_payload(handle, experiment, error_detail=handle.errors_exposed),
+            )
+            # the bake is CPU the abandoned-thread cap must keep counting
+            return render_report_html(payload)
         finally:
             if self._inflight is not None:
                 self._inflight.leave()  # by the THREAD: an abandoned one still counts
-        return render_report_html(payload)
+
+    def _identity(self, scope: Any) -> str | None:
+        if self._identity_header is None:
+            return None
+        for key, value in scope.get("headers") or ():
+            if key.lower() == self._identity_header:
+                return value.decode("latin-1").strip() or None
+        return None
 
     async def _unexpected(self, send: Any, exc: BaseException) -> None:
         traceback.print_exception(exc, file=sys.stderr)

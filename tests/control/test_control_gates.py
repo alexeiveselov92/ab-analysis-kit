@@ -29,7 +29,24 @@ import pytest
 import abkit.control
 
 CONTROL_DIR = Path(abkit.control.__file__).parent
-CONTROL_SOURCES = sorted(CONTROL_DIR.glob("*.py"))
+ABKIT_DIR = CONTROL_DIR.parent
+#: recursive: a future subpackage (``control/x/y.py``) is gated, not skipped
+CONTROL_SOURCES = sorted(CONTROL_DIR.rglob("*.py"))
+
+#: The two doors built on the layer (m17 APP-9 widened the import and lock rules
+#: to them): ``abk serve`` and the MCP door. Their own job is transport, so the
+#: same two rules hold — a door computing a statistic or taking the pipeline
+#: lock would be the APP-1 layer's breach, one directory up.
+DOOR_SOURCES = sorted(
+    path for package in ("serve", "mcp") for path in (ABKIT_DIR / package).rglob("*.py")
+)
+GATED_SOURCES = CONTROL_SOURCES + DOOR_SOURCES
+
+
+def _package_of(path: Path) -> str:
+    """The dotted package a relative import in *path* resolves against."""
+    return ".".join(("abkit", *path.parent.relative_to(ABKIT_DIR).parts))
+
 
 #: The packages the control layer may never import (directly). The rule is
 #: about direct imports: ``tuning/overview`` → ``pipeline/readout`` →
@@ -83,11 +100,11 @@ def _call_name(func: ast.expr) -> str | None:
     return None
 
 
-def _forbidden_imports(source: str) -> list[str]:
+def _forbidden_imports(source: str, package: str = "abkit.control") -> list[str]:
     return sorted(
         {
             name
-            for name in _imported_modules(source)
+            for name in _imported_modules(source, package=package)
             for forbidden in FORBIDDEN_PACKAGES
             if name == forbidden or name.startswith(f"{forbidden}.")
         }
@@ -123,11 +140,26 @@ class TestTheGatesSeeTheWholePackage:
             "commands",
         } <= names
 
+    def test_the_doors_are_in_the_gates_too(self):
+        names = {f"{path.parent.name}/{path.stem}" for path in DOOR_SOURCES}
+        assert {"serve/app", "serve/api_v1", "serve/web", "mcp/server", "mcp/declarations"} <= names
+
+    def test_a_nested_module_resolves_against_its_own_package(self):
+        assert _package_of(ABKIT_DIR / "serve" / "routes" / "x.py") == "abkit.serve.routes"
+        assert _package_of(ABKIT_DIR / "control" / "project.py") == "abkit.control"
+
 
 class TestImportRule:
-    @pytest.mark.parametrize("path", CONTROL_SOURCES, ids=lambda path: path.name)
-    def test_no_control_module_imports_stats_or_cli(self, path):
-        assert _forbidden_imports(path.read_text(encoding="utf-8")) == []
+    @pytest.mark.parametrize(
+        "path", GATED_SOURCES, ids=lambda path: f"{path.parent.name}/{path.name}"
+    )
+    def test_no_control_or_door_module_imports_stats_or_cli(self, path):
+        source = path.read_text(encoding="utf-8")
+        assert _forbidden_imports(source, package=_package_of(path)) == []
+
+    def test_a_relative_import_resolves_against_the_doors_own_package(self):
+        """``from ..stats import x`` inside ``abkit/serve/`` is ``abkit.stats``."""
+        assert _forbidden_imports("from ..stats import power\n", package="abkit.serve")
 
     @pytest.mark.parametrize(
         "hostile",
@@ -167,8 +199,10 @@ class TestImportRule:
 
 
 class TestLockRule:
-    @pytest.mark.parametrize("path", CONTROL_SOURCES, ids=lambda path: path.name)
-    def test_no_control_module_names_the_lock_write_api(self, path):
+    @pytest.mark.parametrize(
+        "path", GATED_SOURCES, ids=lambda path: f"{path.parent.name}/{path.name}"
+    )
+    def test_no_control_or_door_module_names_the_lock_write_api(self, path):
         assert _lock_api_references(path.read_text(encoding="utf-8")) == []
 
     def test_the_gate_bites(self):

@@ -22,9 +22,11 @@ SDK is imported lazily, here, only when a server is built. It is gated by
 ``tests/mcp/test_isolation.py``. Without the ``[serve]`` extra, ``abk mcp``
 fails before it opens any project or database.
 
-**Read-only by construction.** Every tool this door serves is a read
-(``readOnlyHint``). Writes (jobs, proposals) arrive with the hosted door's
-roles in APP-5/APP-6.
+**Read-only unless the hosted door is switched.** The stdio door serves reads
+only (``readOnlyHint``). The hosted door adds the write set (jobs, unlock,
+clean, refresh) under ``--enable-writes`` and the proposal tools under
+``--config-writes`` too, each behind a role (APP-5/APP-6); the server's
+instructions say which of the two an agent is talking to.
 """
 
 from __future__ import annotations
@@ -52,11 +54,32 @@ INSTRUCTIONS = (
     "verdicts and rollups, the cumulative series behind them, A/A calibration, "
     "the metric library, and pre-launch planning (sizing an existing experiment, "
     "planning a draft, ranking candidate primary metrics). Start with "
-    "`list_projects`. Nothing here writes: to run, validate or edit an "
-    "experiment, use the `abk` CLI. A verdict is a decision only for a "
-    "`vs_control` pair; planning numbers are per CONTROL arm unless a field says "
-    "total."
+    "`list_projects`. A verdict is a decision only for a `vs_control` pair; "
+    "planning numbers are per CONTROL arm unless a field says total."
 )
+_READ_ONLY = " Nothing here writes: to run, validate or edit an experiment, use the `abk` CLI."
+_WRITES = (
+    " This server also writes, each tool behind your role: `run_experiment` and "
+    "`run_validate` start real `abk` jobs (poll `get_job` for the outcome), "
+    "`unlock`/`clean` take a `preview_*` confirmation first, and `refresh_project` "
+    "fast-forwards the served checkout (when the server has one)."
+)
+_PROPOSALS = (
+    " Config changes are PROPOSED (`propose_experiment_*`): read the reply's "
+    "`mode` — a `pr` proposal is a pull request and changes nothing served until "
+    "it is merged and `refresh_project` runs."
+)
+
+
+def instructions_for(writes: Any) -> str:
+    """The server's instructions: true for THIS door's tool set (APP-9 review —
+    the hosted write door used to tell agents that nothing here writes)."""
+    if writes is None:
+        return INSTRUCTIONS + _READ_ONLY
+    text = INSTRUCTIONS + _WRITES
+    if getattr(writes, "config_store", None) is not None:
+        text += _PROPOSALS
+    return text
 
 
 def fastmcp_class() -> type[FastMCP]:
@@ -121,7 +144,10 @@ def build_server(
     from abkit.control import ControlError, local_files, reads  # noqa: PLC0415
 
     server = fastmcp_class()(
-        name="abkit", instructions=INSTRUCTIONS, log_level="WARNING", **fastmcp_settings
+        name="abkit",
+        instructions=instructions_for(writes),
+        log_level="WARNING",
+        **fastmcp_settings,
     )
     policy = policy or CallPolicy()
 

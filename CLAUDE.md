@@ -26,8 +26,8 @@ Design contracts for what is being *built next* stay in [docs/specs/](docs/specs
 ## Status
 
 - **Released (latest on PyPI): `0.10.1`** — M1–M14 shipped (M14, the multi-arm decision layer, is `0.9.0`); M17's first two cuts are `0.10.0` (read-only doors + the local exploratory path) and `0.10.1` (hosted writes, `local` config proposals + checkout refresh, the web, the bounded render).
-- **On `main`, unreleased:** APP-6's `pr` half (`GitHubStore`, `--config-writes pr`; its real-repository run waits for the bot account).
-- **Next:** APP-9 (M17's exit gate) → `0.10.2`; then M18 (the readout in the warehouse) → `0.11.0`, M15 (new methods) → `0.12.0`, M16 (owned randomization) → `0.13.0`. The map is [ROADMAP.md](ROADMAP.md); the history of every milestone is in [.claude/rules/areas/history.md](.claude/rules/areas/history.md) and the `docs/specs/m*-implementation-plan.md` records.
+- **On `main`, unreleased:** APP-6's `pr` half (`GitHubStore`, `--config-writes pr`; its real-repository run waits for the bot account) and APP-9, M17's exit gate (`tests/e2e/test_m17_exit_gate.py`, `scripts/image-smoke/`).
+- **Next:** the `0.10.2` cut (M17 closes); then M18 (the readout in the warehouse) → `0.11.0`, M15 (new methods) → `0.12.0`, M16 (owned randomization) → `0.13.0`. The map is [ROADMAP.md](ROADMAP.md); the history of every milestone is in [.claude/rules/areas/history.md](.claude/rules/areas/history.md) and the `docs/specs/m*-implementation-plan.md` records.
 - **Discipline:** one WP = one session = one PR; M7–M12 moved no statistical number, M13 moved no DEFAULT, any number change goes through full change control.
 
 Design contracts stay in [docs/specs/](docs/specs/) (canonical). Read the relevant
