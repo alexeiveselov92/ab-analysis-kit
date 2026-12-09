@@ -10,10 +10,10 @@ paths:
 
 > Milestone history: what shipped when, the status narrative, the release record. Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists.
 
-## Status narrative as of `0.10.1` (moved from the core file)
+## Status narrative as of `0.10.2` (moved from the core file)
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M14 shipped, plus M17's first two cuts (latest `0.10.1`)** and
+> Reflects: **M1–M14 and M17 shipped (latest `0.10.2`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -36,7 +36,7 @@ paths:
 > decision layer on every surface (the cut also pinned `statsmodels<0.15`:
 > `0.15.0` returns `nan` from a non-converged `solve_power`). Its record is
 > [m14-implementation-plan.md](../../../docs/specs/m14-implementation-plan.md).
-> **M17 is in progress: APP-1…APP-4, APP-7a and APP-7b are merged and released
+> **M17 shipped in three cuts. APP-1…APP-4, APP-7a and APP-7b were released
 > as `0.10.0`** —
 > `abkit/control/`, the layer every door calls; planning as an API; `abk mcp`,
 > the stdio MCP door; `abk serve`, the hosted read-only door; and the local
@@ -44,10 +44,11 @@ paths:
 > settings, the local file tools — facts below). APP-5 (hosted writes) is merged
 > too, and so are APP-6's `local` half (config proposals + the checkout
 > refresh) and APP-8 (the web on the platform), released with the bounded
-> render as `0.10.1`; APP-6's `pr` half is merged (only its real-repository run
-> waits for the bot account) and APP-9 (the exit gate) is merged; the `0.10.2` cut closes M17.
-> Design contracts for what is being *built next* (M17 first — reordered
-> 2026-11-29 — then M18, added 2026-12-07, then M15, M16)
+> render as `0.10.1`; APP-6's `pr` half (only its real-repository run waits
+> for the bot account) and APP-9 (the exit gate) shipped as `0.10.2`, which
+> closed M17.
+> Design contracts for what is being *built next* (M18, added 2026-12-07,
+> then M15, M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
 > this file must never claim unbuilt code exists.
 > Keep in sync with `docs/` and the packaged `init-claude` payload
@@ -160,7 +161,7 @@ column `fpr_negative_share`, with **no default moved** and no
 `ALGORITHM_VERSION` bumped (facts above; record:
 [m13](../../../docs/specs/m13-implementation-plan.md)).
 
-**Next — the polish track continues: M17 → `0.10.x` (`0.10.0` and `0.10.1` released), then M18 → `0.11.0`
+**Next — the polish track continues: M17 is closed (`0.10.0`, `0.10.1`, `0.10.2`), then M18 → `0.11.0`
 (the readout in the warehouse, added 2026-12-07), M15 → `0.12.0`, M16 →
 `0.13.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
 approved 2026-07-18; it absorbs the whole "Post-baseline hardening" backlog —
@@ -190,13 +191,12 @@ test_multi_arm_decisions.py` reproduces two persisted tables and seven read
 two-arm surfaces from a real
 `v0.8.0` checkout field for field against an enumerated 17-key addition set, and
 asserts the two deliberate moves with their direction (DEC-6 facts above).
-M17 (next) has its design contract —
+M17 has its implementation record —
 [m17-implementation-plan.md](../../../docs/specs/m17-implementation-plan.md)
 (APP-1…APP-9: `abkit/control/` extracted from the dashboard, planning as an
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
-exploratory path, writes + proposals, the web) — **APP-1…APP-8 are merged
-** (released as `0.10.0` and `0.10.1`, plus APP-6's `pr` half on `main`; facts
-above), and so is APP-9, the exit gate (`0.10.2` cut next);
+exploratory path, writes + proposals, the web) — **APP-1…APP-9 are merged and
+released** as `0.10.0`, `0.10.1` and `0.10.2` (facts in areas/serve.md);
 M18 (the readout in the warehouse, `0.11.0`), M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../../docs/specs/cli-and-dx.md) "`abk plan` sizing

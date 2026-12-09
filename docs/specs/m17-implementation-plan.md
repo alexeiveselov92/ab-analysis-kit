@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b released as `0.10.0`; APP-5, APP-6's `local` half and APP-8 released as `0.10.1`; APP-6's `pr` half (its real-repository run waits for the bot account) and APP-9 (the exit gate) are merged; the `0.10.2` cut is next.** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b released as `0.10.0`; APP-5, APP-6's `local` half and APP-8 released as `0.10.1`; APP-6's `pr` half (its real-repository run waits for the bot account) and APP-9 (the exit gate) released as `0.10.2` — M17 is closed; this file is an implementation record now.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
