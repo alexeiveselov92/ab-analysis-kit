@@ -362,8 +362,8 @@ TOOLS: tuple[ToolDecl, ...] = (
         "Replace an experiment's YAML with `yaml` (the WHOLE file). `base_digest` is "
         "the digest get_experiment_source returned: a file changed since is refused. "
         "Validated like `abk run --steps validate`, then applied (local mode: archived "
-        "and written at once) or opened as a pull request. Refused while a job runs on "
-        "the experiment. Needs the analyst role; audited." + _PROJECT,
+        "and written at once) or opened as a pull request. In local mode, refused while "
+        "a job runs on the experiment. Needs the analyst role; audited." + _PROJECT,
         False,
         "analyst",
         HOSTED,
@@ -400,7 +400,7 @@ TOOLS: tuple[ToolDecl, ...] = (
         "propose_experiment_delete",
         "Step two: delete the experiment's YAML with the `confirm_token` "
         "preview_delete_experiment issued (local mode: archived, then removed at "
-        "once). Refused while a job runs on the experiment. Needs the admin role; "
+        "once; refused while a job runs on the experiment). Needs the admin role; "
         "audited." + _PROJECT,
         False,
         "admin",

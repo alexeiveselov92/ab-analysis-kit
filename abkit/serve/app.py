@@ -284,7 +284,14 @@ def build_app(
         inflight=inflight,
         writes=writes,
     )
-    web = WebPages(registry, timeout=settings.tool_timeout, log=emit, inflight=inflight)
+    web = WebPages(
+        registry,
+        timeout=settings.tool_timeout,
+        log=emit,
+        inflight=inflight,
+        identity_header=ServeSettings.header_key(settings.web_identity_header),
+        admit=budget.admit,
+    )
     return Gate(
         mcp=inner,
         api=api,

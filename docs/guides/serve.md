@@ -36,6 +36,22 @@ The image carries no project. Mount one (or several, space-separated in
 `ABK_SERVE_PROJECTS`), or build your own image `FROM` it and copy your project
 in. `profiles.yml` secrets come from the environment (`${VAR}` interpolation).
 
+To check an image before you deploy it, run the smoke from a checkout of this
+repository. It needs only Docker and `python3`:
+
+```bash
+IMAGE=ghcr.io/alexeiveselov92/ab-analysis-kit:<version> SKIP_BUILD=1 scripts/image-smoke/run.sh
+```
+
+It seeds a PostgreSQL container with the `abk init` example data and runs the
+image twice: once as a job (`abk run`) and once as the door (`abk serve`,
+read-only mount). Then it checks over HTTP that `/health` names nothing, that
+each door refuses a missing bearer and the other door's token, and that `/mcp`
+and `/api/v1` return the same readout. Without `IMAGE` it builds the image from
+the checkout. It does not go through your gateway: one call through it, to
+confirm the gateway passes the `Accept` header and the identity header, is
+still yours to make.
+
 ## One token per door
 
 | Door | Path | Token (environment only) | Identity header |
@@ -64,7 +80,8 @@ flag: a flag shows up in process listings.
 ## What it serves
 
 - **`/mcp`** (Streamable HTTP, stateless, JSON responses) serves the same
-  read-only tools as [`abk mcp`](mcp.md). Every read tool's name starts with
+  read-only tools as [`abk mcp`](mcp.md), minus its three local-file tools
+  (`get_file_info`, `query_file_*`: they read the agent's own disk). Every read tool's name starts with
   `list_`, `get_`, `query_` or `plan_` and carries `readOnlyHint`, and no write
   tool's name does, so a gateway's tool selector can admit "reads only" with
   one rule. The write tools exist only under `--enable-writes`.
@@ -81,8 +98,9 @@ flag: a flag shows up in process listings.
   GET /api/v1/projects/{p}/audit
   ```
 
-  `jobs`, `source`, `proposals` and `audit` need the platform tables, so they
-  answer only under `--enable-writes`. The writes are POST and exist only
+  `jobs` and `audit` need the platform tables, so they answer only under
+  `--enable-writes`; `source` and `proposals` need `--config-writes` too
+  (without it, 503 "config proposals are off"). The writes are POST and exist only
   under `--enable-writes` (see [The web](#the-web)).
 
   Query strings and bodies are strict. An unknown, repeated or malformed
@@ -96,13 +114,14 @@ flag: a flag shows up in process listings.
 | `--db-pool` | 4 | Database connections per project. Calls run in parallel up to this many; one more answers 503 "busy" at once rather than queueing past its own timeout. A connection held past twice the timeout is closed and reopened, not handed on. |
 | `--max-inflight` | 32 | Worker threads still running across the server, timed-out ones included (a timed-out call's thread runs until the database or the planner finishes). Over it, a call answers 503 "busy" at once instead of piling up. |
 | `--max-body` | 1 000 000 | The largest request body `/mcp` accepts (413 above it). |
-| `--plan-budget` / `--anon-plan-budget` | 30 / 5 | Planning calls (they read the warehouse) per identity per minute; anonymous callers share the smaller budget. Over it, 429 with `Retry-After`. The count is **per replica**, so behind R replicas the ceiling is R × N. |
+| `--plan-budget` / `--anon-plan-budget` | 30 / 5 | Warehouse-cost calls per identity per minute: the `plan_*` tools, `get_unit_query`, and a `/report/…` page of a no-copy experiment (it counts the live cohort). The identity is case-folded, like the roles, and every anonymous caller of either door shares ONE budget — a read-only web door without `--web-identity-header` serves its no-copy report pages from it; anonymous callers share the smaller budget. Over it, 429 with `Retry-After`. The count is **per replica**, so behind R replicas the ceiling is R × N. |
 | `--max-history-days`, `--max-candidates`, `--max-looks`, `--max-comparisons` | 90, 20, 1000, 20 | A planning request over a limit is refused, never shortened: a shorter window is a different number. |
 
 The service opens its connections **without** `CREATE DATABASE/SCHEMA`, so give
 it a warehouse user that can only read. Error text that can carry SQL or a
-server path (a failed history read, a connection error) is withheld from
-replies, which name only the error's type; the details go to the server log.
+server path (a failed history read, a connection error, a cohort source that
+fails while a report is built) is withheld from replies and pages, which name
+only the error's type; the details go to the server log.
 
 ## SQL and signed settings
 
@@ -110,7 +129,9 @@ replies, which name only the error's type; the details go to the server log.
   `get_metric` and turns on `get_unit_query`, which returns the SQL behind one
   cutoff's per-unit data, never the rows. Without it `get_unit_query` is
   refused: its reply is nothing but SQL, and a metric's query names tables and
-  filters a reader may not have been meant to see. On this door the flag does
+  filters a reader may not have been meant to see. The same flag decides
+  whether a `/report/…` page carries each metric's SQL (no renderer shows it,
+  but the page source would). On this door the flag does
   **not** un-redact error text: a failed read still names only the error's type.
 - **`ABK_SERVE_SETTINGS_SECRET`** (environment only, at least 32 characters,
   different from both tokens) is the HMAC key `get_method_settings` signs the
@@ -185,7 +206,7 @@ retrying. A refresh is safe to repeat.
 **Every attempt is audited** in `_ab_audit_log`, one row each:
 - `ok`, with the `job_id`;
 - `refused` (a bad token, a busy project);
-- `denied` (no identity, or not the role);
+- `denied` (no identity, or not the role — a web Stop included);
 - `error`.
 
 A failed audit write is logged loudly on the server.
@@ -260,8 +281,9 @@ no state of its own, so it serves any number of `--replicas`.
 
 **A change is written against what was read.** `propose_experiment_change`
 needs the `digest` that `get_experiment_source` returned, as `base_digest`. If
-the file changed in between, the change is refused and nothing is written. It
-is also refused while a job runs on the experiment. A change that RENAMES the
+the file changed in between, the change is refused and nothing is written. In
+`local` mode it is also refused while a job runs on the experiment (in `pr`
+mode nothing served changes until the merge and a refresh). A change that RENAMES the
 experiment needs the admin role: the persisted history stays under the old
 name, as after a delete.
 
@@ -280,8 +302,9 @@ time. A template past any of these is refused ("exceeded its bounds"), never
 paid for by the server; the server log says why. A second change to a project
 while one is being applied is refused at once ("retry in a moment"), not
 queued. The jobs a proposal later runs (`abk run`) are ordinary `abk`
-processes: bound them with the container's own limits. Refusals name files
-relative to the project, never by their server path.
+processes: bound them with the container's own limits. Refusals, and the
+warnings in a successful reply (a sibling YAML that no longer loads), name
+files relative to the project, never by their server path.
 
 **A planned draft needs its assignment.** `plan_draft` returns YAML whose
 assignment query is a placeholder, and the placeholder is refused. Pass the
@@ -369,7 +392,7 @@ convenience: every route checks the role again.
 | Clean | `--enable-writes`, admin |
 | Edit YAML, New experiment | `--config-writes`, analyst |
 | Delete (in the editor) | `--config-writes`, admin |
-| Pull configs | `--checkout-refresh`, analyst |
+| Pull configs | `--enable-writes`, analyst |
 | Audit | `--enable-writes`, analyst |
 
 **Differences from `abk dashboard`:**

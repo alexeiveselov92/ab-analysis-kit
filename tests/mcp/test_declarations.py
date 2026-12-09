@@ -132,3 +132,25 @@ def test_the_proposal_tools_need_the_second_switch():
     assert "refresh_project" in hosted_writes
     assert not hosted_writes & PROPOSALS
     assert PROPOSALS <= {t.name for t in for_door("hosted", writes=True, proposals=True)}
+
+
+def test_the_instructions_say_whether_this_door_writes():
+    """The hosted write door used to tell agents "Nothing here writes"."""
+    import types
+
+    from abkit.mcp.declarations import for_door
+    from abkit.mcp.server import instructions_for
+
+    read_only = instructions_for(None)
+    assert "Nothing here writes" in read_only
+    writes = instructions_for(types.SimpleNamespace(config_store=None))
+    proposals = instructions_for(types.SimpleNamespace(config_store=object()))
+    assert "Nothing here writes" not in writes and "propose_" not in writes
+    assert "propose_experiment_" in proposals
+    # every tool the text names is a declared hosted tool
+    import re
+
+    declared = {d.name for d in for_door("hosted", writes=True, proposals=True)}
+    named = set(re.findall(r"`([a-z]+_[a-z_]+|unlock|clean)`", proposals)) - {"vs_control"}
+    named = {n for n in named if not n.endswith("_")}
+    assert named <= declared, named - declared

@@ -44,10 +44,12 @@ jobs:
           path: htmlcov/
 
   e2e-clickhouse:
-    # The M2 exit gate against a REAL ClickHouse (testcontainers; ubuntu
-    # runners ship Docker): abk init → seed → run → results → idempotent
-    # re-run. The PG/MySQL testcontainers suite (incl. the two-process claim
-    # race) is a recorded deferral — see ROADMAP.md M2.
+    # The e2e gates against a REAL ClickHouse (testcontainers; ubuntu runners
+    # ship Docker): M2's first run (abk init → seed → run → results →
+    # idempotent re-run) and M17's exit gate (abk serve with two projects, the
+    # doors vs `abk run --report`, the PM path through a real job). The
+    # PG/MySQL testcontainers suite (incl. the two-process claim race) is a
+    # recorded deferral — see ROADMAP.md M2.
     name: E2E (ClickHouse, testcontainers)
     runs-on: ubuntu-latest
     steps:
@@ -59,12 +61,12 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install package with integration extras
+      - name: Install package with integration + serve extras
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,integration,clickhouse]"
+          pip install -e ".[dev,integration,clickhouse,serve]"
 
-      - name: Run the first-run e2e gate
+      - name: Run the e2e gates (first run, M17 exit gate)
         # A Docker the probe cannot reach must FAIL this job, not skip the
         # ClickHouse module and leave the job green with nothing run.
         env:

@@ -67,6 +67,21 @@ def list_experiments(handle: ProjectHandle) -> dict[str, Any]:
     return to_jsonable({"project": handle.name, "count": len(rows), "experiments": rows})
 
 
+def redact_report_payload(handle: ProjectHandle, payload: dict[str, Any]) -> dict[str, Any]:
+    """A report payload with each metric's SQL withheld unless ``--expose-sql``.
+
+    ``build_report_payload`` carries ``metrics[].query`` — the metric's raw SQL,
+    which no renderer shows but every baked page holds in its source. The SQL
+    reads (``get_metric``, ``get_unit_query``) follow ``expose_sql``, so the
+    hosted report page must too (m17 APP-9 review). The localhost dashboard
+    and ``abk run --report`` keep it: their reader is the operator.
+    """
+    if not handle.expose_sql:
+        for metric in payload.get("metrics") or ():
+            metric["query"] = None
+    return payload
+
+
 def redact_row_error(handle: ProjectHandle, row: dict[str, Any]) -> dict[str, Any]:
     """A dashboard row with its ``error`` cut to the exception TYPE on a door
     that does not expose errors.

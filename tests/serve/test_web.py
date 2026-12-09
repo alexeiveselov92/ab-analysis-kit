@@ -25,7 +25,7 @@ with warnings.catch_warnings():
 
 from click.testing import CliRunner  # noqa: E402
 
-from abkit.control import queries  # noqa: E402
+from abkit.control import queries, reads  # noqa: E402
 from abkit.mcp.declarations import TOOLS  # noqa: E402
 from abkit.serve import api_v1  # noqa: E402
 from abkit.serve.app import build_app  # noqa: E402
@@ -152,11 +152,62 @@ def test_the_report_page_is_the_run_report(world):
     client, _store, _warehouse, registry = world
     reply = client.get(f"/report/demo/{EXP}", headers=headers())
     assert reply.status_code == 200
-    expected = render_report_html(queries.report_payload(registry.get("demo"), EXP))
+    handle = registry.get("demo")
+    expected = render_report_html(
+        reads.redact_report_payload(handle, queries.report_payload(handle, EXP, error_detail=False))
+    )
     # `generated_at` is stamped per build (minute resolution); the rest is one document
     stamp = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC")
     assert stamp.sub("T", reply.text) == stamp.sub("T", expected)
     assert "__ABK_REPORT__" in reply.text
+
+
+#: a fragment of the scaffolded metric's SQL that no description repeats
+METRIC_SQL = "sum(gross_usd)"
+
+
+def test_the_report_page_withholds_metric_sql_unless_exposed(project):
+    """`metrics[].query` is the metric's raw SQL: no renderer shows it, but the
+    page source holds it, so it follows `--expose-sql` like `get_metric`."""
+    root, _warehouse, stub = project
+    for expose, present in ((False, False), (True, True)):
+        client, *_ = _serve(root, stub, expose_sql=expose)
+        try:
+            page = client.get(f"/report/demo/{EXP}", headers=headers(None)).text
+        finally:
+            client.__exit__(None, None, None)
+        assert (METRIC_SQL in page) is present, expose
+    # the operator's own report still carries it
+    from abkit.control.project import load_project
+
+    handle = load_project(root)
+    payload = queries.report_payload(handle, EXP)
+    assert any(METRIC_SQL in (m["query"] or "") for m in payload["metrics"])
+
+
+@pytest.mark.parametrize("expose_sql", [False, True])
+def test_the_report_page_withholds_a_cohort_failures_text(project, monkeypatch, expose_sql):
+    """The cohort-source failure note quoted the driver; on the hosted page it
+    names the type only, as the row and the MCP reads do — under `--expose-sql`
+    too, which on this door never un-redacts an error."""
+    import abkit.reporting as reporting
+
+    root, _warehouse, stub = project
+    client, *_ = _serve(root, stub, expose_sql=expose_sql)
+    real = reporting.build_report_payload
+
+    def failing(*args, **kwargs):
+        if kwargs.get("manager") is not None:
+            raise RuntimeError("DB::Exception: SELECT secret_col FROM prod.users at db1:9000")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(reporting, "build_report_payload", failing)
+    try:
+        page = client.get(f"/report/demo/{EXP}", headers=headers(None)).text
+    finally:
+        client.__exit__(None, None, None)
+    assert "the cohort source could not be read (RuntimeError)" in page
+    assert "secret_col" not in page and "db1:9000" not in page
 
 
 @pytest.mark.parametrize(
@@ -488,6 +539,15 @@ def test_stop_is_the_starters_or_an_operators(project, monkeypatch):
         assert again.status_code == 400 and "not running" in again.json()["error"]
     finally:
         client.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("who", [None, READER])
+def test_a_stop_without_an_analyst_is_denied_and_audited(world, who):
+    client, _store, warehouse, _ = world
+    reply = post(client, f"{P}/jobs/nope/stop", who=who)
+    assert reply.status_code == 403
+    [row] = [r for r in audit_rows(warehouse) if r["action"] == "stop"]
+    assert row["outcome"] == "denied" and row["via"] == "web"
 
 
 def test_stopping_an_unknown_job_is_audited(world):

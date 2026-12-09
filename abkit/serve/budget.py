@@ -35,6 +35,9 @@ class PlanBudget:
         self._lock = threading.Lock()
 
     def admit(self, tool: str, identity: str | None) -> None:
+        # case-folded like the roles and the audit: `Ana@x` is `ana@x`'s budget
+        if identity is not None:
+            identity = identity.strip().lower() or None
         limit = self._limits[1] if identity is None else self._limits[0]
         now = self._clock()
         with self._lock:
@@ -43,8 +46,8 @@ class PlanBudget:
             if len(calls) >= limit:
                 who = "anonymous callers" if identity is None else identity
                 raise RateLimitedError(
-                    f"{tool}: the planning budget for {who} is spent ({limit} per minute on "
-                    "this server) — retry in a minute"
+                    f"{tool}: the warehouse budget for {who} is spent ({limit} calls per minute "
+                    "on this server, shared by planning and report builds) — retry in a minute"
                 )
             calls.append(now)
 

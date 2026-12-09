@@ -1,6 +1,6 @@
 # M17 Implementation Plan — app integration: the hosted backend + MCP → `0.10.0`
 
-> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b released as `0.10.0`; APP-5, APP-6's `local` half and APP-8 released as `0.10.1`; APP-6's `pr` half is merged (its real-repository run waits for the bot account); APP-9 is next (`0.10.2`).** Written in the M17 design session and
+> **STATUS: APPROVED (2026-11-29); APP-1…APP-4, APP-7a and APP-7b released as `0.10.0`; APP-5, APP-6's `local` half and APP-8 released as `0.10.1`; APP-6's `pr` half (its real-repository run waits for the bot account) and APP-9 (the exit gate) are merged; the `0.10.2` cut is next.** Written in the M17 design session and
 > revised after one adversarial review round. That round produced 26 findings,
 > one of them a blocker; all are folded in, and the log is §9.
 >
@@ -843,7 +843,7 @@ There is no visible change.
   through the company gateway to verify its `Accept` header.
 
 **As built (APP-4).** Deltas from the scope above, each deliberate:
-- **The live smoke is NOT run here.** A built image on PostgreSQL in Docker,
+- **The live smoke is NOT run here** (it ran at APP-9 — see there). A built image on PostgreSQL in Docker,
   plus one call through the company gateway to check its `Accept` header, needs
   Docker and the gateway. It is the deployment's first step, recorded in
   `abkit-private` and owned by APP-9's exit gate. Everything that can be
@@ -1374,6 +1374,79 @@ one DoD item still open: it waits for the bot account (§6 Q4). Deltas:
 - At least two adversarial rounds.
 - The three doc bodies synced.
 - The release.
+
+**As built (APP-9).** The gate is `tests/e2e/test_m17_exit_gate.py`; the
+release is its own PR, as for every cut.
+- **A real warehouse, because nothing else closes the loop.** The serving
+  process and the `abk run` it spawns are two processes, and the in-memory
+  fakes live in one: a child cannot write rows the server then reads (the
+  m11 DASH-7 boundary). The gate runs on a real ClickHouse
+  (testcontainers) that both reach, so it runs in CI's E2E job, where a
+  missing Docker is a failure (`ABK_REQUIRE_DOCKER=1`). The Docker probe
+  and the seed loader moved to `tests/_helpers/clickhouse.py`, shared with
+  the M2/M9/M10 ClickHouse legs.
+- **The server is started through the CLI.** `abk serve` is invoked as
+  `cli.main([...])` in a thread, with flags and `ABK_SERVE_*` environment
+  as a deployment passes them; only `_uvicorn_run` is replaced, by a
+  stoppable `uvicorn.Server` on a real socket. The flag parsing, the
+  start-up path and the lifespan are the shipped ones, and the spy sees the
+  serving process.
+- **Two projects, one checkout, the same experiment names.** The second
+  keeps its `_ab_*` tables in its own database and declares `alpha: 0.01`,
+  so a door that reads the wrong project shows it.
+- **"Agree" is compared, not assumed.** For each project, the `(metric,
+  pair, verdict, p, effect, alpha)` tuples of `get_readout` over `/mcp`, of
+  `/api/v1/…/readout`, and of the hosted `/report/<p>/<e>` page equal those
+  baked by a typed `abk run --report`; the list row's headline (with its p
+  and alpha) is one of them. The two projects' reports are asserted to
+  DIFFER first: same fact tables, so only alpha separates them, and a door
+  serving the wrong project would otherwise pass both. The product manager's experiment is compared the same way after
+  its job ran.
+- **The product manager's path is the `pr` mode**, the one a deployment
+  runs: the proposal is a pull request on a fake GitHub, the test merges it
+  and pushes the merge to the checkout's origin, `refresh_project`
+  fast-forwards, and `run_experiment` spawns a real `abk run` whose
+  `::abk-result::` line must read `completed` for exactly that
+  experiment. A reader is refused both the proposal and the run, by the
+  role check's own words (a reply that merely errored passed the first
+  draft for a missing `project`).
+- **The spy is asserted at the end of every test**, not once at the end of
+  the module, so the claim holds however xdist splits it, and once more
+  after the server's shutdown (the lifespan's teardown runs under it). It
+  is `tests/_helpers/session_spy.py`: the four lock-write calls on every
+  backend, any write that names `_ab_tasks` (the lock taken without saying
+  "lock"), and an `abkit.stats` import from `abkit.control`, `abkit.serve`
+  or `abkit.mcp` in every spelling a function can use (absolute, relative,
+  `__import__`, `importlib.import_module`). `tests/control/test_session_spy.py`
+  proves each fires, without Docker. Everything the fixture installs is on an
+  `ExitStack` before it is installed, so a half-built platform leaks nothing.
+  The static half was widened in the same WP: the import and lock rules of
+  `tests/control/test_control_gates.py` now cover `abkit/serve/` and
+  `abkit/mcp/` too (recursively), with relative imports resolved against
+  each file's own package.
+- **The review fixed the hosted report page and four smaller things.** Two
+  rounds of adversarial review (cross-door consistency, test honesty) found
+  that `/report/<p>/<e>` baked each metric's SQL regardless of
+  `--expose-sql` and quoted a failed cohort source's driver message; both now
+  follow the MCP reads' switches (`reads.redact_report_payload`,
+  `report_payload(error_detail=…)`). A no-copy report now spends the
+  warehouse budget, a denied Stop is audited, a successful reply's warnings
+  lose server paths, the MCP instructions follow the door's tool set, and
+  the budget key is case-folded. CHANGELOG `### Fixed` lists them.
+- **The live image smoke, deferred by APP-4, ran here** on PostgreSQL:
+  `scripts/image-smoke/run.sh` builds the image, seeds a PostgreSQL
+  container with the `abk init` dataset translated to PostgreSQL
+  (`seed_postgres.sql`), runs the image as a job (`abk run`: 28 rows) and
+  as the door (`abk serve`, a read-only mount, healthy, uid 10001), then
+  checks over HTTP: `/health` names nothing, each door refuses a missing
+  bearer and the other door's token, and `get_readout` over `/mcp` equals
+  `/api/v1`. It is a script rather than a test because it builds an image
+  (minutes). The one call through the real gateway, to check its `Accept`
+  and identity headers, stays the deployment's first step (`abkit-private`).
+- **`plan_metric_candidates` needs a draft with a main metric.** The
+  candidates are ranked against the draft's design, so a product manager
+  who has not chosen one yet must name a placeholder. Recorded, not
+  changed: the exit gate moves no contract.
 
 ## 5. Order and sizing
 

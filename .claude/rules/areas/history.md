@@ -45,7 +45,7 @@ paths:
 > too, and so are APP-6's `local` half (config proposals + the checkout
 > refresh) and APP-8 (the web on the platform), released with the bounded
 > render as `0.10.1`; APP-6's `pr` half is merged (only its real-repository run
-> waits for the bot account) and APP-9 (`0.10.2`) is not built yet.
+> waits for the bot account) and APP-9 (the exit gate) is merged; the `0.10.2` cut closes M17.
 > Design contracts for what is being *built next* (M17 first — reordered
 > 2026-11-29 — then M18, added 2026-12-07, then M15, M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
@@ -196,7 +196,7 @@ M17 (next) has its design contract —
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
 exploratory path, writes + proposals, the web) — **APP-1…APP-8 are merged
 ** (released as `0.10.0` and `0.10.1`, plus APP-6's `pr` half on `main`; facts
-above); APP-9 is not built yet (`0.10.2`);
+above), and so is APP-9, the exit gate (`0.10.2` cut next);
 M18 (the readout in the warehouse, `0.11.0`), M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../../docs/specs/cli-and-dx.md) "`abk plan` sizing

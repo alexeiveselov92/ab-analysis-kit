@@ -1056,6 +1056,36 @@ def test_redaction_strips_the_root_and_the_dashboards_hint(world):
     assert str(caught.value) == "not found: sql/x.sql in <project>"
 
 
+def test_stripping_stops_at_a_path_boundary_across_roots(tmp_path):
+    from abkit.control.proposals import strip_server_paths
+
+    growth, growth_eu = tmp_path / "growth", tmp_path / "growth-eu"
+    text = f"Skipping {growth_eu}/experiments/x.yml; {growth}.bak/a.yml; in {growth}"
+    for roots in ([growth, growth_eu], [growth_eu, growth]):  # order must not matter
+        assert strip_server_paths(text, roots) == (
+            f"Skipping experiments/x.yml; {growth}.bak/a.yml; in <project>"
+        )
+    assert strip_server_paths("a/b /c", [Path("/")]) == "a/b /c"  # a root of / is no root
+
+
+def test_a_successful_reply_names_a_broken_sibling_without_the_server_path(world):
+    """The reload after a write warns about a sibling YAML that will not load,
+    and discovery names it by its absolute path (APP-9 review)."""
+    (world.project / "experiments" / "broken.yml").write_text("name: [unclosed\n")
+    before = source(world)
+    reply = call(
+        world.client,
+        "propose_experiment_change",
+        {"name": EXP, "yaml": _bump_alpha(before["yaml"]), "base_digest": before["digest"]},
+        who=ANALYST,
+    )
+    assert reply["applied"] is True, reply
+    warned = " ".join(reply["warnings"])
+    assert "broken.yml" in warned, reply["warnings"]  # the warning itself survives
+    root = world.registry.get("demo").project_root
+    assert str(root.resolve()) not in warned and str(root) not in warned
+
+
 # ── review round 2 ──────────────────────────────────────────────────────────
 
 

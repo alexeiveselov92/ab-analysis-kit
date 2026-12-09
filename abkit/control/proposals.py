@@ -30,8 +30,9 @@ a placeholder left unfilled.
 from __future__ import annotations
 
 import contextlib
+import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -354,6 +355,42 @@ _DASHBOARD_PHRASES = (
 )
 
 
+def strip_server_paths(text: str, roots: Iterable[Path]) -> str:
+    """*text* naming files relative to their project, never by server path.
+
+    Every root's forms are tried longest first ACROSS roots, and a form
+    matches only at a path boundary: sibling projects `growth` and
+    `growth-eu` share a prefix (the APP-6 refresh layout), and a plain
+    replace turned `/srv/growth-eu/x.yml` into `<project>-eu/x.yml`.
+    """
+    forms = {form for root in roots for form in (str(root.resolve()), str(root))}
+    for form in sorted((f.rstrip("/") for f in forms if f.rstrip("/")), key=len, reverse=True):
+        boundary = re.escape(form) + r"(?![\w.\-])"
+        text = re.sub(boundary + "/", "", text)
+        text = re.sub(boundary, "<project>", text)
+    return text
+
+
+def strip_reply_paths(reply: dict[str, Any], roots: Iterable[Path]) -> dict[str, Any]:
+    """A SUCCESS reply's warnings without server paths (APP-9 review).
+
+    :func:`redact_paths` rewrites a refusal; a reply that succeeded still
+    carries the reload's warnings, and a sibling YAML that fails to load is
+    named there by its absolute path ("Skipping /srv/…: …"). ``warnings`` is
+    a list (a proposal) or a ``{project: [...]}`` map (a refresh).
+    """
+    roots = list(roots)
+    warnings = reply.get("warnings")
+    if isinstance(warnings, list):
+        reply["warnings"] = [strip_server_paths(str(w), roots) for w in warnings]
+    elif isinstance(warnings, dict):
+        reply["warnings"] = {
+            name: [strip_server_paths(str(w), roots) for w in items]
+            for name, items in warnings.items()
+        }
+    return reply
+
+
 @contextlib.contextmanager
 def redact_paths(handle: ProjectHandle) -> Iterator[None]:
     """A refusal's text without the server's absolute project path or the
@@ -361,9 +398,7 @@ def redact_paths(handle: ProjectHandle) -> Iterator[None]:
     try:
         yield
     except ControlError as exc:
-        message = str(exc)
-        for root in {str(handle.project_root.resolve()), str(handle.project_root)}:
-            message = message.replace(root + "/", "").replace(root, "<project>")
+        message = strip_server_paths(str(exc), [handle.project_root])
         for phrase in _DASHBOARD_PHRASES:
             message = message.replace(phrase, "")
         exc.args = (message,)

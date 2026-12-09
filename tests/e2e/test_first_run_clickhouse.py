@@ -19,9 +19,6 @@ is a claim about the warehouse.
 
 from __future__ import annotations
 
-import os
-import shutil
-import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,70 +30,21 @@ testcontainers_clickhouse = pytest.importorskip(
 )
 pytest.importorskip("clickhouse_driver", reason="clickhouse-driver not installed")
 
+from tests._helpers.clickhouse import (  # noqa: E402
+    CLICKHOUSE_IMAGE,
+    SKIP_WITHOUT_DOCKER,
+    iter_seed_statements,
+)
 from tests._helpers.scaffold import set_incremental_reads  # noqa: E402
 
-#: How long `docker info` may take. Docker Desktop pauses its VM when idle
-#: (Resource Saver), and the first call after that took 11 s on a dev machine —
-#: past the old 10 s limit, so this whole module skipped on the first run after
-#: a break and ran on the next. Every xdist worker also asks at collection, all
-#: at once.
-DOCKER_PROBE_TIMEOUT = 60
-
-
-def _docker_unavailable_reason() -> str | None:
-    """Why this module cannot reach Docker, or ``None`` when it can."""
-    if shutil.which("docker") is None:
-        return "Docker not available: no `docker` on PATH"
-    try:
-        probe = subprocess.run(
-            ["docker", "info"], capture_output=True, text=True, timeout=DOCKER_PROBE_TIMEOUT
-        )
-    except subprocess.TimeoutExpired:
-        return f"Docker not available: `docker info` did not answer in {DOCKER_PROBE_TIMEOUT} s"
-    except OSError as exc:
-        return f"Docker not available: `docker info` could not start ({exc})"
-    if probe.returncode != 0:
-        lines = probe.stderr.strip().splitlines()
-        detail = lines[-1] if lines else ""
-        return f"Docker not available: `docker info` exited {probe.returncode} {detail}".rstrip()
-    return None
-
-
-_UNAVAILABLE = _docker_unavailable_reason()
-if _UNAVAILABLE is not None and os.environ.get("ABK_REQUIRE_DOCKER") == "1":
-    # CI's ClickHouse job sets this: there a skip would turn the job green with
-    # nothing run, so a missing Docker is an error.
-    pytest.fail(f"ABK_REQUIRE_DOCKER=1 but {_UNAVAILABLE}", pytrace=False)
-
-pytestmark = pytest.mark.skipif(_UNAVAILABLE is not None, reason=_UNAVAILABLE or "")
+pytestmark = SKIP_WITHOUT_DOCKER
 
 runner = CliRunner()
 
 
-def _iter_seed_statements(seed: str):
-    """Yield each executable statement from the seed SQL.
-
-    Strips full-line ``--`` comments FIRST, then splits on ``;``. Order matters:
-    the previous naive ``split(';')``-then-``startswith('--')`` skip was doubly
-    broken — (a) the file-header comment shares a chunk with ``CREATE DATABASE
-    IF NOT EXISTS analytics``, so that whole chunk (and the DB creation) was
-    discarded, and (b) a comment line itself contains a ``;`` ("…their k % 14-th
-    day); treatment also spends ~15% more."), so splitting first tore the
-    comment across two chunks and leaked prose into the next statement. Removing
-    comment lines before the split fixes both. Real users load the file via
-    ``clickhouse-client --multiquery`` (comment-aware); only this Python loader
-    needed the fix.
-    """
-    no_comments = "\n".join(line for line in seed.splitlines() if not line.strip().startswith("--"))
-    for chunk in no_comments.split(";"):
-        body = chunk.strip()
-        if body:
-            yield body
-
-
 @pytest.fixture(scope="module")
 def clickhouse():
-    with testcontainers_clickhouse.ClickHouseContainer("clickhouse/clickhouse-server:24.3") as ch:
+    with testcontainers_clickhouse.ClickHouseContainer(CLICKHOUSE_IMAGE) as ch:
         yield ch
 
 
@@ -140,7 +88,7 @@ def _prepare_project(clickhouse, tmp_path, monkeypatch, name: str):
     # before the ';' split so CREATE DATABASE — which shares a chunk with the
     # header comment — is not skipped)
     seed = (project / "seed" / "seed_dataset.clickhouse.sql").read_text()
-    for statement in _iter_seed_statements(seed):
+    for statement in iter_seed_statements(seed):
         client.execute(statement)
 
     # freeze "now" past the horizon so the whole grid is complete

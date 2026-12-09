@@ -541,10 +541,12 @@ def stop_job(
     — the role that may also force a lock, which is what stopping someone's
     run amounts to. A job running on ANOTHER replica is refused with its name:
     the process is not here, and the record is not a handle on it. Every
-    attempt past the identity check is ONE audit row (``stop``), refusals
-    included — an unknown id and a call that already timed out too.
+    attempt is ONE audit row (``stop``), refusals included — an anonymous or
+    role-less caller (``denied``, through :func:`require` like every other
+    write; the APP-9 review), an unknown id and a call that already timed out.
     """
-    who = _reader(handle, ctx, identity, "stop_job")
+    who = require(handle, ctx, identity, "analyst", "stop", None).identity
+    assert who is not None  # require() denied an anonymous caller
     record = ctx.store(handle).get_job(job_id)
     if record is None:
         with actions._audited(
@@ -674,7 +676,7 @@ def _propose(
     (``bounded_renders``): the proposal's assignment SQL is a remote person's
     text, and the sandbox limits only what it can reach, not what it costs.
     """
-    from abkit.control.proposals import redact_paths
+    from abkit.control.proposals import redact_paths, strip_reply_paths
     from abkit.loaders.query_template import bounded_renders
 
     with (
@@ -695,7 +697,8 @@ def _propose(
                 "(its persisted history stays under the old name, as after a delete)"
             )
         _not_timed_out(cancelled, action)
-        return to_jsonable(store.submit(handle, change, actor, audit, cancelled=cancelled))
+        reply = store.submit(handle, change, actor, audit, cancelled=cancelled)
+        return to_jsonable(strip_reply_paths(reply, [handle.project_root]))
 
 
 def propose_experiment_change(
@@ -841,7 +844,8 @@ def propose_experiment_delete(
         change = proposals.plan_delete(handle, store, name, base_digest=digest)
         audit["summary"] = change.summary
         _not_timed_out(cancelled, action)
-        return to_jsonable(store.submit(handle, change, actor, audit, cancelled=cancelled))
+        reply = store.submit(handle, change, actor, audit, cancelled=cancelled)
+        return to_jsonable(proposals.strip_reply_paths(reply, [handle.project_root]))
 
 
 def refresh_project(
@@ -858,7 +862,10 @@ def refresh_project(
         _not_timed_out(cancelled, "refresh_project")
         result = ctx.refresher.refresh(handle, actor=actor)
         audit.update(before=result["before"], after=result["after"], moved=result["moved"])
-        return to_jsonable(result)
+        from abkit.control.proposals import strip_reply_paths
+
+        roots = [h.project_root for h in ctx.refresher.registry.handles]
+        return to_jsonable(strip_reply_paths(result, roots))
 
 
 __all__ = [
