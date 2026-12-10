@@ -1150,7 +1150,13 @@ the code and cuts the WPs.
   extra and a container image. The design session takes it as the starting
   point and records where abkit must differ.
 
-### M18 — the readout in the warehouse → `0.11.0` 📐 contour (added 2026-12-07)
+### M18 — the readout in the warehouse → `0.11.0` 📋 planned (added 2026-12-07; design session 2026-12-10)
+**Design contract: [m18-implementation-plan.md](docs/specs/m18-implementation-plan.md)** — RO-0 ran
+2026-12-10; four decisions signed off (D1 a snapshot, no archive; D2 one table per
+grain — `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`; D3 every comparison with
+its composed significance; D4 per-look SRM is descriptive, the gate is unchanged).
+The contour below is kept as the input; where they differ, the plan wins.
+
 **Why, and why here.** A reporting platform that reads abkit only through the
 warehouse — it refreshes a report by re-running SQL over tables, with no agent
 and no call to abkit's MCP — cannot show abkit's decision today, because the
@@ -1250,7 +1256,8 @@ cohort generation written through the existing exposures path, the SRM gate as
 a sanity check of our own split. **Never a default**; no-copy semantics per
 M8. Design session mandatory (boundary questions). ~3–4 sessions.
 
-> **M18, M15 and M16 have no detailed WP breakdowns yet — each opens with its own
+> **M15 and M16 have no detailed WP breakdowns yet (M18's is
+> [m18-implementation-plan.md](docs/specs/m18-implementation-plan.md), 2026-12-10) — each opens with its own
 > design session** (verification pass → WP breakdown → design doc in
 > `docs/specs/`) before any implementation, exactly like the M7–M14 docs were
 > produced. (M13's ran on 2026-08-03 and shipped as

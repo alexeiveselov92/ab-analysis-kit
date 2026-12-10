@@ -197,7 +197,9 @@ M17 has its implementation record —
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
 exploratory path, writes + proposals, the web) — **APP-1…APP-9 are merged and
 released** as `0.10.0`, `0.10.1` and `0.10.2` (facts in areas/serve.md);
-M18 (the readout in the warehouse, `0.11.0`), M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
+M18 (the readout in the warehouse, `0.11.0`) has its design contract —
+[m18-implementation-plan.md](../../../docs/specs/m18-implementation-plan.md) (RO-0 ran
+2026-12-10; RO-1…RO-4, nothing built yet) — and M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../../docs/specs/cli-and-dx.md) "`abk plan` sizing
 gaps"); the second `0.6.x` interstitial is closed too, released as `0.6.4` —

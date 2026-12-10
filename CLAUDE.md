@@ -26,7 +26,7 @@ Design contracts for what is being *built next* stay in [docs/specs/](docs/specs
 ## Status
 
 - **Released (latest on PyPI): `0.10.2`** — M1–M14 and M17 shipped (M14, the multi-arm decision layer, is `0.9.0`). M17 shipped in three cuts: `0.10.0` (read-only doors + the local exploratory path), `0.10.1` (hosted writes, `local` config proposals + checkout refresh, the web, the bounded render) and `0.10.2` (APP-6's `pr` half — `GitHubStore`, `--config-writes pr`, whose real-repository run waits for the bot account — and APP-9, the exit gate).
-- **Next:** M18 (the readout in the warehouse) → `0.11.0`, M15 (new methods) → `0.12.0`, M16 (owned randomization) → `0.13.0`. The map is [ROADMAP.md](ROADMAP.md); the history of every milestone is in [.claude/rules/areas/history.md](.claude/rules/areas/history.md) and the `docs/specs/m*-implementation-plan.md` records.
+- **Next:** M18 (the readout in the warehouse) → `0.11.0` — designed 2026-12-10 ([m18-implementation-plan.md](docs/specs/m18-implementation-plan.md), RO-1…RO-4), RO-1 next; M15 (new methods) → `0.12.0`, M16 (owned randomization) → `0.13.0`. The map is [ROADMAP.md](ROADMAP.md); the history of every milestone is in [.claude/rules/areas/history.md](.claude/rules/areas/history.md) and the `docs/specs/m*-implementation-plan.md` records.
 - **Discipline:** one WP = one session = one PR; M7–M12 moved no statistical number, M13 moved no DEFAULT, any number change goes through full change control.
 
 Design contracts stay in [docs/specs/](docs/specs/) (canonical). Read the relevant
@@ -44,6 +44,7 @@ spec before writing code:
 | CLI, explore cockpit, init-claude, Prefect, docs | [docs/specs/cli-and-dx.md](docs/specs/cli-and-dx.md) |
 | `abk dashboard` — the launcher discipline, the row shape, the job routes | [docs/specs/m11-implementation-plan.md](docs/specs/m11-implementation-plan.md) |
 | **The hosted backend + MCP — M17** (✅ shipped as `0.10.0`–`0.10.2`, an implementation record now; `abkit/control/`, `abk serve`, stdio `abk mcp`, planning as an API, the local exploratory path, writes + config proposals, the web; APP-1…APP-9) | [docs/specs/m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) |
+| **The readout in the warehouse — M18** (📋 designed 2026-12-10; `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`, the `readout` step, the readout's inputs in `_ab_experiments`; RO-1…RO-4) | [docs/specs/m18-implementation-plan.md](docs/specs/m18-implementation-plan.md) |
 | **The multi-arm decision layer** (✅ `control:`, ✅ the verdicts + the rollup, ✅ the report, ✅ the other surfaces, ✅ validate·plan·SRM, ✅ the exit gate — an implementation record now) | [docs/specs/m14-implementation-plan.md](docs/specs/m14-implementation-plan.md) |
 | **What must be true before/after each milestone** | [docs/specs/quorum-review.md](docs/specs/quorum-review.md) (the must-fix gate) |
 
