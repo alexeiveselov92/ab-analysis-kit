@@ -13,7 +13,9 @@ from abkit.database.tables import (
     TABLE_EXPERIMENTS,
     TABLE_EXPOSURES,
     TABLE_NOTIFY_STATES,
+    TABLE_READOUTS,
     TABLE_RESULTS,
+    TABLE_ROLLUPS,
     TABLE_TASKS,
     TABLE_UNIT_STATE,
     get_experiments_table_model,
@@ -192,6 +194,8 @@ class TestTableRegistry:
             TABLE_AA_RUNS,
             TABLE_TASKS,
             TABLE_NOTIFY_STATES,
+            TABLE_READOUTS,
+            TABLE_ROLLUPS,
         }
 
     def test_factories_produce_valid_models(self):
@@ -207,6 +211,8 @@ class TestTableRegistry:
             TABLE_RESULTS,
             TABLE_AA_RUNS,
             TABLE_NOTIFY_STATES,
+            TABLE_READOUTS,
+            TABLE_ROLLUPS,
         }
         for name, factory in INTERNAL_TABLES.items():
             model = factory()

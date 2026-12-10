@@ -20,7 +20,9 @@ from abkit.database.tables import (
     TABLE_EXPERIMENTS,
     TABLE_EXPOSURES,
     TABLE_NOTIFY_STATES,
+    TABLE_READOUTS,
     TABLE_RESULTS,
+    TABLE_ROLLUPS,
     TABLE_TASKS,
 )
 
@@ -28,13 +30,17 @@ from abkit.database.tables import (
 #: ``_ab_notify_states`` (m12 NTF-3) belongs here for a reason beyond tidiness:
 #: an experiment name that is deleted and later REUSED would otherwise inherit
 #: the old one's announcement history, and its first real verdict would be
-#: deduped away as "unchanged".
+#: deduped away as "unchanged". The m18 readout snapshot belongs here for the
+#: same reason: a reused name would otherwise show the old experiment's
+#: decisions to BI until its first run rewrote them.
 EXPERIMENT_KEYED_TABLES: tuple[str, ...] = (
     TABLE_EXPERIMENTS,
     TABLE_EXPOSURES,
     TABLE_RESULTS,
     TABLE_TASKS,
     TABLE_NOTIFY_STATES,
+    TABLE_READOUTS,
+    TABLE_ROLLUPS,
 )
 
 

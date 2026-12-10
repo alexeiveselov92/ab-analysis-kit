@@ -102,14 +102,14 @@ def load_experiment_readout(
     an observation (the m11 DASH-7 finding, in message form).
 
     The rows ride back with the readout because the verdict does not carry
-    per-arm sample sizes and the message renders them.
+    per-arm sample sizes and the message renders them. They are
+    ``readout_snapshot.readout_input_rows`` — the set the persisted snapshot
+    (m18 RO-1) is evaluated over too, so this door and ``_ab_readouts`` cannot
+    disagree about which rows a readout reads.
     """
-    if not tables.results_table_exists():
-        return None
-    loaded = tables.load_results(experiment.name)
-    if not loaded:
-        return None
-    rows = declared_pairs_only(experiment, loaded)
+    from abkit.pipeline.readout_snapshot import readout_input_rows
+
+    rows = readout_input_rows(experiment, tables)
     if not rows:
         return None
     return evaluate(experiment, rows, project=project), rows

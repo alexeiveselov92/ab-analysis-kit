@@ -91,7 +91,7 @@ def init_claude(target_dir: str) -> None:
 @click.option("--metric", help="Run only this metric (default: every declared comparison)")
 @click.option(
     "--steps",
-    default="validate,plan,load,state,compute",
+    default="validate,plan,load,state,compute,readout",
     show_default=True,
     help="Comma-separated pipeline steps. 'validate' alone = config-lint, no DB.",
 )

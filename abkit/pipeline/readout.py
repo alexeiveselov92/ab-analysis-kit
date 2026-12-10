@@ -82,6 +82,16 @@ WEEKLY_CYCLE_DAYS = 7.0
 #: cannot demonstrate persistence.
 MIN_STABLE_CUTOFFS = 3
 
+#: The version of the DECISION CODE in this module (m18 RO-1). The persisted
+#: readout snapshot (``_ab_readouts``/``_ab_rollups``) is stamped with a hash
+#: that includes it, so a change here that moves what ``evaluate()`` says over
+#: unchanged rows and an unchanged config — a constant above, a rationale
+#: string, ``pair_mde``'s defaults, a gate's order — forces the next
+#: ``abk run`` to rewrite the whole snapshot instead of leaving looks that
+#: were decided by the old code. Bump it in the same change; nothing else
+#: notices a code edit.
+READOUT_VERSION = 1
+
 _DAY_SECONDS = 86400.0
 
 
@@ -612,6 +622,40 @@ def _untiered_metrics(
     if guardrail_correction != "none":
         return frozenset()
     return frozenset(c.metric for c in experiment.comparisons if c.is_guardrail)
+
+
+def composed_significance_by_row(
+    experiment: ExperimentConfig,
+    rows: Sequence[dict],
+    *,
+    project: ProjectConfig | None = None,
+) -> dict[tuple[str, str, str, Any], bool]:
+    """The COMPOSED decision for every informative declared row (m18 RO-1(e)).
+
+    Keyed ``(metric, name_1, name_2, end_ts)``; a row that is absent, not
+    declared, or not informative (demoted, NULL bounds) has no key — "the
+    family rule was not asked", which is not the same fact as "it said no".
+
+    The same ``_build_sig_map`` ``evaluate()`` consults, over the same filtered
+    rows and the same resolved correction, so the persisted ``significant``
+    column cannot be a second definition. The map is cutoff-local (the
+    read-time family is one cutoff's rows), so one call over the whole series
+    gives every look the answer ``evaluate(rows ≤ look)`` would.
+    """
+    correction = experiment.correction
+    if correction is None:
+        correction = project.statistics.correction if project is not None else "none"
+    filtered, _warnings = _filter_rows(experiment, rows)
+    sig_map = _build_sig_map(filtered, correction, _untiered_metrics(experiment, project))
+    return {key: sig.significant for key, sig in sig_map.items()}
+
+
+def declared_look_set(experiment: ExperimentConfig, rows: Sequence[dict]) -> set[Any]:
+    """The looks a readout snapshot covers: distinct ``end_ts`` over the rows
+    ``evaluate()`` keeps (current ``method_config_id``, declared pair, bound
+    metric). Needs only the identity columns, so a narrow projection serves."""
+    filtered, _warnings = _filter_rows(experiment, rows)
+    return {row["end_ts"] for row in filtered}
 
 
 def evaluate(

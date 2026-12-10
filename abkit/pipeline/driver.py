@@ -5,7 +5,12 @@ lock at ``(experiment, "pipeline", "run")`` grain:
 
     lock → catalog upsert → LOAD exposures → SRM gate → per comparison:
     plan (grid − computed, ≤ watermark) → per cutoff: load → analyze →
-    enrich → persist → release
+    enrich → persist → READOUT (the persisted snapshot, m18 RO-1) → release
+
+``--steps readout`` alone takes the lock, upserts the catalog row and
+refreshes the snapshot from ``_ab_results`` — no cohort, no SRM, no fact
+query — which is how a concluded experiment is backfilled and how a
+readout-knob edit that changes no row still reaches the warehouse.
 
 Reliability contract (kept from the reviewed donor):
 - the catalog upsert happens INSIDE the locked section (two concurrent runs
@@ -60,6 +65,7 @@ from abkit.pipeline._types import (
 )
 from abkit.pipeline.analyze import analyze_cutoff, comparison_alpha, effective_alphas
 from abkit.pipeline.enrich import rows_for_cutoff
+from abkit.pipeline.readout_snapshot import refresh_readout_snapshot
 from abkit.pipeline.state import comparison_state_eligible, materialize_state
 from abkit.stats import (
     DEFAULT_SRM_ALPHA,
@@ -79,6 +85,36 @@ Logger = Callable[[str], None]
 
 def _noop_log(_: str) -> None:  # pragma: no cover - trivial
     return None
+
+
+#: The one line a run whose explicit ``--steps`` leave the readout out prints.
+#: ``validate,plan,load,state,compute`` was the documented 0.10 default and
+#: sits in operators' schedulers, so this is the expected upgrade state, not an
+#: exotic flag — and a stale snapshot nobody mentions is the M18 failure mode.
+READOUT_SKIPPED_NOTE = (
+    "the readout snapshot (_ab_readouts/_ab_rollups) was not refreshed — "
+    "--steps omits 'readout' (the default since 0.11 ends with it)"
+)
+
+
+def _refresh_readout(
+    experiment: ExperimentConfig,
+    project: ProjectConfig,
+    manager: BaseDatabaseManager,
+    tables: InternalTablesManager,
+    outcome: RunOutcome,
+    log: Logger,
+) -> None:
+    """The READOUT step (m18 RO-1). A failure propagates: it fails the run.
+
+    Deliberately not fail-soft (RO-1(f)): the rows COMPUTE wrote stay, and the
+    next run's digest comparison re-evaluates exactly the looks left stale —
+    but a snapshot that silently stopped updating is the one failure this
+    milestone exists to prevent, and a red run is how anyone hears of it.
+    """
+    with _stage_cost(outcome, manager, "readout"):
+        refresh = refresh_readout_snapshot(experiment, project, tables, log=log)
+    outcome.readout = refresh.describe()
 
 
 @contextmanager
@@ -235,11 +271,9 @@ def run_experiment(
     steps = list(steps)
     now = now_utc or now_utc_naive()
 
-    if (
-        PipelineStep.LOAD not in steps
-        and PipelineStep.STATE not in steps
-        and PipelineStep.COMPUTE not in steps
-    ):
+    warehouse_steps = {PipelineStep.LOAD, PipelineStep.STATE, PipelineStep.COMPUTE}
+    readout_only = PipelineStep.READOUT in steps and not warehouse_steps & set(steps)
+    if not readout_only and not warehouse_steps & set(steps):
         outcome.status = "skipped"
         return outcome
 
@@ -289,6 +323,14 @@ def run_experiment(
                 effective_correction=correction,
             )
         )
+
+        if readout_only:
+            # m18 RO-1(b): the snapshot reads `_ab_results` only, so this path
+            # skips the cohort render and the SRM gate entirely — a concluded
+            # experiment whose assignment source is gone can still backfill.
+            _refresh_readout(experiment, project, manager, tables, outcome, log)
+            tables.release_lock(experiment.name, LOCK_SCOPE, LOCK_PROCESS, STATUS_COMPLETED)
+            return outcome
 
         # The grid is the single source of the experiment's window bounds —
         # the exposure load below must use the SAME tz-snapped edges the
@@ -457,6 +499,8 @@ def run_experiment(
             outcome.warnings.extend(state_outcome.warnings)
 
         if PipelineStep.COMPUTE not in steps:
+            if PipelineStep.READOUT in steps:
+                _refresh_readout(experiment, project, manager, tables, outcome, log)
             tables.release_lock(experiment.name, LOCK_SCOPE, LOCK_PROCESS, STATUS_COMPLETED)
             return outcome
 
@@ -741,6 +785,15 @@ def run_experiment(
                     )
             counting_looks = False
             log(f"RESULT {experiment.name}/{metric.name}: " f"{outcome.results_written} rows total")
+
+        # ── READOUT: the persisted snapshot (m18 RO-1) ────────────────────────
+        # Experiment-level even under `--metric`: under a read-time family a
+        # one-metric recompute re-scores every other metric's composed
+        # decision at the looks it touched, and the digest comparison sees it.
+        if PipelineStep.READOUT in steps:
+            _refresh_readout(experiment, project, manager, tables, outcome, log)
+        else:
+            outcome.warnings.append(READOUT_SKIPPED_NOTE)
 
     except BaseException as exc:
         # Record the failure on the lock row BEFORE propagating; Ctrl+C /
