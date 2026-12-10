@@ -283,6 +283,37 @@ rewrites the snapshot. A `--metric` run under BH re-scores another metric's
 `significant`. Narrowing `contrasts` removes the stale pairs' rows. The
 incremental rule evaluates only looks `≥ L0` (counted, not timed).
 
+**As built (RO-1).** Authoritative where it differs from the design above.
+- **The digest is cumulative.** `input_digest` is `count|max(created_at)` over
+  every `_ab_results` row with `end_ts ≤` the look, not over the rows AT it. A
+  readout reads every earlier row, including rows at an `end_ts` that is not a
+  snapshot look (an orphaned series on another cadence feeds the
+  orphaned-series warning at every later look); a per-`end_ts` digest misses
+  both their insert and their `abk clean`. The narrow input query
+  (`results_look_inputs`: identity columns + `created_at`, `FINAL`) replaces the
+  `GROUP BY end_ts`, so the look set and the digests come from one read without
+  loading result payloads.
+- **One row-set definition, inverted.** (e) said the step reuses
+  `load_experiment_readout`; that function lives in `notify/` and returns a
+  readout, not rows. The definition moved to
+  `readout_snapshot.readout_input_rows`, and `load_experiment_readout` calls
+  it — one definition, owned by the pipeline.
+- **The stored state reads both tables.** The digest comes off `_ab_rollups`,
+  written after `_ab_readouts` (the commit marker); the identities and looks
+  also come off `_ab_readouts`, because a whole rewrite overwrites every rollup
+  key while a grain that left the declared set is removed only by the delete —
+  a run that died before it would otherwise leave rollups reading current and
+  the old pair's rows forever (review, reproduced). A foreign identity in either
+  table forces a rewrite; a readouts-only look reads as moved or vanished. The
+  PostgreSQL/MySQL "one transaction" of (d) is not implemented: the state read
+  makes the next run finish an interrupted rewrite on every backend, which a
+  transaction would give on two of three.
+- **`READOUT_VERSION`'s scope is wider than `readout.py`**: a change to
+  `composed_significance`, the MDE solvers or a method's `ParamSpec` defaults
+  that moves a readout bumps it too.
+- `ReadoutRefresh.describe()` is the `readout: …` line `abk run` prints;
+  `--cost-report` gains a `readout` stage.
+
 ### RO-2 — `_ab_cohort_looks`: per-arm units and SRM as of each look
 
 One row per **experiment × look × arm**. Key `(experiment, end_ts, variant)`.

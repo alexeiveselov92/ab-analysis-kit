@@ -158,9 +158,12 @@ paths:
   reason for a family-level decision — the two can part company in both directions
   once the family moves.
 - **`_ab_results.reject` is the PRE-family flag** (D12) — redocumented, never
-  renamed (published BI contract). The composed decision is not persisted at all:
-  under a read-time scheme it exists only at read time, and a stored copy would go
-  stale the moment a metric was added or the contrast set narrowed. Two documents
+  renamed (published BI contract). The composed decision is not on `_ab_results`:
+  under a read-time scheme it is a property of the family, and a per-row copy would
+  go stale the moment a metric was added or the contrast set narrowed. Since m18
+  RO-1 it IS persisted — as `_ab_readouts.significant`, in a snapshot stamped with
+  `readout_config_id` and rewritten when the family moves, which is the staleness
+  answer the original reason lacked. Two documents
   had called it "abkit's composed decision", which is the
   Grafana-disagrees-with-the-product failure this WP existed to prevent.
 - **Under a read-time scheme FLAT is withheld when the pair's own interval

@@ -371,6 +371,57 @@ class TestWhatARunReEvaluates:
         assert _readout_only(warehouse, tables, experiment).startswith("re-evaluated")
         assert_snapshot_matches_live(experiment, tables)
 
+    def test_a_rewrite_that_died_before_its_delete_is_finished_next_run(self, monkeypatch):
+        """The review's reproduced hole: narrowing the family overwrites every
+        ROLLUP key, so a run that died before the rewrite's delete left the
+        rollups looking current while the dropped pair's readout rows — which
+        nothing supersedes — survived under the old identity, forever."""
+        arms = ["control", "b", "c"]
+        warehouse, tables = _store(arms)
+        _run(warehouse, tables, _experiment(arms))
+        narrowed = _experiment(arms, contrasts="vs_control")
+
+        def died(*_args, **_kwargs):
+            raise RuntimeError("mutation timed out")
+
+        monkeypatch.setattr(tables, "delete_readouts_before", died)
+        outcome = run_experiment(
+            narrowed, METRICS, PROJECT, warehouse, tables, now_utc=NOW, steps=[PipelineStep.READOUT]
+        )
+        assert outcome.status == "failed"
+        monkeypatch.undo()
+
+        assert _readout_only(warehouse, tables, narrowed).startswith("rewrote")
+        readouts, _ = tables.load_readout_snapshot(narrowed.name)
+        assert {(r["name_1"], r["name_2"]) for r in readouts} == set(narrowed.contrast_pairs())
+        assert_snapshot_matches_live(narrowed, tables)
+
+    def test_readout_rows_without_their_rollups_are_not_trusted(self, monkeypatch):
+        """A write that died between the two inserts leaves readout rows at a
+        look the rollups never committed; if that look then vanishes, only a
+        state read that sees the READOUTS table can remove them."""
+        arms = ["control", "b"]
+        warehouse, tables = _store(arms)
+        experiment = _experiment(arms)
+        _run(warehouse, tables, experiment, now_utc=datetime(2024, 7, 5))
+        real_save = tables.save_readout_snapshot
+
+        def readouts_only(readouts, _rollups, computed_at):
+            real_save(readouts, [], computed_at)
+            raise RuntimeError("died between the inserts")
+
+        monkeypatch.setattr(tables, "save_readout_snapshot", readouts_only)
+        outcome = run_experiment(experiment, METRICS, PROJECT, warehouse, tables, now_utc=NOW)
+        assert outcome.status == "failed"
+        monkeypatch.undo()
+
+        last = max(r["end_ts"] for r in tables.load_results(experiment.name))
+        tables.delete_results(experiment.name, from_ts=last)
+        _readout_only(warehouse, tables, experiment)
+        readouts, _ = tables.load_readout_snapshot(experiment.name)
+        assert last not in {r["end_ts"] for r in readouts}
+        assert_snapshot_matches_live(experiment, tables)
+
     def test_a_vanished_look_leaves_the_snapshot(self):
         arms = ["control", "b"]
         warehouse, tables = _store(arms)
@@ -425,9 +476,72 @@ class TestTheStep:
         assert _readout_only(warehouse, tables, experiment).startswith("rewrote")
         assert_snapshot_matches_live(experiment, tables)
 
-    def test_the_step_is_in_the_default_and_parses(self):
-        assert list(PipelineStep)[-1] is PipelineStep.READOUT
+    def test_the_step_is_in_the_cli_default(self):
+        from abkit.cli.main import run as run_command
+
+        (option,) = [p for p in run_command.params if p.name == "steps"]
+        assert PipelineStep.parse(option.default) == list(PipelineStep)
         assert PipelineStep.parse("readout") == [PipelineStep.READOUT]
+
+
+def _comparisons(**edits) -> dict:
+    """The fixture's three comparisons with per-metric edits, in ``order``."""
+    base = {
+        "arpu": {"metric": "arpu", "is_main_metric": True, "method": TTEST, "min_effect": 0.05},
+        "conversion": {"metric": "conversion", "is_guardrail": True, "method": ZTEST},
+        "ctr": {"metric": "ctr", "method": DELTA},
+    }
+    order = edits.pop("order", ["arpu", "conversion", "ctr"])
+    for metric, edit in edits.items():
+        merged = {**base[metric], **edit}
+        base[metric] = {k: v for k, v in merged.items() if v is not None}
+    return {"comparisons": [base[m] for m in order]}
+
+
+def _assignment(variants: list[str], **extra) -> dict:
+    return {
+        "assignment": {
+            "query": "SELECT user_id, variant, exposure_ts FROM assignments",
+            "variants": variants,
+            "expected_split": {arm: 1 / len(variants) for arm in variants},
+            **extra,
+        }
+    }
+
+
+#: name -> (experiment overrides, project ``statistics`` block or None). Every
+#: config input ``readout.py`` reads names the cases here that prove the
+#: identity moves with it (``COVERED``), so a classification is a claim this
+#: table has to back.
+IDENTITY_CASES: dict[str, tuple[dict, dict | None]] = {
+    "stabilization_days": ({"readout": {"stabilization_days": 3}}, None),
+    "guardrail_policy": (
+        {"readout": {"stabilization_days": 2, "guardrail_policy": "warn"}},
+        None,
+    ),
+    "correction": ({"correction": "holm"}, None),
+    "guardrail_correction": ({"guardrail_correction": "none"}, None),
+    "project_correction": ({}, {"correction": "holm"}),
+    "project_guardrail_correction": ({}, {"guardrail_correction": "none"}),
+    "contrasts": ({"contrasts": "vs_control"}, None),
+    "sequential": ({"sequential": {"enabled": True}}, None),
+    "timezone": ({"timezone": "Europe/Moscow"}, None),
+    "start": ({"start_ts": "2024-07-01 06:00:00"}, None),
+    "horizon": ({"horizon_ts": "2024-07-10"}, None),
+    "cadence": ({"cadence": "12h", "data_lag": "1h"}, None),
+    "variant_order": (_assignment(["control", "c", "b"]), None),
+    "control": (_assignment(["control", "b", "c"], control="b"), None),
+    "min_effect": (_comparisons(arpu={"min_effect": 0.1}), None),
+    "desired_direction": (_comparisons(arpu={"desired_direction": "decrease"}), None),
+    "main_role": (_comparisons(ctr={"is_main_metric": True}), None),
+    "guardrail_role": (_comparisons(conversion={"is_guardrail": None}), None),
+    "method": (
+        _comparisons(ctr={"method": {**DELTA, "params": {"test_type": "absolute"}}}),
+        None,
+    ),
+    "comparison_order": (_comparisons(order=["arpu", "ctr", "conversion"]), None),
+    "dropped_comparison": (_comparisons(order=["arpu", "conversion"]), None),
+}
 
 
 class TestTheIdentity:
@@ -435,74 +549,18 @@ class TestTheIdentity:
 
     ARMS = ["control", "b", "c"]
 
-    def _id(self, project: ProjectConfig = PROJECT, **overrides) -> str:
+    def _id(self, statistics: dict | None = None, **overrides) -> str:
+        project = PROJECT
+        if statistics is not None:
+            project = ProjectConfig.model_validate(
+                {"name": "p", "default_profile": "dev", "statistics": statistics}
+            )
         return readout_config_id(_experiment(self.ARMS, **overrides), project)
 
-    @pytest.mark.parametrize(
-        "overrides",
-        [
-            {"readout": {"stabilization_days": 3}},
-            {"readout": {"stabilization_days": 2, "guardrail_policy": "warn"}},
-            {"correction": "holm"},
-            {"guardrail_correction": "none"},
-            {"contrasts": "vs_control"},
-            {"sequential": {"enabled": True}},
-            {"timezone": "Europe/Moscow"},
-            {"horizon_ts": "2024-07-10"},
-            {"cadence": "12h", "data_lag": "1h"},
-            {
-                "assignment": {
-                    "query": "SELECT user_id, variant, exposure_ts FROM assignments",
-                    "variants": ["control", "c", "b"],
-                    "expected_split": {"control": 1 / 3, "b": 1 / 3, "c": 1 / 3},
-                }
-            },
-            {
-                "assignment": {
-                    "query": "SELECT user_id, variant, exposure_ts FROM assignments",
-                    "variants": ["control", "b", "c"],
-                    "expected_split": {"control": 1 / 3, "b": 1 / 3, "c": 1 / 3},
-                    "control": "b",
-                }
-            },
-            {
-                "comparisons": [
-                    {"metric": "arpu", "is_main_metric": True, "method": TTEST, "min_effect": 0.1},
-                    {"metric": "conversion", "is_guardrail": True, "method": ZTEST},
-                    {"metric": "ctr", "method": DELTA},
-                ]
-            },
-            {
-                "comparisons": [
-                    {
-                        "metric": "arpu",
-                        "is_main_metric": True,
-                        "method": TTEST,
-                        "min_effect": 0.05,
-                        "desired_direction": "decrease",
-                    },
-                    {"metric": "conversion", "is_guardrail": True, "method": ZTEST},
-                    {"metric": "ctr", "method": DELTA},
-                ]
-            },
-            {
-                "comparisons": [
-                    {"metric": "arpu", "is_main_metric": True, "method": TTEST, "min_effect": 0.05},
-                    {"metric": "ctr", "method": DELTA},
-                    {"metric": "conversion", "is_guardrail": True, "method": ZTEST},
-                ]
-            },
-        ],
-        ids=lambda overrides: ",".join(sorted(overrides)),
-    )
-    def test_each_input_moves_it(self, overrides):
-        assert self._id(**overrides) != self._id()
-
-    def test_the_project_default_correction_moves_it(self):
-        bh = ProjectConfig.model_validate(
-            {"name": "p", "default_profile": "dev", "statistics": {"correction": "holm"}}
-        )
-        assert self._id(project=bh) != self._id()
+    @pytest.mark.parametrize("case", sorted(IDENTITY_CASES))
+    def test_each_input_moves_it(self, case):
+        overrides, statistics = IDENTITY_CASES[case]
+        assert self._id(statistics, **overrides) != self._id()
 
     def test_a_decision_code_change_moves_it(self, monkeypatch):
         before = self._id()
@@ -513,48 +571,120 @@ class TestTheIdentity:
         assert self._id(description="anything") == self._id()
 
 
-# ── the roster gate: every config attribute readout.py reaches is hashed ─────
+# ── the roster gate: every config input readout.py reaches is hashed ──────────
 
-#: config attributes ``readout.py`` reads and where ``readout_config_id`` covers
-#: them. A NEW attribute fails the gate until it is classified here — and a
-#: classification is a claim the identity test above should then exercise.
-COVERED = {
-    "experiment.comparisons": "comparisons",
-    "experiment.contrast_pairs": "contrast_pairs",
-    "experiment.control": "control",
-    "experiment.treatments": "variants + control",
-    "experiment.correction": "correction",
-    "experiment.guardrail_correction": "guardrail_correction",
-    "experiment.horizon_seconds": "start_ts + horizon_ts + timezone",
-    "experiment.is_sub_day": "cadence",
-    "experiment.readout": "stabilization_days + guardrail_policy",
-    "experiment.sequential": "sequential_enabled",
-    "experiment.split_declared_rows": "contrast_pairs",
-    "experiment.name": "the experiment key itself",
-    "comparison.metric": "comparisons",
-    "comparison.desired_direction": "comparisons",
-    "comparison.min_effect": "comparisons",
-    "comparison.is_main_metric": "comparisons",
-    "comparison.is_guardrail": "comparisons",
-    "comparison.method": "comparisons (method_config_id)",
-    "guardrail.metric": "comparisons",
-    "guardrail.desired_direction": "comparisons",
-    "project.statistics": "correction + guardrail_correction",
+#: every config read ``config_reads`` finds in ``readout.py`` → the
+#: ``IDENTITY_CASES`` that prove ``readout_config_id`` moves with it, or an
+#: ``exempt:`` reason. A NEW read fails the gate until it is classified, and a
+#: classification naming no real case fails too.
+COVERED: dict[str, tuple[str, ...] | str] = {
+    "experiment.comparisons": ("comparison_order", "dropped_comparison"),
+    "experiment.contrast_pairs": ("contrasts", "variant_order", "control"),
+    "experiment.control": ("control",),
+    "experiment.treatments": ("variant_order", "control"),
+    "experiment.correction": ("correction",),
+    "experiment.guardrail_correction": ("guardrail_correction",),
+    "experiment.horizon_seconds": ("start", "horizon", "timezone"),
+    "experiment.is_sub_day": ("cadence",),
+    "experiment.readout.stabilization_days": ("stabilization_days",),
+    "experiment.readout.guardrail_policy": ("guardrail_policy",),
+    "experiment.sequential.enabled": ("sequential",),
+    "experiment.name": "exempt: the snapshot's own key",
+    "comparison.metric": ("comparison_order", "dropped_comparison"),
+    "comparison.desired_direction": ("desired_direction",),
+    "comparison.min_effect": ("min_effect",),
+    "comparison.is_main_metric": ("main_role",),
+    "comparison.is_guardrail": ("guardrail_role",),
+    "comparison.method.method_config_id": ("method",),
+    "project.statistics.correction": ("project_correction",),
+    "project.statistics.guardrail_correction": ("project_guardrail_correction",),
 }
-_CONFIG_NAMES = {"experiment", "comparison", "guardrail", "project", "c"}
-_ALIASES = {"c": "comparison"}
+
+_ROLE_BY_TYPE = {
+    "ExperimentConfig": "experiment",
+    "ComparisonConfig": "comparison",
+    "ProjectConfig": "project",
+}
+_COLLECTION_PREFIXES = ("list[", "Sequence[", "tuple[", "Iterable[")
+
+
+def _attribute_chain(node: ast.AST) -> tuple[str, list[str]] | None:
+    attrs: list[str] = []
+    while isinstance(node, ast.Attribute):
+        attrs.append(node.attr)
+        node = node.value
+    return (node.id, attrs[::-1]) if isinstance(node, ast.Name) else None
 
 
 def config_reads(source: str) -> set[str]:
-    """``name.attr`` for every attribute read off a config-holding name."""
+    """Every config input a module reaches, as ``role.attr.attr`` chains.
+
+    Config-holding names are DERIVED, not listed: parameters annotated with a
+    config type, then — to a fixpoint — loop/comprehension targets over
+    ``<experiment>.comparisons`` or over a collection of comparisons, and names
+    assigned such a collection. Three kinds of reach are reported: the full
+    attribute chain off such a name (``experiment.readout.new_knob``, not just
+    ``experiment.readout``), ``getattr`` on one, and one passed to a function
+    this module does not define (whose reads this walk cannot see). Names are
+    not scoped per function — over-reporting is safe here, missing a read is
+    not.
+    """
+    tree = ast.parse(source)
+    defined = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+    single: dict[str, str] = {}
+    many: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for arg in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]:
+                text = ast.unparse(arg.annotation) if arg.annotation is not None else ""
+                for type_name, role in _ROLE_BY_TYPE.items():
+                    if type_name in text:
+                        target = many if text.startswith(_COLLECTION_PREFIXES) else single
+                        target[arg.arg] = role
+
+    def collection_role(expr: ast.AST) -> str | None:
+        if isinstance(expr, ast.Name):
+            return many.get(expr.id)
+        chain = _attribute_chain(expr)
+        if chain and chain[1] == ["comparisons"] and single.get(chain[0]) == "experiment":
+            return "comparison"
+        if isinstance(expr, (ast.ListComp, ast.GeneratorExp)) and isinstance(expr.elt, ast.Name):
+            for gen in expr.generators:
+                if isinstance(gen.target, ast.Name) and gen.target.id == expr.elt.id:
+                    return collection_role(gen.iter)
+        return None
+
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            bindings: list[tuple[ast.AST, ast.AST, dict[str, str]]] = []
+            if isinstance(node, (ast.For, ast.comprehension)):
+                bindings.append((node.target, node.iter, single))
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                bindings.append((node.targets[0], node.value, many))
+            for target, value, into in bindings:
+                role = collection_role(value)
+                if role and isinstance(target, ast.Name) and into.get(target.id) != role:
+                    into[target.id] = role
+                    changed = True
+
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     found: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id in _CONFIG_NAMES
-        ):
-            found.add(f"{_ALIASES.get(node.value.id, node.value.id)}.{node.attr}")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and not isinstance(parents.get(node), ast.Attribute):
+            chain = _attribute_chain(node)
+            if chain and chain[0] in single:
+                found.add(".".join([single[chain[0]], *chain[1]]))
+        if isinstance(node, ast.Call):
+            for arg in [*node.args, *(keyword.value for keyword in node.keywords)]:
+                if isinstance(arg, ast.Name) and (arg.id in single or arg.id in many):
+                    role = single.get(arg.id) or many[arg.id]
+                    callee = ast.unparse(node.func)
+                    if callee == "getattr":
+                        found.add(f"{role}.<getattr>")
+                    elif not (isinstance(node.func, ast.Name) and node.func.id in defined):
+                        found.add(f"{role} -> {callee}()")
     return found
 
 
@@ -563,15 +693,47 @@ READOUT_SOURCE = Path(readout_module.__file__).read_text(encoding="utf-8")
 
 def test_every_config_read_in_the_readout_is_hashed():
     unclassified = config_reads(READOUT_SOURCE) - set(COVERED)
-    # `c.name`/`c.default` are ParamSpec reads inside pair_mde (code, covered
-    # by READOUT_VERSION), not config
-    unclassified -= {"comparison.name", "comparison.default"}
     assert not unclassified, (
-        f"readout.py reads {sorted(unclassified)}: add each to readout_config_id "
-        "(or explain here why it cannot move a readout) and to COVERED"
+        f"readout.py reads {sorted(unclassified)}: add each to readout_config_id, "
+        "an IDENTITY_CASES entry proving it moves the id, and COVERED"
     )
 
 
-def test_the_roster_gate_bites():
-    hostile = READOUT_SOURCE + "\n\ndef _x(experiment):\n    return experiment.new_knob\n"
-    assert "experiment.new_knob" in config_reads(hostile) - set(COVERED)
+def test_every_classification_is_backed():
+    for read, backing in COVERED.items():
+        if isinstance(backing, str):
+            assert backing.startswith("exempt: "), read
+        else:
+            assert backing and set(backing) <= set(IDENTITY_CASES), read
+
+
+HOSTILE_READS = {
+    "experiment.new_knob": "def _x(experiment: ExperimentConfig):\n    return experiment.new_knob\n",
+    "experiment.readout.new_knob": (
+        "def _x(experiment: ExperimentConfig):\n    return experiment.readout.new_knob\n"
+    ),
+    "project.statistics.alpha": (
+        "def _x(project: ProjectConfig | None):\n    return project.statistics.alpha\n"
+    ),
+    "comparison.method.params": (
+        "def _x(comparison: ComparisonConfig):\n    return comparison.method.params['k']\n"
+    ),
+    "experiment.<getattr>": (
+        "def _x(experiment: ExperimentConfig):\n    return getattr(experiment, 'k')\n"
+    ),
+    "experiment.renamed_knob": "def _x(exp: ExperimentConfig):\n    return exp.renamed_knob\n",
+    "comparison.loop_knob": (
+        "def _x(experiment: ExperimentConfig):\n"
+        "    for cmp in experiment.comparisons:\n"
+        "        cmp.loop_knob\n"
+    ),
+    "experiment -> elsewhere.decide()": (
+        "def _x(experiment: ExperimentConfig):\n    return elsewhere.decide(experiment)\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("expected", sorted(HOSTILE_READS))
+def test_the_roster_gate_bites(expected):
+    hostile = READOUT_SOURCE + "\n\n" + HOSTILE_READS[expected]
+    assert expected in config_reads(hostile) - set(COVERED)

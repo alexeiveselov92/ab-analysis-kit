@@ -329,7 +329,7 @@ def run_experiment(
             # skips the cohort render and the SRM gate entirely — a concluded
             # experiment whose assignment source is gone can still backfill.
             _refresh_readout(experiment, project, manager, tables, outcome, log)
-            tables.release_lock(experiment.name, LOCK_SCOPE, LOCK_PROCESS, STATUS_COMPLETED)
+            _release_completed(tables, experiment, outcome)
             return outcome
 
         # The grid is the single source of the experiment's window bounds —
@@ -501,7 +501,7 @@ def run_experiment(
         if PipelineStep.COMPUTE not in steps:
             if PipelineStep.READOUT in steps:
                 _refresh_readout(experiment, project, manager, tables, outcome, log)
-            tables.release_lock(experiment.name, LOCK_SCOPE, LOCK_PROCESS, STATUS_COMPLETED)
+            _release_completed(tables, experiment, outcome)
             return outcome
 
         # ── The m9 WP4 read-path resolver: opt-in, per comparison ────────────
@@ -807,13 +807,20 @@ def run_experiment(
         outcome.error = f"{type(exc).__name__}: {exc}"
         return outcome
 
+    _release_completed(tables, experiment, outcome)
+    return outcome
+
+
+def _release_completed(
+    tables: InternalTablesManager, experiment: ExperimentConfig, outcome: RunOutcome
+) -> None:
+    """Release the lock as completed; say so if it had been taken over."""
     if not tables.release_lock(experiment.name, LOCK_SCOPE, LOCK_PROCESS, STATUS_COMPLETED):
         outcome.warnings.append(
             f"{experiment.name}: the run outlived its lock timeout and the lock "
             "was taken over — this run's tail may have interleaved with the new "
             "owner (raise timeouts.compute)"
         )
-    return outcome
 
 
 def run_experiments(

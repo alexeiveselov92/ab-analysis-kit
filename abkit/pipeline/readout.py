@@ -4,8 +4,13 @@ WIN / LOSE / FLAT / INCONCLUSIVE per (main-metric comparison ×
 control-vs-treatment pair), evaluated at the series' latest computed cutoff
 (data-contract-and-reporting.md §1; the numeric rules are
 m3-implementation-plan.md D5). Pure decision logic over the row dicts
-``load_results()`` returns — no DB, no rendering. Verdicts are read-time
-only: recomputed at render, never persisted (D5(f)).
+``load_results()`` returns — no DB, no rendering. A verdict is a function of
+the rows and the readout config, never a column of ``_ab_results`` (D5(f): a
+frozen verdict would not follow a read-time knob). Every surface calls this
+live; since m18 RO-1 the pipeline's ``readout`` step also writes its answer per
+look to ``_ab_readouts``/``_ab_rollups`` (``pipeline/readout_snapshot.py``),
+stamped with a config identity and rewritten when the config or the rows move
+— which is what keeps that copy from going stale.
 
 Decision order per pair (each gate may short-circuit to INCONCLUSIVE):
 
@@ -89,7 +94,12 @@ MIN_STABLE_CUTOFFS = 3
 #: string, ``pair_mde``'s defaults, a gate's order — forces the next
 #: ``abk run`` to rewrite the whole snapshot instead of leaving looks that
 #: were decided by the old code. Bump it in the same change; nothing else
-#: notices a code edit.
+#: notices a code edit. The decision also reads code OUTSIDE this module —
+#: ``stats.correction.composed_significance`` (``significant`` under BH/Holm),
+#: ``stats.power``'s MDE solvers and the methods' ``ParamSpec`` defaults
+#: (``pair_mde``) — and a change there that moves a readout owes a bump HERE
+#: too (a method's own numbers are covered by its ``ALGORITHM_VERSION``, which
+#: reaches ``method_config_id`` and so the hash).
 READOUT_VERSION = 1
 
 _DAY_SECONDS = 86400.0
@@ -212,9 +222,10 @@ class MetricRollup:
     """One main metric's arm-level summary (m14 DEC-2, D2: one per main metric).
 
     A read-time composition over the pair verdicts that are already in this
-    readout — it re-derives no statistic and is persisted nowhere (D10, the
-    STAT-1 D12 precedent: a stored copy goes stale the moment a metric is added
-    or the contrast set is narrowed).
+    readout — it re-derives no statistic. D10 kept it out of storage because a
+    stored copy goes stale the moment a metric is added or the contrast set is
+    narrowed (the STAT-1 D12 precedent); m18 RO-1 persists it per look in
+    ``_ab_rollups`` under a config identity that is rewritten exactly then.
     """
 
     metric: str

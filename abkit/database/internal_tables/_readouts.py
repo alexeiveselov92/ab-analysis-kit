@@ -76,20 +76,32 @@ class _ReadoutsMixin(_InternalTablesBase):
     def readout_snapshot_state(self, experiment: str) -> dict[datetime, tuple[str, str]]:
         """``{look: (input_digest, readout_config_id)}`` as persisted.
 
-        Read off ``_ab_rollups`` (the commit marker). A look whose rows
-        disagree with each other — a write that died half-way across the main
-        metrics, or two identities side by side before a rewrite's delete —
-        answers an empty digest, which never equals a real one, so the look is
-        re-evaluated rather than trusted.
+        The digest is read off ``_ab_rollups``, which are written after the
+        readouts and so mark a look as committed. A look whose rollup rows
+        disagree — a write that died half-way across the main metrics — answers
+        an empty digest, which never equals a real one, so it is re-evaluated
+        rather than trusted.
+
+        ``_ab_readouts`` is read too, for the identities and looks it holds,
+        because the rollups cannot see every leftover: a whole rewrite
+        overwrites EVERY rollup key whenever the main metrics stay, while the
+        readout grains that left the declared set (a narrowed ``contrasts``, a
+        dropped secondary or guardrail) are superseded by nothing and go only
+        through the rewrite's delete. A run that died before that delete — or
+        a concurrent writer on the old config, ClickHouse's lock being
+        advisory — leaves rows under another identity that only this read
+        sees, and an id mismatch makes the caller rewrite. A readouts look with
+        no rollup row (a write that died between the two inserts) reads as
+        present-but-moved, so it is re-evaluated, or deleted if it vanished.
         """
-        full_table_name = self._manager.get_full_table_name(TABLE_ROLLUPS, use_internal=True)
-        rows = self._manager.execute_query(
-            f"SELECT end_ts, input_digest, readout_config_id "
-            f"FROM {full_table_name}{self._manager.final_modifier} WHERE experiment = %(e)s",
-            {"e": experiment},
-        )
+        final = self._manager.final_modifier
         state: dict[datetime, tuple[str, str]] = {}
-        for row in rows:
+        rollups = self._manager.get_full_table_name(TABLE_ROLLUPS, use_internal=True)
+        for row in self._manager.execute_query(
+            f"SELECT end_ts, input_digest, readout_config_id "
+            f"FROM {rollups}{final} WHERE experiment = %(e)s",
+            {"e": experiment},
+        ):
             look = to_naive_utc(row.get("end_ts"))
             if look is None:
                 continue
@@ -99,6 +111,22 @@ class _ReadoutsMixin(_InternalTablesBase):
                 state[look] = value
             elif held != value:
                 state[look] = ("", held[1] if held[1] == value[1] else "")
+
+        readouts = self._manager.get_full_table_name(TABLE_READOUTS, use_internal=True)
+        for row in self._manager.execute_query(
+            f"SELECT DISTINCT end_ts, readout_config_id "
+            f"FROM {readouts}{final} WHERE experiment = %(e)s",
+            {"e": experiment},
+        ):
+            look = to_naive_utc(row.get("end_ts"))
+            if look is None:
+                continue
+            config_id = str(row.get("readout_config_id") or "")
+            held = state.get(look)
+            if held is None:
+                state[look] = ("", config_id)
+            elif held[1] != config_id:
+                state[look] = ("", "")
         return state
 
     def save_readout_snapshot(

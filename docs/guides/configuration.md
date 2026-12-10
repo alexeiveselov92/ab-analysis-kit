@@ -151,8 +151,9 @@ dashboard`, notifications — recomputes the decision every time it is read.
    under a verdict that declines to call it, never the reverse — and the readout
    attaches an explicit caveat to that pair when it happens.
 2. **`reject` in `_ab_results` is the per-comparison flag**, not the composed
-   decision (which is not persisted at all). BI charts reading the table
-   directly see the pre-family reading; the report is the authority.
+   decision. BI charts reading that table directly see the pre-family
+   reading; the composed decision is `_ab_readouts.significant` (written per
+   look by the `readout` step), and the report is the authority.
 
 `holm` is uniformly more powerful than dividing alpha by the family size, at the
 same guarantee. It is *not* uniformly more powerful than the default two-tier

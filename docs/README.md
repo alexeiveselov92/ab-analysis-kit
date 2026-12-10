@@ -77,11 +77,13 @@ Every `abk run` executes three stages per experiment (architecture.md):
    anti-join on `end_ts`, honoring the `data_lag` completeness watermark
    (cumulative-intervals §2).
 
-3. **readout** — the WIN / LOSE / FLAT / INCONCLUSIVE decision. It is
-   recomputed at render time from `_ab_results` (never persisted), applying the
-   two-tier alpha correction and the SRM / horizon gates
-   (data-contract-and-reporting §5). You see it via `abk run --report`, the
-   `abk explore` cockpit, and any BI tool pointed at `_ab_results`.
+3. **readout** — the WIN / LOSE / FLAT / INCONCLUSIVE decision, a function of
+   `_ab_results` and the readout config, applying the two-tier alpha
+   correction, the read-time family and the SRM / horizon gates
+   (data-contract-and-reporting §5). The `readout` step writes it per look to
+   `_ab_readouts` + `_ab_rollups`, so any BI tool sees the decision itself, not
+   just the numbers; `abk run --report`, the `abk explore` cockpit and the
+   dashboard compute the same answer live.
 
 The statistical methods are **plugins** — twelve are registered today (`t-test`,
 `paired-t-test`, `z-test`, `cuped-t-test`, `paired-cuped-t-test`, `ratio-delta`,

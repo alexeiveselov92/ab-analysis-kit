@@ -13,6 +13,46 @@ number change).
 
 ## [Unreleased]
 
+### Added
+
+- **The readout in the warehouse (m18 RO-1): `_ab_readouts` + `_ab_rollups`
+  and the `readout` pipeline step.** The decision every abkit surface shows —
+  the verdict, its rationale and caveats, the composed significance under a
+  read-time family, the guardrail outcome, the per-metric rollup, the SRM gate
+  and the readout's warnings — is now written to the warehouse **per look**, so
+  a consumer that reads only tables (a BI tool, a scheduled report) sees the
+  decision itself rather than re-deriving one from p-values. The snapshot at
+  look *t* is exactly `readout.evaluate()` over the rows up to *t*, the same
+  rows `get_readout` and notifications read. `_ab_readouts` has one row per
+  comparison × declared arm pair × look (every comparison — main, secondary,
+  guardrail); `_ab_rollups` one per main metric × look. Both are
+  `ReplacingMergeTree(computed_at)`: read with `FINAL` / dedup by key, as for
+  `_ab_results`. Effects, bounds and p-values are not copied — join on the key.
+  The step is in the default `--steps` (`validate,plan,load,state,compute,readout`)
+  and runs alone as `abk run --steps readout`, reading `_ab_results` only (no
+  cohort, no fact query) — run it once after upgrading to backfill existing
+  experiments. Which looks a run rewrites is derived from persisted state (a
+  `readout_config_id` over every config input the readout reads, plus a
+  per-look digest of the rows), so a readout-knob edit with nothing to compute,
+  rows `abk clean` deleted and rows written by a run without the step are all
+  picked up by the next run that includes it. `abk run` prints a
+  `readout: …` line per experiment, and `--cost-report` gains a `readout`
+  stage. `abk clean --orphaned-experiments` purges both tables. No statistical
+  number moves; `evaluate()`'s return value and every door payload are
+  unchanged.
+
+### Changed
+
+- **Upgrade note — an explicit `--steps` string without `readout`.**
+  `validate,plan,load,state,compute` (the documented `0.10` default, likely in
+  your scheduler) still works, but the snapshot is then not refreshed, and the
+  run says so in one warning line. Append `,readout`.
+- **A failed snapshot write fails the run** (non-zero exit); the `_ab_results`
+  rows the run computed stay, and the next run re-evaluates exactly the looks
+  left stale. Under `--notify` such a run therefore sends the `error` notice,
+  not a readout message — deliberately: a snapshot that silently stopped
+  updating is the failure this milestone exists to prevent.
+
 ## [0.10.2] - 2026-12-09
 
 M17's last cut, and the milestone closes with it. Config proposals as GitHub

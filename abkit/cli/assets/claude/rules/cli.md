@@ -78,7 +78,7 @@ to refresh this context.
 
 ```bash
 abk run [--select <exp>] [--exclude <sel>] [--metric <m>] \
-        [--steps validate,plan,load,state,compute] \
+        [--steps validate,plan,load,state,compute,readout] \
         [--from TS] [--to TS] [--full-refresh] [--resync-cohort] [--workers N] \
         [--report [PATH]] [--force] [--profile NAME]
 ```
@@ -118,7 +118,7 @@ on with nothing declared additive, and how many looks fell back to recompute.
   EXPERIMENT, and the run prints which applies. Only compute ever narrows them. The cohort load and the SRM gate stay
   experiment-level. An experiment without that comparison is skipped with a
   printed line; a metric matching nowhere is an error.
-- `--steps` (default `validate,plan,load,state,compute`) — comma-separated steps.
+- `--steps` (default `validate,plan,load,state,compute,readout`) — comma-separated steps.
   **`--steps validate` alone is the config lint** (no DB, no lock): it parses the
   YAML, lints every metric SQL for the one-row-per-unit contract and the cohort
   macro, and instantiates each method. This is the ONLY meaning of "validate" on

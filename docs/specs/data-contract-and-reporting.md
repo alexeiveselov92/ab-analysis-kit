@@ -19,7 +19,10 @@ method, params)` tracked over `end_ts`, where every point is **cumulative** from
    flag: the decision is recomputed over the whole family at read time and may
    legitimately differ from it (declarative-config §6.3, m13 D7). `reject` keeps
    its meaning and its name — it is a published BI contract — but it is not the
-   composed decision, and the composed decision is deliberately not persisted.
+   composed decision. The composed decision is **not on `_ab_results`** (a row
+   cannot carry a property of its whole family); since m18 RO-1 it is
+   persisted per look as `_ab_readouts.significant`, written by the `readout`
+   step from the same read-time computation.
 2. **Stabilization** — significance must be **persistent**: the CI narrows as
    sample size grows and has stopped crossing zero over recent days; a CI that
    excludes zero only briefly then re-crosses is **not** a winner. (Early-experiment
@@ -35,8 +38,14 @@ INCONCLUSIVE otherwise. The main metric drives the verdict; guardrails are check
 for regression; **SRM is a hard gate**; **pre-horizon WIN/LOSE is refused unless
 `sequential.enabled`** (decision Q2).
 
-*The exact rules (amended with M3 WP1 — m3-implementation-plan.md D5; the
-verdict is READ-TIME only, recomputed at render, never persisted):*
+*The exact rules (amended with M3 WP1 — m3-implementation-plan.md D5). The
+verdict is a READ-TIME function of the persisted rows and the readout config —
+never a column of `_ab_results`, because that would freeze read-time-tunable
+logic into result rows. Since m18 RO-1 the pipeline's `readout` step writes
+that function's answer per look to `_ab_readouts`/`_ab_rollups` (stamped with
+`readout_config_id`, rewritten when the config or the rows move), so a consumer
+that reads only the warehouse sees the decision every surface shows; the
+surfaces themselves still call `readout.evaluate()`:*
 
 - **Stabilization** = over the trailing `readout.stabilization_days` (default
   **7** elapsed-days — one weekly cycle; widened to the last 3 informative
@@ -65,7 +74,8 @@ verdict is READ-TIME only, recomputed at render, never persisted):*
   Through `0.8.0` only the control-anchored pairs were verdicted; the
   treatment pairs were charted and never judged. Plus one `MetricRollup` per
   main metric (leader · separation · losers) and `leaders_agree` across them —
-  a read-time composition over those verdicts, persisted nowhere, and still
+  a read-time composition over those verdicts (persisted per look in
+  `_ab_rollups` since m18 RO-1, never on `_ab_results`), and still
   **no invented scalar aggregate**: the rollup names an arm only when that arm
   beat the control.
 - **Benjamini-Hochberg** (`correction: benjamini_hochberg`) is applied at
@@ -292,7 +302,9 @@ double-escape hazard open), not here.
              losers:[..], guardrail_regressed:[..], rationale:[..],
              caveats:[..]}],   // m14 DEC-3: one per MAIN metric, config order —
                                // a read-time composition over the verdicts
-                               // above, persisted NOWHERE (D10). Present (with
+                               // above (D10); the payload bakes the live
+                               // readout, and the `readout` step persists the
+                               // same object per look (m18 RO-1). Present (with
                                // one candidate) at two arms too, so the shape is
                                // uniform; the renderer draws the cross-arm
                                // affordances only at 3+ arms.
