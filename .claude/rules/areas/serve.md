@@ -369,6 +369,11 @@ paths:
   - the process status for unlock/clean.
 - **Job reads need the analyst role.** The log and result errors go to the
   job's actor, admins, or a door with `errors_exposed`.
+- **A job read's status is the RECORD's, never the live job's.** The pump
+  marks the live job "done" and only then runs `on_finish`, so a live overlay
+  answered "done" with a null outcome until the write landed (the M17 exit
+  gate's CI flake). `get_job` and `get_job_log` take only the live LOG
+  (`tests/control/test_job_record_race.py` holds the write open).
 - **A write that times out says it MAY have started.** `run()` sets the
   write's `cancelled` event, so an abandoned thread that has not passed its
   gate starts nothing.
