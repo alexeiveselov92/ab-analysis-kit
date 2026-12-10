@@ -198,8 +198,9 @@ below** (maintainer decision), laid out as milestones M7–M17. **One minor
 release per milestone** (M7→`0.2.0` … M14→`0.9.0`), each published to PyPI
 (tag → `publish.yml`). **Reordered 2026-11-29 (maintainer):** M17 (app
 integration — the hosted backend + MCP) is pulled ahead and ships as `0.10.x` (its
-first cut, `0.10.0`, is released: the read-only doors and the local path; the second,
-`0.10.1`, adds the writes, `local` proposals and the web);
+first cut, `0.10.0`, released the read-only doors and the local path; the second,
+`0.10.1`, the writes, `local` proposals and the web; the third, `0.10.2`, `pr`-mode
+proposals and the exit gate — M17 is closed);
 **Extended 2026-12-07 (maintainer):** M18 (the readout in the warehouse) is
 added after M17 as `0.11.0`; M15 follows as `0.12.0` and M16 as `0.13.0`. The milestone NAMES are kept,
 because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
@@ -1055,7 +1056,7 @@ and two review-found repairs beyond the plan — the catalog-migration gate had
 gone blind to its own class of defect, and the inherited `--full-refresh --to
 <horizon>` advice was off by one look.
 
-### M17 — app integration (agentic) → `0.10.x` 🚧 IN PROGRESS — `0.10.0` released (APP-1…APP-4, APP-7a/7b); `0.10.1` released (APP-5, APP-6 `local`, APP-8, the bounded render); `0.10.2` (APP-6 `pr`, APP-9) merged, the cut is next
+### M17 — app integration (agentic) → `0.10.x` ✅ DONE — `0.10.0` released (APP-1…APP-4, APP-7a/7b); `0.10.1` released (APP-5, APP-6 `local`, APP-8, the bounded render); `0.10.2` released (APP-6 `pr`, APP-9)
 **Design session ran 2026-11-29** → [m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) (APP-1…APP-9; the text below is its input and is kept as written).
 
 **Progress:** ✅ **APP-1** — `abkit/control/` extracted and the dashboard
@@ -1092,7 +1093,7 @@ real ClickHouse, two projects, a gateway-shaped client; every door agrees with
 (candidates → draft → pull request → merge → refresh → a real `abk run` job → readout) end
 to end; a whole-session lock + `abkit.stats` import spy; the import/lock AST gates widened
 to `serve/` and `mcp/`; and the image's live smoke on PostgreSQL
-(`scripts/image-smoke/run.sh`). Next: the `0.10.2` cut.
+(`scripts/image-smoke/run.sh`). **Released as `0.10.2`** — M17 is closed.
 
 The most open-ended piece, fixed as a milestone contour: its design session
 decides the form (a read-only MCP server as in dtk? an agentic layer over the
@@ -1158,8 +1159,8 @@ p-value is not a verdict: on a real experiment the bare p-value read
 significant while `readout.evaluate()` said INCONCLUSIVE (not stabilized), so a
 report built on the numbers alone would mislead. Whatever a report decides on
 must be persisted by abkit; a consumer must never re-derive a statistic in SQL.
-It goes **after M17** (whose remaining work is its exit gate — a different
-door, and adding scope would hold `0.10.2` back) and **before M15/M16** (the
+It goes **after M17** (closed with `0.10.2`; adding scope to its exit gate, a
+different door, would have held that cut back) and **before M15/M16** (the
 consumer needs this now and needs neither new methods nor owned
 randomization). M15 and M16 move one minor each (`0.12.0`, `0.13.0`); their
 names stay, as M17's did. ~4–5 sessions; design session first.

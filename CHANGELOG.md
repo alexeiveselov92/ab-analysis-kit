@@ -13,6 +13,18 @@ number change).
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-09
+
+M17's last cut, and the milestone closes with it. Config proposals as GitHub
+pull requests (APP-6's `pr` half) and the exit gate (APP-9): `abk serve`
+started through its CLI over a real ClickHouse, two projects, every door
+agreeing with `abk run --report`, a product manager's experiment from a
+metric ranking to a merged pull request and a real job, and a live smoke of
+the image on PostgreSQL. The gate's review hardened the hosted report page
+(no metric SQL, no driver text, the warehouse budget). No statistical number
+moves. A run against a real repository waits for the deployment's bot
+account; the code path is covered against a GitHub-shaped fake.
+
 ### Added
 - **M17 APP-6, the `pr` half: config proposals as pull requests.**
   `abk serve --enable-writes --config-writes pr --git-repo OWNER/NAME` turns
