@@ -13,6 +13,18 @@ number change).
 
 ## [Unreleased]
 
+### Fixed
+- **A hosted job no longer reads `done` before its outcome is recorded.**
+  `get_job` showed the live process status on a record that still said
+  `running`. A job had ended but its finished record (outcome, results, exit
+  code) was not written yet, so a read in that gap answered `done` with a null
+  outcome. A poller that stopped at the first status other than `running`
+  kept that incomplete answer, and the M17 exit gate failed on it once in CI.
+  The status now always comes from the record: a job reads `running` until its
+  finished record lands. `get_job_log` (the web's log drawer) follows the same
+  rule. Only the live log lines still come from the running process. No
+  statistical number moves.
+
 ## [0.10.2] - 2026-12-09
 
 M17's last cut, and the milestone closes with it. Config proposals as GitHub

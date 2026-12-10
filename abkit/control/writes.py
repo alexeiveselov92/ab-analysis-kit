@@ -440,22 +440,25 @@ def _redact(handle: ProjectHandle, ctx: WriteContext, who: str, record: dict[str
 def get_job(
     handle: ProjectHandle, ctx: WriteContext, identity: str | None, job_id: str
 ) -> dict[str, Any]:
-    """A job's record, from any replica; live state when this replica runs it."""
+    """A job's record, from any replica; its live log when this replica runs it.
+
+    The STATUS is always the record's. The live job turns terminal on its pump
+    thread BEFORE ``JobRecorder.on_finish`` writes the terminal record (outcome,
+    results, returncode), so a live status overlaid on a "running" record read
+    "done" with a null outcome in between — and a poller that stops at the first
+    non-running status kept that half (the M17 exit gate's CI flake). A reader
+    sees "running" until the terminal record lands, the same answer every other
+    replica gives.
+    """
     who = _reader(handle, ctx, identity, "get_job")
     record = ctx.store(handle).get_job(job_id)
     live = handle.jobs.get(job_id)
     if record is None:
         raise NotFoundError(f"no job {job_id!r} in project {handle.name!r}")
-    if live is not None:
+    if live is not None and record["status"] == "running":
         with live.lock:
-            if record["status"] == "running":
-                record = {
-                    **record,
-                    "status": live.status,
-                    "log_tail": [
-                        line for line in live.lines[-60:] if not line.startswith("::abk-result::")
-                    ],
-                }
+            tail = [line for line in live.lines[-60:] if not line.startswith("::abk-result::")]
+        record = {**record, "log_tail": tail}
     return to_jsonable(_redact(handle, ctx, who, record))
 
 
@@ -503,6 +506,12 @@ def get_job_log(
             line for line in snapshot["lines"] if not line.startswith("::abk-result::")
         ]
         snapshot["remote"] = False
+        if record.get("status") == "running":
+            # get_job's rule: the status is the record's. The drawer stops
+            # polling at a terminal status, and the jobs list (records) would
+            # still say "running" for a job the drawer called "done".
+            snapshot["status"] = "running"
+            snapshot["returncode"] = None
     else:
         tail = record.get("log_tail") or []
         snapshot = {

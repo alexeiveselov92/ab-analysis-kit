@@ -195,6 +195,9 @@ typed; the server itself never runs the pipeline or takes its lock.
 - `locked` means the run collided with another and computed nothing, although
   its exit code was 0.
 - `no_result` means it said nothing about the experiment.
+- A job reads `running` until its finished record is written, with the
+  outcome. A `done`, `failed` or `stopped` status always arrives with its
+  outcome, so a poller can stop at the first status that is not `running`.
 
 **Logs.** A job's log can quote SQL and warehouse errors. `get_job` shows it
 to whoever ran the job and to admins, and withholds it from everyone else.
