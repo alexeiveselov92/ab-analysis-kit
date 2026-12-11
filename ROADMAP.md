@@ -202,7 +202,7 @@ first cut, `0.10.0`, released the read-only doors and the local path; the second
 `0.10.1`, the writes, `local` proposals and the web; the third, `0.10.2`, `pr`-mode
 proposals and the exit gate — M17 is closed);
 **Extended 2026-12-07 (maintainer):** M18 (the readout in the warehouse) is
-added after M17 as `0.11.0`; M15 follows as `0.12.0` and M16 as `0.13.0`. The milestone NAMES are kept,
+added after M17 as `0.11.0` (released 2026-12-11); M15 follows as `0.12.0` and M16 as `0.13.0`. The milestone NAMES are kept,
 because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
 polished library, 2.0 = the finished product; both come later. The plan itself
 passed a 3-critic adversarial review (11 findings, incl. 1 blocker — folded in
@@ -1150,7 +1150,7 @@ the code and cuts the WPs.
   extra and a container image. The design session takes it as the starting
   point and records where abkit must differ.
 
-### M18 — the readout in the warehouse → `0.11.0` 🚧 in progress (added 2026-12-07; design session 2026-12-10; RO-1 ✅, RO-2 ✅, RO-3 ✅, RO-4 ✅; the `0.11.0` cut next)
+### M18 — the readout in the warehouse → `0.11.0` ✅ DONE — released as `0.11.0` (added 2026-12-07; design session 2026-12-10; RO-1…RO-4)
 **Design contract: [m18-implementation-plan.md](docs/specs/m18-implementation-plan.md)** — RO-0 ran
 2026-12-10; four decisions signed off (D1 a snapshot, no archive; D2 one table per
 grain — `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`; D3 every comparison with
@@ -1228,7 +1228,7 @@ semantics, not a flag on this one.
   `_EXPERIMENT_FIELDS` + the emitter: the STAT-6 three-edit rule); the two
   release-comparison gates (m13, m14) declare every addition with its value.
 - **RO-4 — exit gate + `0.11.0`.** ✅ **Gate shipped** (as built in the plan's
-  RO-4 block; the `0.11.0` cut is its own release PR).
+  RO-4 block). **Released as `0.11.0`** — M18 is closed.
   `tests/e2e/test_m18_exit_gate.py`: persisted == live at every look over two
   and four arms × `bonferroni`/`benjamini_hochberg`/`holm` × daily/sub-day ×
   direct/copy; the door, the snapshot, the dashboard row, the notifications and

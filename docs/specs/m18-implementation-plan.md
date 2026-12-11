@@ -1,6 +1,7 @@
 # M18 Implementation Plan — the readout in the warehouse → `0.11.0`
 
-> **STATUS: DESIGN (2026-12-10), nothing blocking open.** Written in the M18
+> **STATUS: ✅ SHIPPED as `0.11.0` (2026-12-11)** — RO-1…RO-4 merged; an
+> implementation record now. Designed 2026-12-10. Written in the M18
 > design session (RO-0). Inputs: the contour in [ROADMAP.md](../../ROADMAP.md)
 > §M18, the maintainer's four sign-offs (§3 D1–D4), and a code pass at
 > `e0125c6` (the `0.10.2` cut). Where this document states what the code does

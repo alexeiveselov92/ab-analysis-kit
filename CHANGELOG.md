@@ -13,6 +13,22 @@ number change).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-11
+
+M18: the readout in the warehouse. The decision every abkit surface shows —
+the verdict, its rationale, the composed significance, the guardrail outcome,
+the per-metric rollup and the SRM gate — is now written per look to
+`_ab_readouts` and `_ab_rollups`; the per-arm units and the SRM gate of each
+look go to `_ab_cohort_looks`; and `_ab_experiments` carries the readout's
+inputs plus a `readout_config_id` that says whether the stored verdicts were
+made under them. A BI tool or a scheduled report reads the decision itself
+instead of re-deriving one from p-values. The exit gate proved the snapshot
+equal to a live `evaluate()` at every look and every surface unchanged
+against a capture taken from `v0.10.2`; its review fixed a ClickHouse
+parameter bug that let a same-second rewrite leave old rows behind. No
+statistical number moves. An explicit `--steps` string without `readout`
+(the `0.10` default) leaves the new tables unrefreshed — append `,readout`.
+
 ### Added
 
 - **The readout in the warehouse (m18 RO-1): `_ab_readouts` + `_ab_rollups`
