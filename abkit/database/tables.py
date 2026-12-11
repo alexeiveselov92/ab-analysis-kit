@@ -90,7 +90,30 @@ def get_experiments_table_model() -> TableModel:
             ),  # all_pairs|vs_control
             ColumnDefinition("sequential_enabled", "Bool"),
             ColumnDefinition("sequential_scheme", "String"),
-            ColumnDefinition("comparisons", "String"),  # canonical JSON summary
+            # m18 RO-3: the readout's experiment-level inputs, so BI can read
+            # the rules a persisted verdict (`_ab_readouts`) was decided under.
+            # All NULLABLE for the DEC-1 reason: `ensure_columns` refuses a
+            # NOT-NULL/no-default addition, and NULL then means one thing — a
+            # row written before 0.11.0. `guardrail_correction` is the
+            # EFFECTIVE value (experiment → project), like `alpha`/`correction`.
+            # Sized, because MySQL maps an unsized String to TEXT.
+            ColumnDefinition("stabilization_days", "Nullable(Float64)", nullable=True),
+            ColumnDefinition(
+                "guardrail_policy", "Nullable(String)", nullable=True, max_length=16
+            ),  # block|warn
+            ColumnDefinition(
+                "guardrail_correction", "Nullable(String)", nullable=True, max_length=16
+            ),  # inherit|none
+            # The identity those inputs hash to (readout_snapshot.readout_config_id).
+            # The catalog is upserted on EVERY run, the snapshot only by the
+            # `readout` step — so after a run without it (or with it failing)
+            # the columns above describe rules `_ab_readouts` was not decided
+            # under. Equal to `_ab_readouts.readout_config_id` ⇔ the persisted
+            # verdicts follow the rules shown here.
+            ColumnDefinition("readout_config_id", "Nullable(String)", nullable=True, max_length=64),
+            # canonical JSON summary; per comparison since RO-3 also
+            # `desired_direction` and `min_effect` (a second grain as columns)
+            ColumnDefinition("comparisons", "String"),
             ColumnDefinition("path", "String"),  # experiments/<name>.yml
             ColumnDefinition("tags", "String"),  # canonical JSON array
             ColumnDefinition("created_at", "DateTime64(3, 'UTC')"),

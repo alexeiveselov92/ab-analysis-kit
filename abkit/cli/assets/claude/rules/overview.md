@@ -42,7 +42,10 @@ Every `abk run` executes three stages per experiment:
    (in the default `--steps`; `--steps readout` alone backfills) persists it per
    look to `_ab_readouts` + `_ab_rollups` for BI (and any run that loads the
    cohort writes each arm's units + the SRM per look to `_ab_cohort_looks` —
-   descriptive; the verdict's SRM gate is `_ab_results.srm_flag`); `abk run --report`,
+   descriptive; the verdict's SRM gate is `_ab_results.srm_flag`; the rules a
+   verdict is decided under — `stabilization_days`, `guardrail_policy`, the
+   effective `guardrail_correction`, per comparison `desired_direction` /
+   `min_effect` — sit in `_ab_experiments`); `abk run --report`,
    `abk explore` and `abk dashboard` (one row per experiment, plus the same
    report on demand) compute the same answer live.
 

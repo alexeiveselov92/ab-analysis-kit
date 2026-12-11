@@ -53,6 +53,23 @@ number change).
   write; a look or arm that left the grid is deleted. A saturated sub-day
   e-value is stored as NULL (`srm_pvalue = 0`, `srm_flag` set), not `inf`. `abk clean
   --orphaned-experiments` purges it.
+- **The readout's inputs in the catalog (m18 RO-3).** `_ab_experiments` gains
+  three nullable columns — `stabilization_days`, `guardrail_policy` and the
+  EFFECTIVE `guardrail_correction` (the experiment's, else the project's, as
+  the run applied it) — and each entry of its `comparisons` JSON gains
+  `desired_direction` and `min_effect` (`null` when undeclared). These are the
+  settings `readout.evaluate()` reads besides the rows, so a BI reader of
+  `_ab_readouts` can see the rules a verdict was decided under — and a fourth,
+  `readout_config_id`, the identity those rules hash to: equal to
+  `_ab_readouts.readout_config_id` exactly when the persisted verdicts follow
+  them (a run without the `readout` step updates the catalog, not the
+  snapshot). Additive: an
+  upgraded install gains the columns on its next run with no recreate, and NULL
+  marks a row written before `0.11.0`. The `comparisons` string is the one
+  persisted value that changes for every experiment — a parser that rejects
+  unknown keys needs updating. A non-finite `min_effect` or
+  `readout.stabilization_days` (`.inf`) is now a config error: it passed the
+  `> 0` check and then failed every run where it was serialized.
 
 ### Changed
 

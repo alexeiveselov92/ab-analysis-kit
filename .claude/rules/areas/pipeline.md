@@ -539,3 +539,25 @@ paths:
   the e-process saturates to `inf`, MySQL refuses it, and unmapped the worst-SRM
   experiment failed every run. Anything new that persists a statistic owes the
   same mapping — the fake DB accepts `inf`, so no test will notice for you.
+
+### M18 RO-3 facts an assistant must know (the readout's inputs in the catalog)
+
+- **A catalog addition is FIVE edits now, not three**: the model, the emitter,
+  `_EXPERIMENT_FIELDS`, `POST_0_7_0_CATALOG_COLUMNS` — and the two
+  release-comparison gates (`test_m13_exit_gate.py`'s catalog test,
+  `test_multi_arm_decisions.py`'s `RO3_CATALOG_VALUES`), which compare the row
+  against a released capture and fail on any undeclared column OR JSON key.
+  Declare each WITH its value (DEC-6's `ADDED_VALUES` rule).
+- **Those gates' fixtures declare no readout knob**, so every added value there
+  is a DEFAULT and a constant-writing emitter passes them. Pin a new catalog
+  field on a non-default value elsewhere (`test_catalog_record_carries_the_readout_inputs`).
+- **The catalog writes the EFFECTIVE `guardrail_correction`** through
+  `analyze.effective_guardrail_correction` — the resolver `effective_alphas`
+  uses — and the driver must pass it: `catalog_record()` alone falls back to the
+  raw experiment field, which is NULL for every experiment that inherits, and
+  NULL in this column means "written before 0.11.0".
+- **The catalog is upserted on EVERY run, the snapshot only by `readout`** —
+  so anything the catalog says about the readout can be ahead of
+  `_ab_readouts`. `_ab_experiments.readout_config_id` (the identity of the
+  catalog's own config) is the join that tells BI whether it is; a new readout
+  input belongs in `readout_snapshot.readout_config_id` AND in the catalog.

@@ -435,6 +435,9 @@ class ComparisonConfig(BaseModel):
     min_effect: float | None = Field(
         default=None,
         gt=0,
+        # `.inf` parses from YAML and passes `gt=0`, then fails every run where
+        # it is serialized (the catalog, the readout identity) — refuse it here
+        allow_inf_nan=False,
         description=(
             "The business-meaningful effect in the units of this comparison's "
             "persisted effect (test_type-dependent). Enables the FLAT verdict: "
@@ -465,6 +468,7 @@ class ReadoutConfig(BaseModel):
     stabilization_days: float = Field(
         default=7.0,
         gt=0,
+        allow_inf_nan=False,  # the min_effect reason; MySQL refuses inf too
         description=(
             "The trailing elapsed-days window over which significance must be "
             "persistent (judged over elapsed time, never look count — "
@@ -1057,12 +1061,17 @@ class ExperimentConfig(BaseModel):
         path: str = "",
         effective_alpha: float | None = None,
         effective_correction: str | None = None,
+        effective_guardrail_correction: str | None = None,
+        readout_config_id: str | None = None,
     ) -> dict[str, Any]:
         """The flat ``_ab_experiments`` row (JSON fields canonical).
 
-        ``effective_alpha``/``effective_correction`` are the project-resolved
-        values the pipeline actually runs with (an unset experiment field
-        falls back to the project default — the caller resolves).
+        ``effective_alpha``/``effective_correction``/
+        ``effective_guardrail_correction`` are the project-resolved values the
+        pipeline actually runs with (an unset experiment field falls back to
+        the project default — the caller resolves). ``readout_config_id`` is
+        the readout identity of THIS config, composed by the pipeline (m18 RO-3;
+        the config layer must not import it).
         """
         return {
             "experiment": self.name,
@@ -1105,6 +1114,16 @@ class ExperimentConfig(BaseModel):
             "contrasts": self.contrasts,
             "sequential_enabled": self.sequential.enabled,
             "sequential_scheme": self.sequential.scheme,
+            # m18 RO-3: the readout's inputs, so a BI reader of `_ab_readouts`
+            # can see the rules a verdict was decided under.
+            "stabilization_days": self.readout.stabilization_days,
+            "guardrail_policy": self.readout.guardrail_policy,
+            "guardrail_correction": (
+                effective_guardrail_correction
+                if effective_guardrail_correction is not None
+                else self.guardrail_correction
+            ),
+            "readout_config_id": readout_config_id,
             "comparisons": json_dumps_sorted(
                 [
                     {
@@ -1113,6 +1132,11 @@ class ExperimentConfig(BaseModel):
                         "is_guardrail": c.is_guardrail,
                         "method": c.method.name,
                         "method_config_id": c.method.method_config_id,
+                        # m18 RO-3: per comparison, hence here rather than a
+                        # column. `min_effect` is null when undeclared (no
+                        # FLAT verdict is possible then).
+                        "desired_direction": c.desired_direction,
+                        "min_effect": c.min_effect,
                     }
                     for c in self.comparisons
                 ]

@@ -70,6 +70,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -105,6 +106,18 @@ JSON_COLUMNS = frozenset(
     }
 )
 
+#: m18 RO-3's catalog additions and their value on every fixture here: none of
+#: them declares a readout knob, so each is the resolved DEFAULT — the column
+#: and JSON-key emitters are pinned against NON-default values in
+#: ``tests/config/test_experiment_config.py``.
+RO3_CATALOG_VALUES: dict[str, object] = {
+    "stabilization_days": 7.0,
+    "guardrail_policy": "block",
+    "guardrail_correction": "inherit",
+    "comparisons(json)[].desired_direction": "increase",
+    "comparisons(json)[].min_effect": None,
+}
+
 #: Every key M14 adds to a `0.8.0` surface, as a normalised path (list indices
 #: collapse to ``[]``). This set IS the milestone's claim about what changed on a
 #: two-arm experiment — nothing else may differ, and a key missing from it fails
@@ -135,6 +148,11 @@ ADDED_TWO_ARM = frozenset(
         "notify[].rollup_display",
         "notify[].rollup_line",
     }
+    # m18 RO-3: the readout's inputs in the catalog. Not an M14 key, but this
+    # gate is one of the two that compare the catalog against a RELEASED row,
+    # so a later addition has to be declared here or it fails the gate.
+    | {f"_ab_experiments[].{key}" for key in RO3_CATALOG_VALUES}
+    | {"_ab_experiments[].readout_config_id"}
 )
 
 
@@ -197,11 +215,22 @@ ADDED_VALUES: dict[str, object] = {
     # and a `0.8.0` message is unchanged to the character
     "notify[].rollup_display": "",
     "notify[].rollup_line": "",
+    **{f"_ab_experiments[].{key}": value for key, value in RO3_CATALOG_VALUES.items()},
 }
 
 #: The two added paths whose value is a structure rather than a scalar, checked
 #: by their own assertions below (a literal here would be unreadable).
-ADDED_STRUCTURED = frozenset({"readout.rollups", "report.rollups", "dashboard_row.rollups"})
+ADDED_STRUCTURED = frozenset(
+    {
+        "readout.rollups",
+        "report.rollups",
+        "dashboard_row.rollups",
+        # m18 RO-3: a hash — its shape is asserted below, and its equality with
+        # `_ab_readouts.readout_config_id` in tests/pipeline/
+        # test_catalog_readout_inputs.py
+        "_ab_experiments[].readout_config_id",
+    }
+)
 
 
 # ─────────────────────────────────────────────────────────────── the comparator
@@ -297,7 +326,12 @@ def assert_reproduces(
         and where.rsplit(".", 1)[-1] in JSON_COLUMNS
     ):
         assert_reproduces(
-            json.loads(actual), json.loads(expected), f"{where}(json)", added=added, diffs=diffs
+            json.loads(actual),
+            json.loads(expected),
+            f"{where}(json)",
+            added=added,
+            diffs=diffs,
+            values=values,
         )
     else:
         assert actual == expected, f"{where}: {actual!r} != {expected!r}"
@@ -435,6 +469,11 @@ class TestTwoArmByteCompatibility:
                 assert rollup["separation"] == "separated", (surface, rollup)
                 assert rollup["indistinguishable"] == [], (surface, rollup)
 
+    def test_the_catalog_carries_the_readout_identity(self, two_arm):
+        """The structured half for m18 RO-3's one hashed catalog addition."""
+        for row in two_arm["_ab_experiments"]:
+            assert re.fullmatch(r"[0-9a-f]{64}", row["readout_config_id"] or ""), row
+
     def test_the_cli_report_line_is_unchanged(self, golden):
         """``abk init && abk run --report`` through the real CLI. DEC-4 rewrote
         this line's verdict note at 3+ arms; at two arms it must still be the
@@ -449,7 +488,15 @@ class TestTwoArmByteCompatibility:
             scaffold["_ab_experiments"],
             golden["scaffold"]["_ab_experiments"],
             "scaffold/_ab_experiments",
-            added={"scaffold/_ab_experiments[].control"},
+            added={
+                "scaffold/_ab_experiments[].control",
+                "scaffold/_ab_experiments[].readout_config_id",
+            }
+            | {f"scaffold/_ab_experiments[].{key}" for key in RO3_CATALOG_VALUES},
+            values={
+                f"scaffold/_ab_experiments[].{key}": value
+                for key, value in RO3_CATALOG_VALUES.items()
+            },
         )
 
     def test_the_two_arm_aa_row_reproduces_0_8_0(self, golden):

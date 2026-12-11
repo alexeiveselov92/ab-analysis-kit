@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -169,16 +170,43 @@ class TestByteCompatibility:
         below are what make it more than a column-name diff.
         """
         surface = capture_scaffold_surface()
+        rows = [dict(row) for row in surface["_ab_experiments"]]
+        # m18 RO-3 grew two keys INSIDE each `comparisons` entry. They are
+        # asserted with their value and then removed, so the rest of the JSON is
+        # still compared field for field against the released row.
+        for row in rows:
+            entries = json.loads(row["comparisons"])
+            for entry in entries:
+                assert entry.pop("desired_direction") == "increase", entry
+                assert entry.pop("min_effect") is None, entry
+            row["comparisons"] = json.dumps(entries)
         assert_rows_match(
-            surface["_ab_experiments"],
+            rows,
             golden["scaffold"]["_ab_experiments"],
             "scaffold/_ab_experiments",
-            added={"contrasts", "control"},
+            added={
+                "contrasts",
+                "control",
+                "stabilization_days",
+                "guardrail_policy",
+                "guardrail_correction",
+                "readout_config_id",
+            },
         )
-        assert surface["_ab_experiments"][0]["contrasts"] == "all_pairs"
+        row = rows[0]
+        assert row["contrasts"] == "all_pairs"
         # the RESOLVED baseline, written even though the scaffold declares no
         # `control:` — NULL would send BI back to re-deriving the convention
-        assert surface["_ab_experiments"][0]["control"] == "control"
+        assert row["control"] == "control"
+        # m18 RO-3: the readout's inputs, resolved — the scaffold declares none,
+        # so each is its default (and never NULL: NULL means "pre-0.11.0")
+        assert row["stabilization_days"] == 7.0
+        assert row["guardrail_policy"] == "block"
+        assert row["guardrail_correction"] == "inherit"
+        # a hash, so its value is the readout identity's SHAPE here; that it
+        # equals `_ab_readouts.readout_config_id` is pinned in
+        # tests/pipeline/test_catalog_readout_inputs.py
+        assert re.fullmatch(r"[0-9a-f]{64}", row["readout_config_id"]), row
 
 
 class TestOptingInForksTheSeriesButTheSchemeDoesNot:
