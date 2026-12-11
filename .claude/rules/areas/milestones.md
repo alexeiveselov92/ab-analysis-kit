@@ -14,7 +14,7 @@ paths:
 
 The status line it carried at the move:
 
-**Status:** M1–M14 shipped; latest on PyPI: `0.10.1` (M17's second cut — hosted writes, `local` config proposals + the checkout refresh, the web, the bounded render; `0.10.0` was the read-only doors + the local exploratory path; M14 = the multi-arm decision layer was `0.9.0`); BOTH `0.6.x` interstitials closed (PLAN-1/PLAN-2 in `0.6.1`/`0.6.2`, UI-1 + UI-2 + PERF-1 in `0.6.4`); **in progress: M17 (app integration — the hosted backend + MCP) → `0.10.x`, pulled ahead of M15/M16 (2026-11-29); ✅ APP-1 (`abkit/control/`, the control layer), APP-2 (planning as an API), APP-3 (`abk mcp`, stdio), APP-4 (`abk serve`, hosted read-only), APP-7a (`abkit/local/` + `abk export`, the local exploratory path) and APP-7b (`get_unit_query`, signed settings, the local MCP tools) merged and released as `0.10.0`; ✅ APP-5 (hosted writes: jobs, audit, roles, two-step), ✅ APP-6's `local` half (`--config-writes local` proposals, `--checkout-refresh` + `refresh_project`), ✅ APP-8 (the web on the platform: `platform.js`, `/api/v1` writes + CSRF, `/report/<p>/<e>`) and the bounded render released as `0.10.1`; ✅ APP-6's `pr` half (`GitHubStore`, `--config-writes pr`; only its real-repository run waits for the bot account) merged; next: APP-9 (the exit gate) → `0.10.2`**
+**Status:** M1–M14, M17 and M18 shipped; latest on PyPI: `0.11.0` (M18 — the readout in the warehouse: `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`, the readout's inputs in `_ab_experiments`; M17 — app integration, the hosted backend + MCP — shipped in three cuts, `0.10.0` the read-only doors + the local exploratory path, `0.10.1` hosted writes, `local` config proposals, the web and the bounded render, `0.10.2` APP-6's `pr` half + the APP-9 exit gate; M14 = the multi-arm decision layer was `0.9.0`); BOTH `0.6.x` interstitials closed (PLAN-1/PLAN-2 in `0.6.1`/`0.6.2`, UI-1 + UI-2 + PERF-1 in `0.6.4`); **next: M15 (new methods) → `0.12.0`, then M16 (owned randomization) → `0.13.0`**
 
 **Done — M1, the pure statistical core** (`abkit.stats`, importable standalone;
 see [ROADMAP.md](../../../ROADMAP.md) for the deferred-cleanup list): data model with the
@@ -280,7 +280,7 @@ against HEAD). Record:
 [m13-implementation-plan.md](../../../docs/specs/m13-implementation-plan.md).
 **Released as `0.8.0`** — tagged and published to PyPI.
 
-**Next — M17 → `0.10.x` (`0.10.0` and `0.10.1` released, `0.10.2` next), then M18 (the readout in the warehouse, added 2026-12-07) → `0.11.0`, M15 → `0.12.0` and M16 → `0.13.0`** (track approved 2026-07-18; reordered 2026-11-29 — M17, the hosted backend + MCP after detectkit's RFC 0001, goes first, input in [ROADMAP.md](../../../ROADMAP.md) §M17). The `0.6.x` **PLAN-1/PLAN-2** interstitial is
+**Next — M15 → `0.12.0` and M16 → `0.13.0`** (M17 closed as `0.10.0`–`0.10.2`, M18 as `0.11.0`; track approved 2026-07-18; reordered 2026-11-29 — M17, the hosted backend + MCP after detectkit's RFC 0001, goes first, input in [ROADMAP.md](../../../ROADMAP.md) §M17). The `0.6.x` **PLAN-1/PLAN-2** interstitial is
 closed (released as `0.6.1`/`0.6.2`); the second `0.6.x` interstitial —
 **UI-1/UI-2/PERF-1**, added 2026-08-02 — is closed too: **UI-1** (CRUD
 YAML editing in `abk dashboard`, `abkit/tuning/config_files.py` — validate both

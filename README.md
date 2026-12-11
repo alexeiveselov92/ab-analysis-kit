@@ -11,15 +11,20 @@ stabilization chart), writes them to a clean warehouse table any BI can read, an
 gives you a local cockpit to tune the analysis and a harness to prove your method is
 actually calibrated.
 
-> **Status: `0.10.2` (Alpha) — the latest on PyPI**
-> (milestones **M1–M14** and **M17, app integration** shipped:
+> **Status: `0.11.0` (Alpha) — the latest on PyPI**
+> (milestones **M1–M14**, **M17, app integration** and **M18, the readout in
+> the warehouse** shipped:
 > `abk mcp` serves your project to an AI agent over MCP, `abk serve` hosts it
 > read-only behind a gateway, and `abk export` + `abkit.local` let an analyst or an
 > agent break an experiment down on their own machine with the team's method —
 > every such number marked exploratory, never a verdict. `0.10.1` adds the
 > hosted door's writes (audited `abk` jobs behind roles), experiment-YAML
 > changes in `local` mode and the web; `0.10.2` adds `pr`-mode proposals (a GitHub
-> pull request per change) and closes M17 with its exit gate.
+> pull request per change) and closes M17 with its exit gate. `0.11.0` writes
+> the decision itself to the warehouse — the verdict and the per-metric rollup
+> per look (`_ab_readouts`, `_ab_rollups`), the per-arm units and SRM gate per
+> look (`_ab_cohort_looks`) — so a BI tool reads the verdict instead of
+> re-deriving it from p-values.
 > M14 is the **multi-arm decision layer**: an
 > experiment declares its baseline (`assignment.control`), every declared pair
 > gets a verdict labelled as a ship decision (vs control) or as evidence
@@ -85,7 +90,8 @@ pip install ab-analysis-kit          # Python 3.10+; add a DB extra for real dat
 pip install "ab-analysis-kit[clickhouse]"   # or [postgres] / [mysql] / [all-db]
 ```
 
-(`pip install ab-analysis-kit` gets `0.10.2` — the MCP and hosted doors (reads, writes, the web) and
+(`pip install ab-analysis-kit` gets `0.11.0` — the readout in the warehouse
+(`_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`), the MCP and hosted doors (reads, writes, the web) and
 the local exploratory path (`pip install 'ab-analysis-kit[serve]'` for the doors,
 `[parquet]` for Parquet files), the multi-arm decision layer
 (declared control, treatment-pair verdicts, per-metric leader), the opt-in M13 statistics (Holm,

@@ -10,10 +10,10 @@ paths:
 
 > Milestone history: what shipped when, the status narrative, the release record. Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists.
 
-## Status narrative as of `0.10.2` (moved from the core file)
+## Status narrative as of `0.11.0` (moved from the core file)
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M14 and M17 shipped (latest `0.10.2`)** and
+> Reflects: **M1–M14, M17 and M18 shipped (latest `0.11.0`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -47,8 +47,12 @@ paths:
 > render as `0.10.1`; APP-6's `pr` half (only its real-repository run waits
 > for the bot account) and APP-9 (the exit gate) shipped as `0.10.2`, which
 > closed M17.
-> Design contracts for what is being *built next* (M18, added 2026-12-07,
-> then M15, M16)
+> **M18 shipped as `0.11.0`** — RO-1…RO-4 merged and released: the readout
+> snapshot (`_ab_readouts`, `_ab_rollups`) and the `readout` step,
+> `_ab_cohort_looks`, the readout's inputs in `_ab_experiments`, and the exit
+> gate. Its record is
+> [m18-implementation-plan.md](../../../docs/specs/m18-implementation-plan.md).
+> Design contracts for what is being *built next* (M15, then M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
 > this file must never claim unbuilt code exists.
 > Keep in sync with `docs/` and the packaged `init-claude` payload
@@ -161,8 +165,8 @@ column `fpr_negative_share`, with **no default moved** and no
 `ALGORITHM_VERSION` bumped (facts above; record:
 [m13](../../../docs/specs/m13-implementation-plan.md)).
 
-**Next — the polish track continues: M17 is closed (`0.10.0`, `0.10.1`, `0.10.2`), then M18 → `0.11.0`
-(the readout in the warehouse, added 2026-12-07), M15 → `0.12.0`, M16 →
+**Next — the polish track continues: M17 is closed (`0.10.0`, `0.10.1`, `0.10.2`) and M18 is
+closed (`0.11.0`, the readout in the warehouse), then M15 → `0.12.0`, M16 →
 `0.13.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
 approved 2026-07-18; it absorbs the whole "Post-baseline hardening" backlog —
 see the track section in [ROADMAP.md](../../../ROADMAP.md);
@@ -197,9 +201,9 @@ M17 has its implementation record —
 API, stdio `abk mcp`, hosted `abk serve` behind a gateway, the local
 exploratory path, writes + proposals, the web) — **APP-1…APP-9 are merged and
 released** as `0.10.0`, `0.10.1` and `0.10.2` (facts in areas/serve.md);
-M18 (the readout in the warehouse, `0.11.0`) has its design contract —
+M18 (the readout in the warehouse) is **released as `0.11.0`** — record:
 [m18-implementation-plan.md](../../../docs/specs/m18-implementation-plan.md) (RO-0 ran
-2026-12-10; RO-1…RO-4; ✅ RO-1 — the snapshot tables + the `readout` step —, ✅ RO-2 — `_ab_cohort_looks` —, ✅ RO-3 — the readout's inputs in `_ab_experiments` — and ✅ RO-4 — the exit gate — merged; the `0.11.0` cut next) — and M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
+2026-12-10; ✅ RO-1 — the snapshot tables + the `readout` step —, ✅ RO-2 — `_ab_cohort_looks` —, ✅ RO-3 — the readout's inputs in `_ab_experiments` — and ✅ RO-4 — the exit gate) — and M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../../docs/specs/cli-and-dx.md) "`abk plan` sizing
 gaps"); the second `0.6.x` interstitial is closed too, released as `0.6.4` —
