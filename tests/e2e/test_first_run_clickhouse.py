@@ -352,6 +352,17 @@ def _snapshot_as_a_reader_sees_it(client, experiment: str) -> dict[str, tuple[in
     return seen
 
 
+def _raw_rows(client, experiment: str) -> dict[str, int]:
+    """Physical rows, no FINAL — what the mutation actually removed."""
+    return {
+        table: client.execute(
+            f"SELECT count() FROM abkit_internal.{table} WHERE experiment = %(e)s",
+            {"e": experiment},
+        )[0][0]
+        for table in SNAPSHOT_KEYS
+    }
+
+
 def test_a_whole_rewrite_is_never_empty_or_doubled_on_a_real_server(
     clickhouse, tmp_path, monkeypatch
 ):
@@ -359,11 +370,28 @@ def test_a_whole_rewrite_is_never_empty_or_doubled_on_a_real_server(
     snapshot, then DELETE every older row (a real mutation) — and a reader in
     between must see the experiment once: not empty, and not twice. The
     in-memory fake applies the delete instantly and has no FINAL to speak of;
-    this is the one place the claim meets the engine it is about."""
+    this is the one place the claim meets the engine it is about.
+
+    The version clock is pinned inside ONE wall-clock second (distinct
+    milliseconds), because that is where the review found the engine-level
+    defect: ``clickhouse_driver`` renders a ``datetime`` parameter without its
+    fraction, so ``computed_at < %(c)s`` compared against the truncated second
+    and the delete removed nothing. ``FINAL`` hid it whenever the rewrite kept
+    every key, so the raw row count after the delete is the assertion that
+    bites."""
+    import itertools
+    from datetime import timedelta
+
+    import abkit.database.internal_tables._base as base_mod
     from abkit.database.internal_tables import InternalTablesManager
     from abkit.pipeline import readout_snapshot
 
     _, client, _ = _prepare_project(clickhouse, tmp_path, monkeypatch, "ro4")
+    ticks = itertools.count()
+    second = datetime(2026, 12, 11, 12, 0, 0)
+    monkeypatch.setattr(
+        base_mod, "now_utc_naive", lambda: second + timedelta(milliseconds=1 + next(ticks))
+    )
     experiment = "example_signup_test"
     first = runner.invoke(cli_group(), ["run", "--select", experiment])
     assert first.exit_code == 0, first.output
@@ -375,6 +403,7 @@ def test_a_whole_rewrite_is_never_empty_or_doubled_on_a_real_server(
     real_delete = InternalTablesManager.delete_readouts_before
 
     def watched(self, name, computed_at):
+        assert computed_at.replace(microsecond=0) == second, "the clock pin did not hold"
         between.append(_snapshot_as_a_reader_sees_it(client, name))
         real_delete(self, name, computed_at)
         between.append(_snapshot_as_a_reader_sees_it(client, name))
@@ -389,6 +418,8 @@ def test_a_whole_rewrite_is_never_empty_or_doubled_on_a_real_server(
     assert len(between) == 2, "the rewrite never reached its delete"
     for snapshot in between:
         assert snapshot == before, (snapshot, before)
+    # the old write is physically gone — not merely folded away by FINAL
+    assert _raw_rows(client, experiment) == {t: before[t][0] for t in SNAPSHOT_KEYS}
 
     # every surviving row is the NEW write, and the catalog names it
     (catalog_id,) = client.execute(

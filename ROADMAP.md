@@ -1150,7 +1150,7 @@ the code and cuts the WPs.
   extra and a container image. The design session takes it as the starting
   point and records where abkit must differ.
 
-### M18 — the readout in the warehouse → `0.11.0` 🚧 in progress (added 2026-12-07; design session 2026-12-10; RO-1 ✅, RO-2 ✅, RO-3 ✅)
+### M18 — the readout in the warehouse → `0.11.0` 🚧 in progress (added 2026-12-07; design session 2026-12-10; RO-1 ✅, RO-2 ✅, RO-3 ✅, RO-4 ✅; the `0.11.0` cut next)
 **Design contract: [m18-implementation-plan.md](docs/specs/m18-implementation-plan.md)** — RO-0 ran
 2026-12-10; four decisions signed off (D1 a snapshot, no archive; D2 one table per
 grain — `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`; D3 every comparison with
@@ -1227,9 +1227,21 @@ semantics, not a flag on this one.
   `comparisons` JSON entry. Additive (`POST_0_7_0_CATALOG_COLUMNS` +
   `_EXPERIMENT_FIELDS` + the emitter: the STAT-6 three-edit rule); the two
   release-comparison gates (m13, m14) declare every addition with its value.
-- **RO-4 — exit gate + `0.11.0`.** Persisted readout == live `evaluate()` on
-  every look, every surface; two-arm and multi-arm; both cohort modes; a
-  reproduction against the `0.10.x` release for every table that existed.
+- **RO-4 — exit gate + `0.11.0`.** ✅ **Gate shipped** (as built in the plan's
+  RO-4 block; the `0.11.0` cut is its own release PR).
+  `tests/e2e/test_m18_exit_gate.py`: persisted == live at every look over two
+  and four arms × `bonferroni`/`benjamini_hochberg`/`holm` × daily/sub-day ×
+  direct/copy; the door, the snapshot, the dashboard row, the notifications and
+  the report agreeing at the latest look on a fixture that carries a warning; a
+  reproduction against a capture taken from `v0.10.2` itself
+  (`tests/e2e/_m18_baseline.py` → `fixtures/readout_golden_0_10_2.json`) with
+  RO-3's catalog additions the only, value-declared, difference; seven
+  staleness scenarios (plus a vanished look) each equal to a fresh whole
+  rewrite. The ClickHouse leg
+  (`test_first_run_clickhouse.py`) reads the snapshot with `FINAL` between the
+  rewrite's insert and its mutation: never empty, never doubled — and its
+  review found the ClickHouse manager dropping a timestamp parameter's
+  milliseconds (the rewrite's delete removed nothing within one second); fixed.
 
 **Deliberately not in M18:**
 - **Decision steps** (+1 / +3 / +7 days, the horizon). With the readout

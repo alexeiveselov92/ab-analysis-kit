@@ -83,6 +83,39 @@ number change).
   not a readout message — deliberately: a snapshot that silently stopped
   updating is the failure this milestone exists to prevent.
 
+### Fixed
+
+- **ClickHouse: a millisecond-precise timestamp parameter kept its
+  milliseconds.** `clickhouse_driver` renders a `datetime` parameter without
+  its fraction, so the whole-rewrite delete of `_ab_readouts`/`_ab_rollups`
+  (and the stale-look delete of `_ab_cohort_looks`), `computed_at < <this
+  write's stamp>`, compared against the truncated second and deleted nothing
+  whenever the previous write fell in the same second. Rows a rewrite no
+  longer produces — a pair the family dropped, a removed comparison — then
+  stayed under the old `readout_config_id` until a later run. The ClickHouse
+  manager now binds such a value as a millisecond string literal. Found by the
+  M18 exit gate's review on a real server; PostgreSQL and MySQL drivers keep
+  the fraction already.
+
+### Tests
+
+- **M18's exit gate (RO-4)**, `tests/e2e/test_m18_exit_gate.py`: the persisted
+  snapshot equals a live `evaluate()` at every look over two and four arms ×
+  `bonferroni`/`benjamini_hochberg`/`holm` × daily/sub-day × the direct/copy
+  cohort, and through an SRM that opens mid-series; the readout door, MCP
+  `get_readout`, the snapshot, the dashboard row, the notifications (field for
+  field) and the report agree at the latest look on a fixture that carries a
+  warning; every surface captured from a real `v0.10.2` checkout
+  (`tests/e2e/_m18_baseline.py` → `fixtures/readout_golden_0_10_2.json`)
+  reproduces, the catalog's six additions being the only, value-declared,
+  difference; and eight ways a snapshot falls behind (a knob edit, a
+  re-declared control, a narrowed family, a `--metric` run, `abk clean` of an
+  orphaned series, the old `--steps` string then the default, a
+  `READOUT_VERSION` bump, a vanished look) each end equal to a fresh whole
+  rewrite. A ClickHouse leg (`test_first_run_clickhouse.py`) reads the snapshot
+  between the rewrite's insert and its mutation — never empty, never doubled —
+  and counts the physical rows after it. No statistical number moves.
+
 ## [0.10.2] - 2026-12-09
 
 M17's last cut, and the milestone closes with it. Config proposals as GitHub

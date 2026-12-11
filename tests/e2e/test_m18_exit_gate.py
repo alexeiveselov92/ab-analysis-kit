@@ -39,7 +39,9 @@ import pytest
 from _m14_baseline import (
     COMPARISONS,
     FOUR_ARMS,
+    LIFTS,
     NOW,
+    START,
     TWO_ARMS,
     _recording_channel_class,
     build_context,
@@ -52,7 +54,13 @@ from synthetic_ab import METRICS, PROJECT
 
 from abkit.config import ExperimentConfig
 from abkit.config.profile import NotificationChannelConfig
-from abkit.notify.dispatch import dispatch_experiment_signals, load_experiment_readout
+from abkit.control import reads
+from abkit.control.serialize import to_jsonable
+from abkit.notify.dispatch import (
+    dispatch_experiment_signals,
+    load_experiment_readout,
+    readout_data_from_verdict,
+)
 from abkit.notify.factory import ChannelFactory
 from abkit.pipeline import PipelineStep, readout_snapshot, run_experiment
 from abkit.pipeline.readout import evaluate
@@ -151,6 +159,47 @@ def test_every_look_persists_what_evaluate_says(case):
     assert {r["variant"] for r in cohort} == set(arms)
 
 
+def _late_arrivals(warehouse, arm: str, units: int, from_day: int) -> None:
+    """Extra units of one arm enrolled mid-experiment, with the m14 seeding's
+    event shape — so the cohort is balanced at the early looks and not after."""
+    for index in range(units):
+        unit = f"9{index:04d}"
+        enrolled = START + timedelta(days=from_day, hours=1)
+        warehouse.cohort.append((unit, arm, enrolled))
+        for day in range(from_day, 14):
+            ts = START + timedelta(days=day, hours=12)
+            base = 1.0 + (index % 7) * 0.5
+            warehouse.events["user_revenue"].append(
+                (unit, arm, ts, {"gross_usd": base * LIFTS["user_revenue"][arm]})
+            )
+            warehouse.events["user_conversions"].append(
+                (unit, arm, ts, {"conversions": float(index % 2), "trials": 2.0})
+            )
+            warehouse.events["user_engagement"].append(
+                (unit, arm, ts, {"clicks": 1.0 + index % 4, "views": 5.0})
+            )
+
+
+def test_an_srm_that_opens_mid_series_is_persisted_look_by_look():
+    """Every other fixture is balanced, so ``srm_flag`` is False and
+    ``srm_pvalue`` 1.0 at every look — a snapshot writing those constants
+    passed the whole gate (review finding). Here the gate opens partway."""
+    warehouse, tables = build_context(TWO_ARMS)
+    experiment = _experiment(TWO_ARMS)
+    # at daily cadence a look's gate is the cohort as of the RUN that computed
+    # it (RO-2): the early looks are computed by a scheduled run before the
+    # late arrivals land, the rest by the next one
+    _run(warehouse, tables, experiment, now_utc=START + timedelta(days=4))
+    _late_arrivals(warehouse, "treatment", units=80, from_day=4)
+    _run(warehouse, tables, experiment)
+
+    assert_snapshot_matches_live(experiment, tables, project=PROJECT)
+    _, rollups = tables.load_readout_snapshot(experiment.name)
+    flags = {r["end_ts"]: bool(r["srm_flag"]) for r in rollups}
+    assert any(flags.values()) and not all(flags.values()), flags
+    assert len({r["srm_pvalue"] for r in rollups}) > 1
+
+
 # ───────────────────────────────────────── leg 2: every door, at the latest look
 
 
@@ -195,6 +244,42 @@ def test_the_door_is_the_live_readout_and_the_latest_look(doors):
         assert json.loads(row["warnings"]) == list(door.warnings)
         assert bool(row["srm_flag"]) == door.srm_flag
         assert row["leaders_agree"] == door.leaders_agree
+
+
+class _OneExperimentHandle:
+    """The four things ``control.reads.get_readout`` asks of a ProjectHandle —
+    so the MCP/`/api/v1` door runs for real over the in-memory tables."""
+
+    def __init__(self, experiment, tables):
+        self._experiment, self._tables = experiment, tables
+        self.project, self.pool_wait = PROJECT, True
+
+    def experiment_entry(self, name):
+        return (Path("exp.yml"), self._experiment) if name == self._experiment.name else None
+
+    def served_experiments(self):
+        return [(Path("exp.yml"), self._experiment)]
+
+    def require_pool(self):
+        handle = self
+
+        class _Pool:
+            def checkout(self, *, wait):
+                from contextlib import nullcontext
+                from types import SimpleNamespace
+
+                return nullcontext(SimpleNamespace(tables=handle._tables))
+
+        return _Pool()
+
+
+def test_mcp_get_readout_is_the_door(doors):
+    _, tables, experiment, door, door_rows = doors
+    reply = reads.get_readout(_OneExperimentHandle(experiment, tables), experiment.name)
+    # the wire form is the control layer's (ISO-8601 UTC instants)
+    assert reply["readout"] == to_jsonable(door.to_dict())
+    assert reply["readout"]["warnings"] == list(door.warnings)
+    assert reply["rows_read"] == len(door_rows)
 
 
 def test_the_dashboard_row_repeats_the_door(doors):
@@ -247,9 +332,17 @@ def test_the_notification_is_sent_off_the_door(doors):
     ship = [v for v in door.verdicts if v.role == "vs_control"]
     sent = channel_class.sent
     assert len(sent) == len(ship)
-    assert {(c["metric"], c["name_1"], c["name_2"], c["verdict"]) for c in sent} == {
-        (v.metric, v.name_1, v.name_2, v.verdict) for v in ship
-    }
+    # field for field: each message is the payload the door's verdict makes
+    renderer = channel_class()
+    expected = [
+        renderer.build_context(
+            readout_data_from_verdict(
+                experiment, verdict, door, project_name=PROJECT.name, rows=door_rows
+            )
+        )
+        for verdict in ship
+    ]
+    assert jsonable(sent) == jsonable(expected)
 
 
 def test_the_report_at_its_default_window_repeats_the_door(doors):
@@ -403,6 +496,16 @@ def _narrowed_family(warehouse, tables, experiment, monkeypatch):
 
 
 def _metric_run(warehouse, tables, experiment, monkeypatch):
+    """The late days' ctr facts are corrected in the warehouse and only that
+    metric's tail is recomputed — so a NUMBER moves, not just the digest."""
+    for index, (unit, arm, ts, values) in enumerate(warehouse.events["user_engagement"]):
+        if arm == "b" and ts >= START + timedelta(days=4):
+            warehouse.events["user_engagement"][index] = (
+                unit,
+                arm,
+                ts,
+                {**values, "clicks": values["clicks"] * 1.5},
+            )
     looks = sorted({r["end_ts"] for r in tables.load_results(experiment.name)})
     outcome = _run(
         warehouse,
@@ -447,6 +550,17 @@ def _readout_version_bump(warehouse, tables, experiment, monkeypatch):
     return experiment, outcome
 
 
+def _vanished_look(warehouse, tables, experiment, monkeypatch):
+    """The last look's rows deleted out from under the snapshot. Not one of the
+    contract's seven, but the one path (`delete_readout_looks`) no other
+    scenario reaches; readout-only, since a normal run would recompute it."""
+    last = max(r["end_ts"] for r in tables.load_results(experiment.name))
+    tables.delete_results(experiment.name, from_ts=last)
+    outcome = _run(warehouse, tables, experiment, steps=[PipelineStep.READOUT])
+    assert "1 vanished look(s) removed" in outcome.readout
+    return experiment, outcome
+
+
 STALENESS = {
     "knob_edit": _knob_edit,
     "redeclared_control": _redeclared_control,
@@ -455,7 +569,27 @@ STALENESS = {
     "cleaned_orphan": _cleaned_orphan,
     "old_steps_then_default": _old_steps_then_default,
     "readout_version_bump": _readout_version_bump,
+    "vanished_look": _vanished_look,
 }
+
+#: The path each scenario must take. The fresh rewrite is the ORACLE's path, so
+#: for the four rewrites the comparison proves the old rows left; the
+#: incremental four are where "equals a fresh rewrite" is a real claim.
+EXPECTED_MODE = {
+    "knob_edit": "rewrote",
+    "redeclared_control": "rewrote",
+    "narrowed_family": "rewrote",
+    "readout_version_bump": "rewrote",
+    "metric_run": "re-evaluated",
+    "cleaned_orphan": "re-evaluated",
+    "old_steps_then_default": "re-evaluated",
+    "vanished_look": "re-evaluated",
+}
+
+
+def _without_digest(snapshot):
+    readouts, rollups = snapshot
+    return readouts, [{k: v for k, v in r.items() if k != "input_digest"} for r in rollups]
 
 
 @pytest.mark.parametrize("scenario", sorted(STALENESS))
@@ -471,9 +605,11 @@ def test_a_stale_snapshot_becomes_the_fresh_rewrite(scenario, monkeypatch):
 
     current, outcome = STALENESS[scenario](warehouse, tables, experiment, monkeypatch)
     assert outcome.readout is not None
-    assert not outcome.readout.startswith("snapshot current"), outcome.readout
+    assert outcome.readout.startswith(EXPECTED_MODE[scenario]), outcome.readout
     incremental = _snapshot(tables, current.name)
-    assert incremental != before, "the scenario moved nothing — it tests nothing"
+    assert _without_digest(incremental) != _without_digest(
+        before
+    ), "the scenario moved no decision field — it tests nothing"
 
     # the oracle: drop the snapshot and let a readout-only run write it whole
     tables.delete_readouts_before(current.name, datetime(9999, 1, 1))

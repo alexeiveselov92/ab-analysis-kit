@@ -462,3 +462,30 @@ paths:
   classification in `COVERED` must name an `IDENTITY_CASES` entry that moves
   the id (or say `exempt:`), so classifying without hashing fails too.
 
+
+### M18 RO-4 facts an assistant must know (the exit gate)
+
+- **`tests/e2e/_m18_baseline.py` runs UNCHANGED in a `v0.10.2` worktree** and
+  reuses `_m14_baseline` (byte-identical at both ends). Regenerate
+  `fixtures/readout_golden_0_10_2.json` ONLY from the release (the recipe is in
+  the module docstring). A capture key that grows past a few hundred kB gets a
+  SUMMARY (discrete-key digest + per-group counts and float sums), never a
+  dropped key.
+- **`tests/_helpers/readout_parity.py` is the one persisted-vs-live
+  comparison**, shared by the RO-1 unit file and the gate. It checks EVERY row
+  (series id, both roles, composed significance), not only the main metric's —
+  a guardrail row passed with any `method_config_id` before.
+- **A fixture constant is a column nobody tests.** Equal arms made SRM `False` /
+  `1.0` at every look of every fixture, so a snapshot writing constants passed;
+  the gate's SRM fixture enrolls late arrivals BETWEEN two runs (at daily
+  cadence a look's gate is the cohort as of the run that computed it).
+- **`FINAL` hides a delete that never ran** whenever the rewrite keeps every
+  key. `clickhouse_driver` drops a `datetime` parameter's fraction, so a
+  `computed_at < %(c)s` delete compared against the truncated second and,
+  within one second, removed nothing — real, fixed in
+  `database/clickhouse_manager._bind`. Any new delete or filter on a version stamp is
+  covered by that binding; a test of one must pin both writes inside one second
+  and count physical rows (`test_first_run_clickhouse.py`'s RO-4 leg).
+- **"Equals a fresh rewrite" is only an oracle for the INCREMENTAL path.** Four
+  of the staleness scenarios rewrite, which is the oracle's own path; each
+  scenario asserts its mode and that a decision field (not the digest) moved.
