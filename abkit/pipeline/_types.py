@@ -190,6 +190,9 @@ class RunOutcome:
     #: m18 RO-1: what the ``readout`` step did to the persisted snapshot, as
     #: one line (``None`` when the step did not run).
     readout: str | None = None
+    #: m18 RO-2: complete looks written to ``_ab_cohort_looks`` (``None`` when
+    #: the run never loaded the cohort).
+    cohort_looks: int | None = None
 
 
 @dataclass(frozen=True)

@@ -10,6 +10,7 @@ from __future__ import annotations
 from abkit.database.tables import (
     INTERNAL_TABLES,
     TABLE_AA_RUNS,
+    TABLE_COHORT_LOOKS,
     TABLE_EXPERIMENTS,
     TABLE_EXPOSURES,
     TABLE_NOTIFY_STATES,
@@ -196,6 +197,7 @@ class TestTableRegistry:
             TABLE_NOTIFY_STATES,
             TABLE_READOUTS,
             TABLE_ROLLUPS,
+            TABLE_COHORT_LOOKS,
         }
 
     def test_factories_produce_valid_models(self):
@@ -213,6 +215,7 @@ class TestTableRegistry:
             TABLE_NOTIFY_STATES,
             TABLE_READOUTS,
             TABLE_ROLLUPS,
+            TABLE_COHORT_LOOKS,
         }
         for name, factory in INTERNAL_TABLES.items():
             model = factory()

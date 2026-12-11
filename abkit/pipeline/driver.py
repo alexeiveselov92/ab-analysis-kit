@@ -48,7 +48,6 @@ from abkit.compute.recompute_backend import RecomputeBackend
 from abkit.config.experiment_config import ExperimentConfig
 from abkit.config.metric_config import MetricConfig
 from abkit.config.project_config import ProjectConfig
-from abkit.core.exposure_counting import bucket_timestamps, count_stream
 from abkit.core.period_planner import backlog_seconds, last_due_cutoff, pending_cutoffs
 from abkit.database.internal_tables import InternalTablesManager
 from abkit.database.manager import BaseDatabaseManager
@@ -64,6 +63,7 @@ from abkit.pipeline._types import (
     StageCost,
 )
 from abkit.pipeline.analyze import analyze_cutoff, comparison_alpha, effective_alphas
+from abkit.pipeline.cohort_looks import live_count_stream, refresh_cohort_looks
 from abkit.pipeline.enrich import rows_for_cutoff
 from abkit.pipeline.readout_snapshot import refresh_readout_snapshot
 from abkit.pipeline.state import comparison_state_eligible, materialize_state
@@ -410,8 +410,14 @@ def run_experiment(
         outcome.exposures_loaded = sum(observed_counts.values())
         outcome.exposure_counts = dict(observed_counts)
 
+        # Every COMPLETE look (end_ts ≤ the watermark above), counted off the
+        # LIVE snapshot in both cohort modes — the per-look cohort table's input
+        # (m18 RO-2) and, in direct mode, the sub-day gate's.
+        variants = list(experiment.assignment.variants)
+        looks = [c.end_ts for c in grid.cutoffs if c.end_ts <= watermark_ts]
+        live_stream = live_count_stream(snapshot, looks, variants)
+
         # ── SRM gate: blocking-but-non-dropping (§5.4) ───────────────────────
-        # Sub-day evaluates every COMPLETE look (end_ts ≤ the watermark above).
         srm_by_cutoff: dict[datetime, SrmResult] | None = None
         if experiment.is_sub_day():
             # Sub-day: a dense cadence peeks the χ² hard gate dozens of times a
@@ -422,18 +428,17 @@ def run_experiment(
             # §6.5); the run headline is the latest complete look's running
             # verdict. The gate is NOT gated by demotion — counts/SRM stay
             # visible even where inference is withheld (§6.1(4)).
-            looks = [c.end_ts for c in grid.cutoffs if c.end_ts <= watermark_ts]
-            variants = list(experiment.assignment.variants)
             if copy_enabled:
+                # The gate reads the persisted copy here — a pre-existing
+                # departure from "SRM measures the live source" that the m18
+                # per-look table does NOT repeat; changing the GATE would move
+                # verdicts (m18 D4), so it is a named follow-up.
                 stream = tables.get_exposure_count_stream(experiment.name, looks, variants)
             else:
-                # direct mode: the persisted copy does not exist — bucket the
-                # in-memory snapshot through the SAME core.exposure_counting
+                # direct mode: the persisted copy does not exist — the live
+                # snapshot, bucketed through the SAME core.exposure_counting
                 # math the mixin uses (one bisect implementation, WP4 step 4)
-                per_variant = bucket_timestamps(
-                    ((variant, ts) for variant, ts, _ in snapshot.by_unit.values()), variants
-                )
-                stream = count_stream(per_variant, looks, variants)
+                stream = live_stream
             look_results = sequential_multinomial_srm(stream, experiment.assignment.expected_split)
             srm_by_cutoff = dict(zip(looks, look_results, strict=True))
             srm = (
@@ -462,6 +467,11 @@ def run_experiment(
         if srm.srm_flag:
             log(f"SRM   {experiment.name}: {srm.describe()}")
             outcome.warnings.append(srm.describe())
+
+        # ── the per-look cohort (m18 RO-2): descriptive, never the gate ──────
+        with _stage_cost(outcome, manager, "load"):
+            cohort = refresh_cohort_looks(tables, experiment, looks, live_stream)
+        outcome.cohort_looks = cohort.looks
 
         # ── STATE: per-(unit, day) moment materialization (m9 WP3) ───────────
         # The write half of the incremental engine (WP4's IncrementalBackend

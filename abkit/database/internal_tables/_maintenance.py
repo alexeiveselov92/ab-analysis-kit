@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from abkit.database.internal_tables._base import _InternalTablesBase
 from abkit.database.tables import (
+    TABLE_COHORT_LOOKS,
     TABLE_EXPERIMENTS,
     TABLE_EXPOSURES,
     TABLE_NOTIFY_STATES,
@@ -41,6 +42,7 @@ EXPERIMENT_KEYED_TABLES: tuple[str, ...] = (
     TABLE_NOTIFY_STATES,
     TABLE_READOUTS,
     TABLE_ROLLUPS,
+    TABLE_COHORT_LOOKS,
 )
 
 
