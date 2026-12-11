@@ -168,6 +168,9 @@ class TestSchemaMigration:
 POST_0_7_0_CATALOG_COLUMNS = (
     "contrasts",  # m13 STAT-1b (0.8.0)
     "control",  # m14 DEC-1 (0.9.0)
+    "stabilization_days",  # m18 RO-3 (0.11.0)
+    "guardrail_policy",  # m18 RO-3
+    "guardrail_correction",  # m18 RO-3
 )
 
 #: Kept as the old name for the assertions that name the STAT-1b column alone.
@@ -235,6 +238,10 @@ class TestCatalogSchemaMigration:
         # NULL, not a default: no literal could be right for a per-experiment
         # variant name, and NULL is the honest reading of a pre-0.9.0 row
         assert row["control"] is None
+        # m18 RO-3: NULL, not a default — "written before 0.11.0", which is
+        # not the same claim as the default knob value
+        for column in ("stabilization_days", "guardrail_policy", "guardrail_correction"):
+            assert row[column] is None, column
 
     def test_the_next_run_writes_the_declared_family(self, backend):
         """The other half of the same defect: the writer's field whitelist."""
@@ -330,7 +337,7 @@ def _catalog_placeholder(column: str):
         return True
     if column in ("data_lag_seconds",):
         return 0
-    if column in ("alpha",):
+    if column in ("alpha", "stabilization_days"):
         return 0.05
     return "legacy"
 

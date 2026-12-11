@@ -56,6 +56,19 @@ class PairOutcome:
     warnings: list[str]
 
 
+def effective_guardrail_correction(experiment: ExperimentConfig, project: ProjectConfig) -> str:
+    """The guardrail tier's declaration, resolved experiment → project.
+
+    Shared by the alphas below and the ``_ab_experiments`` column (m18 RO-3),
+    so BI cannot read a policy the run did not apply. The read-time family
+    (``readout._untiered_metrics``) resolves the same way, and also takes a
+    missing project (a notebook call).
+    """
+    if experiment.guardrail_correction is not None:
+        return experiment.guardrail_correction
+    return project.statistics.guardrail_correction
+
+
 def effective_alphas(experiment: ExperimentConfig, project: ProjectConfig) -> TwoTierAlphas:
     """The inspectable two-tier scheme (declarative-config §6).
 
@@ -85,11 +98,7 @@ def effective_alphas(experiment: ExperimentConfig, project: ProjectConfig) -> Tw
         if experiment.correction is not None
         else project.statistics.correction
     )
-    guardrail_correction = (
-        experiment.guardrail_correction
-        if experiment.guardrail_correction is not None
-        else project.statistics.guardrail_correction
-    )
+    guardrail_correction = effective_guardrail_correction(experiment, project)
     groups = len(experiment.assignment.variants)
     guardrails_untiered = guardrail_correction == "none"
     non_main = sum(

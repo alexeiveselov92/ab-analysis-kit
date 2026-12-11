@@ -63,7 +63,12 @@ from abkit.pipeline._types import (
     RunOutcome,
     StageCost,
 )
-from abkit.pipeline.analyze import analyze_cutoff, comparison_alpha, effective_alphas
+from abkit.pipeline.analyze import (
+    analyze_cutoff,
+    comparison_alpha,
+    effective_alphas,
+    effective_guardrail_correction,
+)
 from abkit.pipeline.cohort_looks import live_count_stream, refresh_cohort_looks
 from abkit.pipeline.enrich import rows_for_cutoff
 from abkit.pipeline.readout_snapshot import refresh_readout_snapshot
@@ -322,6 +327,7 @@ def run_experiment(
                 path=str(experiment_path or ""),
                 effective_alpha=alphas.alpha,
                 effective_correction=correction,
+                effective_guardrail_correction=effective_guardrail_correction(experiment, project),
             )
         )
 

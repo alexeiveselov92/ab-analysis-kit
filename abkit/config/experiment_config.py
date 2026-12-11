@@ -1057,12 +1057,14 @@ class ExperimentConfig(BaseModel):
         path: str = "",
         effective_alpha: float | None = None,
         effective_correction: str | None = None,
+        effective_guardrail_correction: str | None = None,
     ) -> dict[str, Any]:
         """The flat ``_ab_experiments`` row (JSON fields canonical).
 
-        ``effective_alpha``/``effective_correction`` are the project-resolved
-        values the pipeline actually runs with (an unset experiment field
-        falls back to the project default — the caller resolves).
+        ``effective_alpha``/``effective_correction``/
+        ``effective_guardrail_correction`` are the project-resolved values the
+        pipeline actually runs with (an unset experiment field falls back to
+        the project default — the caller resolves).
         """
         return {
             "experiment": self.name,
@@ -1105,6 +1107,15 @@ class ExperimentConfig(BaseModel):
             "contrasts": self.contrasts,
             "sequential_enabled": self.sequential.enabled,
             "sequential_scheme": self.sequential.scheme,
+            # m18 RO-3: the readout's inputs, so a BI reader of `_ab_readouts`
+            # can see the rules a verdict was decided under.
+            "stabilization_days": self.readout.stabilization_days,
+            "guardrail_policy": self.readout.guardrail_policy,
+            "guardrail_correction": (
+                effective_guardrail_correction
+                if effective_guardrail_correction is not None
+                else self.guardrail_correction
+            ),
             "comparisons": json_dumps_sorted(
                 [
                     {
@@ -1113,6 +1124,11 @@ class ExperimentConfig(BaseModel):
                         "is_guardrail": c.is_guardrail,
                         "method": c.method.name,
                         "method_config_id": c.method.method_config_id,
+                        # m18 RO-3: per comparison, hence here rather than a
+                        # column. `min_effect` is null when undeclared (no
+                        # FLAT verdict is possible then).
+                        "desired_direction": c.desired_direction,
+                        "min_effect": c.min_effect,
                     }
                     for c in self.comparisons
                 ]
