@@ -18,6 +18,7 @@ from synthetic_ab import METRICS, PROJECT, START, SyntheticWarehouse, seed_all_e
 from abkit.config import ExperimentConfig
 from abkit.database.internal_tables import InternalTablesManager
 from abkit.pipeline import PipelineStep, run_experiment
+from abkit.pipeline.cohort_looks import cohort_look_records
 
 NOW = datetime(2024, 7, 20)
 TTEST = {"name": "t-test", "params": {"test_type": "relative"}}
@@ -176,14 +177,64 @@ class TestEachLookDescribesItsOwnCohort:
         )
 
 
+def test_a_saturated_e_process_is_stored_as_null_not_inf():
+    # 20000 vs 10000 sends the running log Bayes factor past ~709, where the
+    # e-value is inf — which MySQL refuses, failing every later run
+    experiment = _experiment(["control", "treatment"], cadence="12h", data_lag="1h")
+    look = datetime(2024, 7, 2)
+    (control, treatment) = cohort_look_records(
+        experiment, [look], [{"control": 20000, "treatment": 10000}]
+    )
+    for row in (control, treatment):
+        assert row["e_value"] is None and row["srm_flag"] is True
+        assert row["srm_pvalue"] == 0.0
+
+
 class TestTheSnapshotFollowsTheGrid:
-    def test_a_look_that_left_the_grid_is_deleted(self):
+    def test_a_look_that_left_the_grid_is_deleted_in_one_statement(self, monkeypatch):
         arms = ["control", "treatment"]
         warehouse, tables = _store(arms)
         _run(warehouse, tables, _experiment(arms))
         shorter = _experiment(arms, horizon_ts="2024-07-06")
+        deletes: list[str] = []
+        real = warehouse.delete_rows
+
+        def spy(table, *args, **kwargs):
+            if "_ab_cohort_looks" in table:
+                deletes.append(table)
+            return real(table, *args, **kwargs)
+
+        monkeypatch.setattr(warehouse, "delete_rows", spy)
         _run(warehouse, tables, shorter)
         assert sorted(_by_look(tables)) == [c.end_ts for c in shorter.grid().cutoffs]
+        # three looks left; one statement, not one ClickHouse mutation each
+        assert len(deletes) == 1
+
+    def test_only_complete_looks_are_written_and_a_raised_lag_deletes_nothing(self):
+        arms = ["control", "treatment"]
+        warehouse, tables = _store(arms)
+        now = datetime(2024, 7, 5, 12)
+        experiment = _experiment(arms)
+        _run(warehouse, tables, experiment, now_utc=now)
+        complete = [c.end_ts for c in experiment.grid().cutoffs if c.end_ts <= now]
+        assert sorted(_by_look(tables)) == complete
+        assert len(complete) < len(experiment.grid().cutoffs)
+        # a look still in the grid but no longer complete did not LEAVE it
+        _run(warehouse, tables, _experiment(arms, data_lag="3d"), now_utc=now)
+        assert sorted(_by_look(tables)) == complete
+
+    def test_a_failed_write_keeps_the_results_and_the_readout(self, monkeypatch):
+        arms = ["control", "treatment"]
+        warehouse, tables = _store(arms)
+
+        def crash(*_args, **_kwargs):
+            raise RuntimeError("connection lost")
+
+        monkeypatch.setattr(tables, "save_cohort_looks", crash)
+        failed = run_experiment(_experiment(arms), METRICS, PROJECT, warehouse, tables, now_utc=NOW)
+        assert failed.status == "failed" and "connection lost" in failed.error
+        assert tables.load_results("looks")
+        assert all(tables.load_readout_snapshot("looks"))
 
     def test_an_arm_that_left_is_deleted(self):
         warehouse, tables = _store(["control", "treatment", "x"])
@@ -206,7 +257,7 @@ class TestTheSnapshotFollowsTheGrid:
         def crash(*_args, **_kwargs):
             raise RuntimeError("connection lost")
 
-        monkeypatch.setattr(tables, "delete_cohort_looks", crash)
+        monkeypatch.setattr(tables, "delete_cohort_looks_before", crash)
         failed = run_experiment(shorter, METRICS, PROJECT, warehouse, tables, now_utc=NOW)
         assert failed.status == "failed"
         monkeypatch.undo()

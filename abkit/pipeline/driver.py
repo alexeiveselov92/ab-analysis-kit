@@ -39,6 +39,7 @@ import math
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from time import perf_counter
@@ -468,10 +469,12 @@ def run_experiment(
             log(f"SRM   {experiment.name}: {srm.describe()}")
             outcome.warnings.append(srm.describe())
 
-        # ── the per-look cohort (m18 RO-2): descriptive, never the gate ──────
-        with _stage_cost(outcome, manager, "load"):
-            cohort = refresh_cohort_looks(tables, experiment, looks, live_stream)
-        outcome.cohort_looks = cohort.looks
+        # The per-look cohort (m18 RO-2) is COUNTED here, beside the gate, and
+        # WRITTEN last: a descriptive table must not be able to cost the run
+        # its `_ab_results` rows (the SRM-flagged ones the gate exists to
+        # write) or its readout snapshot — which a write here, ahead of
+        # COMPUTE, did (review, reproduced).
+        cohort_write = _CohortWrite(looks, live_stream, [c.end_ts for c in grid.cutoffs])
 
         # ── STATE: per-(unit, day) moment materialization (m9 WP3) ───────────
         # The write half of the incremental engine (WP4's IncrementalBackend
@@ -511,6 +514,7 @@ def run_experiment(
         if PipelineStep.COMPUTE not in steps:
             if PipelineStep.READOUT in steps:
                 _refresh_readout(experiment, project, manager, tables, outcome, log)
+            _write_cohort_looks(tables, manager, experiment, outcome, cohort_write)
             _release_completed(tables, experiment, outcome)
             return outcome
 
@@ -804,6 +808,7 @@ def run_experiment(
             _refresh_readout(experiment, project, manager, tables, outcome, log)
         else:
             outcome.warnings.append(READOUT_SKIPPED_NOTE)
+        _write_cohort_looks(tables, manager, experiment, outcome, cohort_write)
 
     except BaseException as exc:
         # Record the failure on the lock row BEFORE propagating; Ctrl+C /
@@ -819,6 +824,32 @@ def run_experiment(
 
     _release_completed(tables, experiment, outcome)
     return outcome
+
+
+@dataclass(frozen=True)
+class _CohortWrite:
+    """What the LOAD/SRM stage counted for ``_ab_cohort_looks``, held until the end."""
+
+    looks: list[datetime]  # the complete looks — written
+    stream: list[dict[str, int]]
+    grid_looks: list[datetime]  # every cutoff of the grid — kept
+
+
+def _write_cohort_looks(
+    tables: InternalTablesManager,
+    manager: BaseDatabaseManager,
+    experiment: ExperimentConfig,
+    outcome: RunOutcome,
+    write: _CohortWrite,
+) -> None:
+    """The m18 RO-2 write. A failure still fails the run — a snapshot that
+    silently stopped updating is the M18 failure mode — but only after the
+    results and the readout snapshot have landed."""
+    with _stage_cost(outcome, manager, "load"):
+        refresh = refresh_cohort_looks(
+            tables, experiment, write.looks, write.stream, write.grid_looks
+        )
+    outcome.cohort_looks = refresh.looks
 
 
 def _release_completed(

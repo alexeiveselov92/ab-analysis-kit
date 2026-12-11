@@ -8,8 +8,8 @@ Every run INSERTs every complete look × declared arm, so the grain a run
 keeps is replaced by key (``ReplacingMergeTree(computed_at)`` on ClickHouse,
 the version-guarded upsert on PostgreSQL/MySQL). A grain a run does NOT
 rewrite — a look that left the grid, an arm that left ``variants`` — goes
-through a DELETE, issued after the insert and only when the stored key set
-holds one. The stored key set is read from the table itself on every run, so a
+through ONE delete of everything older than this run's ``computed_at``, issued
+after the insert and only when the stored key set holds such a grain. The stored key set is read from the table itself on every run, so a
 run that died between the insert and the delete leaves a stale key the next
 run still sees and removes (the m18 RO-1 review lesson: the state a run trusts
 must cover every grain a crash can leave behind).
@@ -17,7 +17,6 @@ must cover every grain a crash can leave behind).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
@@ -71,25 +70,15 @@ class _CohortLooksMixin(_InternalTablesBase):
         full_table_name = self._manager.get_full_table_name(TABLE_COHORT_LOOKS, use_internal=True)
         return self._manager.insert_batch(full_table_name, data, conflict_strategy="ignore")
 
-    def delete_cohort_looks(
-        self, experiment: str, looks: Iterable[datetime] = (), variants: Iterable[str] = ()
-    ) -> None:
-        """Drop whole looks and whole arms that left the grid — rare, one statement each."""
+    def delete_cohort_looks_before(self, experiment: str, computed_at: datetime) -> None:
+        """Drop every row older than *computed_at* — one statement, whatever left."""
         full_table_name = self._manager.get_full_table_name(TABLE_COHORT_LOOKS, use_internal=True)
-        for look in sorted(looks):
-            self._manager.delete_rows(
-                full_table_name,
-                "experiment = %(e)s AND end_ts = %(t)s",
-                {"e": experiment, "t": look},
-                sync=True,
-            )
-        for variant in sorted(variants):
-            self._manager.delete_rows(
-                full_table_name,
-                "experiment = %(e)s AND variant = %(v)s",
-                {"e": experiment, "v": variant},
-                sync=True,
-            )
+        self._manager.delete_rows(
+            full_table_name,
+            "experiment = %(e)s AND computed_at < %(c)s",
+            {"e": experiment, "c": computed_at},
+            sync=True,
+        )
 
     def load_cohort_looks(self, experiment: str) -> list[dict[str, Any]]:
         """The experiment's rows, deduped and time-normalised (tests, the exit gate)."""

@@ -21,7 +21,8 @@ that machinery generalised, not new math.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import math
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -92,21 +93,34 @@ def cohort_look_records(
                     "units": int(counts.get(variant, 0)),
                     "expected_share": float(split[variant]),
                     "srm_kind": srm.kind if srm is not None else kind,
-                    "srm_pvalue": float(srm.pvalue) if srm is not None else None,
+                    "srm_pvalue": _finite(srm.pvalue) if srm is not None else None,
                     "srm_flag": bool(srm.srm_flag) if srm is not None else False,
-                    "e_value": (
-                        float(srm.e_value) if srm is not None and srm.e_value is not None else None
-                    ),
+                    "e_value": _finite(srm.e_value) if srm is not None else None,
                     "abkit_version": __version__,
                 }
             )
     return records
 
 
+def _finite(value: float | None) -> float | None:
+    """NaN/inf → NULL, the ``enrich._clean`` contract.
+
+    Not cosmetic: the e-process saturates to ``inf`` once its log Bayes factor
+    passes ~709 — an ordinary state for a grossly broken split, and a running
+    max, so every later look stays there — and MySQL refuses ``inf`` outright.
+    Unmapped, the experiment with the worst SRM is the one whose every run
+    fails. ``srm_pvalue = 0`` and ``srm_flag`` still say what happened.
+    """
+    if value is None or not math.isfinite(value):
+        return None
+    return float(value)
+
+
 @dataclass(frozen=True)
 class CohortLooksRefresh:
     looks: int
     rows: int
+    #: stored looks / arms that left the grid — removed by ONE delete
     removed_looks: int
     removed_variants: int
 
@@ -116,20 +130,31 @@ def refresh_cohort_looks(
     experiment: ExperimentConfig,
     looks: Sequence[datetime],
     stream: Sequence[Mapping[str, int]],
+    grid_looks: Collection[datetime],
 ) -> CohortLooksRefresh:
-    """Rewrite every complete look; then delete looks and arms that left the grid.
+    """Rewrite every complete look; drop what left the grid in ONE statement.
 
-    INSERT first, DELETE second, and the delete set is derived from the TABLE,
-    not from what this run wrote: a run that died in between leaves a stale key
-    the next run's read still finds.
+    *looks* are the complete looks (what is written); *grid_looks* every
+    cutoff of the current grid (what may stay). A stored look still in the grid
+    but no longer complete — a raised ``data_lag`` — is left alone (the RO-2
+    contract deletes only what LEFT the grid).
+
+    When something did leave, the delete is ``computed_at <`` this write's
+    stamp: every key the run keeps was just rewritten with a newer one, so one
+    statement removes every stale look and arm together. A per-look delete was
+    one synchronous ClickHouse mutation per look — 722 of them for an hourly
+    two-month experiment moved to a 2h cadence (review, reproduced). The
+    trigger is read from the TABLE, so a run that died between the insert and
+    the delete leaves a stale key the next run still finds.
     """
     records = cohort_look_records(experiment, looks, stream)
     stored_looks, stored_variants = tables.cohort_look_keys(experiment.name)
-    rows = tables.save_cohort_looks(records, tables.next_version_ts()) if records else 0
-    gone_looks = stored_looks - set(looks)
+    computed_at = tables.next_version_ts()
+    rows = tables.save_cohort_looks(records, computed_at) if records else 0
+    gone_looks = stored_looks - set(grid_looks)
     gone_variants = stored_variants - set(experiment.assignment.variants)
     if gone_looks or gone_variants:
-        tables.delete_cohort_looks(experiment.name, gone_looks, gone_variants)
+        tables.delete_cohort_looks_before(experiment.name, computed_at)
     return CohortLooksRefresh(
         looks=len(looks),
         rows=rows,
