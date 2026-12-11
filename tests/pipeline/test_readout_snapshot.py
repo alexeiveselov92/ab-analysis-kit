@@ -16,12 +16,12 @@ from __future__ import annotations
 
 import ast
 import json
-import math
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pytest
+from readout_parity import assert_snapshot_matches_live
 from synthetic_ab import METRICS, PROJECT, START, SyntheticWarehouse
 
 from abkit.config import ExperimentConfig, ProjectConfig
@@ -30,7 +30,6 @@ from abkit.notify.dispatch import load_experiment_readout
 from abkit.pipeline import PipelineStep, readout_snapshot, run_experiment
 from abkit.pipeline import readout as readout_module
 from abkit.pipeline.driver import READOUT_SKIPPED_NOTE
-from abkit.pipeline.readout import evaluate
 from abkit.pipeline.readout_snapshot import readout_config_id
 
 NOW = datetime(2024, 7, 20)
@@ -102,94 +101,6 @@ def _run(warehouse, tables, experiment, project=PROJECT, **kwargs):
     outcome = run_experiment(experiment, METRICS, project, warehouse, tables, **kwargs)
     assert outcome.status == "completed", outcome.error
     return outcome
-
-
-def _live_rows(experiment, tables) -> list[dict]:
-    """The live doors' row set, rebuilt here rather than imported."""
-    kept, _ = experiment.split_declared_rows(tables.load_results(experiment.name))
-    return kept
-
-
-def _close(a, b) -> bool:
-    if a is None or b is None:
-        return a is b
-    return math.isclose(float(a), float(b), rel_tol=1e-12, abs_tol=0.0)
-
-
-def assert_snapshot_matches_live(experiment, tables, project=PROJECT) -> int:
-    """Field-for-field, every look, against ``evaluate(rows ≤ look)``.
-
-    Returns the number of decisive main verdicts seen, so a caller can prove
-    the fixture was not all-INCONCLUSIVE (a parity check over one word is a
-    weak one).
-    """
-    rows = _live_rows(experiment, tables)
-    looks = sorted({row["end_ts"] for row in rows if _declared(experiment, row)})
-    readouts, rollups = tables.load_readout_snapshot(experiment.name)
-    assert looks, "the fixture computed nothing"
-    assert sorted({r["end_ts"] for r in rollups}) == looks
-    assert sorted({r["end_ts"] for r in readouts}) == looks
-
-    pairs = experiment.contrast_pairs()
-    config_id = readout_config_id(experiment, project)
-    decisive = 0
-    for look in looks:
-        live = evaluate(experiment, [r for r in rows if r["end_ts"] <= look], project=project)
-        at_look = {
-            (r["metric"], r["name_1"], r["name_2"]): r for r in readouts if r["end_ts"] == look
-        }
-        # the grain: every comparison × every declared pair, nothing else
-        assert set(at_look) == {(c.metric, *pair) for c in experiment.comparisons for pair in pairs}
-        for row in at_look.values():
-            assert row["readout_config_id"] == config_id
-        for verdict in live.verdicts:
-            row = at_look[(verdict.metric, verdict.name_1, verdict.name_2)]
-            assert row["comparison_role"] == "main"
-            assert row["pair_role"] == verdict.role
-            assert row["verdict"] == verdict.verdict
-            assert row["verdict_end_ts"] == verdict.end_ts
-            assert bool(row["judged"]) == verdict.judged
-            assert bool(row["family_divergence"]) == verdict.family_divergence
-            assert json.loads(row["rationale"]) == list(verdict.rationale)
-            assert json.loads(row["caveats"]) == list(verdict.caveats)
-            assert _close(row["pair_mde"], verdict.mde)
-            assert _close(row["min_effect"], verdict.min_effect)
-            if verdict.end_ts == look:
-                # an independent check of the per-row significance: the
-                # verdict's own `significant` is read off the same family at
-                # its latest row, so the two must agree whenever that row IS
-                # this look (NULL only when the row was not informative)
-                assert row["significant"] in (verdict.significant, None)
-                if row["significant"] is None:
-                    assert not verdict.significant
-            decisive += verdict.verdict != "INCONCLUSIVE"
-            for status in verdict.guardrails:
-                guard = at_look[(status.metric, verdict.name_1, verdict.name_2)]
-                assert guard["comparison_role"] == "guardrail"
-                assert bool(guard["guardrail_regressed"]) == status.regressed
-        persisted_rollups = {r["metric"]: r for r in rollups if r["end_ts"] == look}
-        assert set(persisted_rollups) == {r.metric for r in live.rollups}
-        for rollup in live.rollups:
-            row = persisted_rollups[rollup.metric]
-            assert row["leader"] == rollup.leader
-            assert row["separation"] == rollup.separation
-            for field in ("indistinguishable", "losers", "guardrail_regressed"):
-                assert json.loads(row[field]) == list(getattr(rollup, field)), field
-            assert json.loads(row["rationale"]) == list(rollup.rationale)
-            assert json.loads(row["caveats"]) == list(rollup.caveats)
-            assert bool(row["srm_flag"]) == live.srm_flag
-            assert _close(row["srm_pvalue"], live.srm_pvalue)
-            assert row["leaders_agree"] == live.leaders_agree
-            assert json.loads(row["warnings"]) == list(live.warnings)
-    return decisive
-
-
-def _declared(experiment, row) -> bool:
-    configured = {c.metric: c.method.method_config_id for c in experiment.comparisons}
-    return configured.get(row["metric"]) == row["method_config_id"] and (
-        row["name_1"],
-        row["name_2"],
-    ) in set(experiment.contrast_pairs())
 
 
 class TestPersistedEqualsLive:
