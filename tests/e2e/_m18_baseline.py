@@ -90,7 +90,7 @@ def declared_overrides() -> dict[str, Any]:
             "query": "SELECT user_id, variant, exposure_ts FROM assignments "
             "WHERE 1 = 1 {{ ab_added_filters }}",
             "variants": list(m14.TWO_ARMS),
-            "expected_split": {arm: 0.5 for arm in m14.TWO_ARMS},
+            "expected_split": dict.fromkeys(m14.TWO_ARMS, 0.5),
             "cohort_copy": {"enabled": True, "maturity_delay": "1d"},
         },
     }

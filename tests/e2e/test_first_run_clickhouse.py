@@ -321,6 +321,90 @@ def test_a_pre_m10_catalog_refuses_to_migrate_and_names_the_remedy(
     assert "start_date" in live and "start_ts" not in live
 
 
+#: The snapshot's ReplacingMergeTree keys (`tables.get_readouts_table_model` /
+#: `get_rollups_table_model`): two live versions of one key are what a reader
+#: must never see.
+SNAPSHOT_KEYS = {
+    "_ab_readouts": "metric, name_1, name_2, end_ts",
+    "_ab_rollups": "metric, end_ts",
+}
+
+
+def _snapshot_as_a_reader_sees_it(client, experiment: str) -> dict[str, tuple[int, int, int]]:
+    """Per table: rows under FINAL, keys holding more than one row, and how
+    many distinct write stamps survive — what BI's documented read returns."""
+    seen = {}
+    for table, key in SNAPSHOT_KEYS.items():
+        full = f"abkit_internal.{table}"
+        rows = client.execute(
+            f"SELECT count() FROM {full} FINAL WHERE experiment = %(e)s", {"e": experiment}
+        )[0][0]
+        doubled = client.execute(
+            f"SELECT count() FROM (SELECT {key}, count() AS n FROM {full} FINAL "
+            f"WHERE experiment = %(e)s GROUP BY {key} HAVING n > 1)",
+            {"e": experiment},
+        )[0][0]
+        stamps = client.execute(
+            f"SELECT uniqExact(computed_at) FROM {full} FINAL WHERE experiment = %(e)s",
+            {"e": experiment},
+        )[0][0]
+        seen[table] = (rows, doubled, stamps)
+    return seen
+
+
+def test_a_whole_rewrite_is_never_empty_or_doubled_on_a_real_server(
+    clickhouse, tmp_path, monkeypatch
+):
+    """m18 RO-4 leg 5: the whole rewrite is two statements — INSERT the new
+    snapshot, then DELETE every older row (a real mutation) — and a reader in
+    between must see the experiment once: not empty, and not twice. The
+    in-memory fake applies the delete instantly and has no FINAL to speak of;
+    this is the one place the claim meets the engine it is about."""
+    from abkit.database.internal_tables import InternalTablesManager
+    from abkit.pipeline import readout_snapshot
+
+    _, client, _ = _prepare_project(clickhouse, tmp_path, monkeypatch, "ro4")
+    experiment = "example_signup_test"
+    first = runner.invoke(cli_group(), ["run", "--select", experiment])
+    assert first.exit_code == 0, first.output
+    before = _snapshot_as_a_reader_sees_it(client, experiment)
+    for table, (rows, doubled, stamps) in before.items():
+        assert rows > 0 and doubled == 0 and stamps == 1, (table, before)
+
+    between: list[dict] = []
+    real_delete = InternalTablesManager.delete_readouts_before
+
+    def watched(self, name, computed_at):
+        between.append(_snapshot_as_a_reader_sees_it(client, name))
+        real_delete(self, name, computed_at)
+        between.append(_snapshot_as_a_reader_sees_it(client, name))
+
+    monkeypatch.setattr(InternalTablesManager, "delete_readouts_before", watched)
+    # a decision-code change: the identity moves and the step rewrites it all
+    monkeypatch.setattr(readout_snapshot, "READOUT_VERSION", readout_snapshot.READOUT_VERSION + 1)
+    rewrite = runner.invoke(cli_group(), ["run", "--select", experiment, "--steps", "readout"])
+    assert rewrite.exit_code == 0, rewrite.output
+    assert "readout: rewrote" in rewrite.output, rewrite.output
+
+    assert len(between) == 2, "the rewrite never reached its delete"
+    for snapshot in between:
+        assert snapshot == before, (snapshot, before)
+
+    # every surviving row is the NEW write, and the catalog names it
+    (catalog_id,) = client.execute(
+        # the catalog is a plain MergeTree upserted by delete + insert: no FINAL
+        "SELECT readout_config_id FROM abkit_internal._ab_experiments " "WHERE experiment = %(e)s",
+        {"e": experiment},
+    )[0]
+    for table in SNAPSHOT_KEYS:
+        ids = client.execute(
+            f"SELECT DISTINCT readout_config_id FROM abkit_internal.{table} FINAL "
+            "WHERE experiment = %(e)s",
+            {"e": experiment},
+        )
+        assert ids == [(catalog_id,)], (table, ids, catalog_id)
+
+
 def cli_group():
     from abkit.cli.main import cli
 
