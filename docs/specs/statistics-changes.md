@@ -337,8 +337,10 @@ the two schemes share one body and differ only in the adjuster.
   comparison), not the composed decision. It is not renamed — it is a published
   BI contract (data-contract §1, `docs/examples/bi/`) — but every document that
   called it "abkit's composed decision" now says what it is. Under a read-time
-  scheme the decision exists only at read time, which is why it is not persisted:
-  a stored copy would go stale the moment the family changed.
+  scheme the decision is a property of the family, which is why it is not on
+  `_ab_results`: a per-row copy would go stale the moment the family changed.
+  (Since m18 RO-1 it is persisted separately, as `_ab_readouts.significant`, in
+  a snapshot the `readout` step rewrites when the family moves.)
 - **A/A arbitration**: `abk validate --family-sweep` measures the composed family
   FWER/FDR and anchors Holm's budget at the members' level (α), like BH — under
   Holm a family measuring ≈Σα means the *methods* are miscalibrated, which is

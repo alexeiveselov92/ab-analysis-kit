@@ -273,7 +273,8 @@ recomputed at every read. Two consequences: a verdict may legitimately differ
 from the interval stored beside it (one-directional — a band excluding zero
 under a verdict that declines to call it; the pair carries a caveat when it
 happens), and `_ab_results.reject` is the **pre-family** flag, not the composed
-decision, which is never persisted. `none` disables correction. See `.claude/rules/ab-analysis-kit/experiments.md`
+decision — that one is `_ab_readouts.significant`, written per look by the
+`readout` step. `none` disables correction. See `.claude/rules/ab-analysis-kit/experiments.md`
 for `is_main_metric` / `is_guardrail` on the comparison, and `validate.md` for how
 the calibration chip reads the effective alpha.
 

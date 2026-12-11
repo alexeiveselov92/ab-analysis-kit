@@ -1,6 +1,10 @@
 ---
 paths:
   - "abkit/pipeline/readout.py"
+  - "abkit/pipeline/readout_snapshot.py"
+  - "abkit/database/internal_tables/_readouts.py"
+  - "tests/pipeline/test_readout_snapshot.py"
+  - "docs/specs/m18-implementation-plan.md"
   - "abkit/reporting/**"
   - "abkit/tuning/**"
   - "abkit/notify/**"
@@ -384,3 +388,77 @@ paths:
   moves. The dashboard's missing SRM culprit stays a STRUCTURAL exception (its row
   has no cohort counts, and the `_ab_exposures` table `get_exposure_counts()`
   reads is only maintained in copy mode).
+
+### M18 RO-1 facts an assistant must know (the readout snapshot)
+
+- **`_ab_readouts`/`_ab_rollups` are `evaluate()` written down, never a second
+  decision.** The snapshot at look `t` is `evaluate(rows with end_ts ≤ t)` over
+  `readout_snapshot.readout_input_rows` — the ONE definition of the row set,
+  which `notify.dispatch.load_experiment_readout` (and so MCP `get_readout`)
+  now calls too. The rows are cut at the look in LOAD order, because that is
+  what a live door hands `evaluate()`. `significant` comes from
+  `readout.composed_significance_by_row`, which shares `_build_sig_map`; it is
+  cutoff-local, so one call over all rows serves every look.
+- **The parity test compares against an INDEPENDENT live call**, never against
+  `look_records` — `tests/pipeline/test_readout_snapshot.py` rebuilds the row
+  set from `load_results` + `split_declared_rows` itself. Its parity helper also
+  returns the count of decisive verdicts and the test asserts it is non-zero: a
+  first fixture at 90 units per arm was all INCONCLUSIVE ("insufficient data"),
+  and field-for-field parity over one word proves little.
+- **What a run rewrites is decided from PERSISTED state** (RO-1(c)): a stored
+  `readout_config_id` that differs, or an empty snapshot ⇒ whole rewrite
+  (insert, then delete the experiment's rows with an older `computed_at`);
+  otherwise re-evaluate from `L0`, the earliest look whose digest moved,
+  appeared or vanished; nothing moved ⇒ nothing written. The rollup rows carry
+  the digest and are written AFTER the readouts — the commit marker, so a crash
+  between the two inserts re-evaluates.
+- **The digest is CUMULATIVE** (`count|max(created_at)` over every
+  `_ab_results` row with `end_ts ≤` the look) — an as-built strengthening of
+  the design's per-`end_ts` digest. An orphaned series whose cutoffs are not
+  snapshot looks (another cadence) still feeds the orphaned-series warning at
+  every later look; a digest over each look's own rows misses both its insert
+  and its `abk clean`. Pinned by
+  `test_a_row_between_looks_still_moves_the_later_looks`. (Attributing each row
+  to the NEXT look instead is equivalent under "re-evaluate from the minimum" —
+  a mutation probe of that shape stays green, correctly.)
+- **`readout_config_id` is composed ONLY in `readout_snapshot.readout_config_id`**
+  (the m9 `state_series_key` lesson) and covers ORDER — a treatment reorder
+  under `vs_control` keeps the pair set but moves the verdict order and the
+  rollup tie-break. `READOUT_VERSION` (in `readout.py`) covers a change to the
+  decision code itself: **bump it in any PR that changes what `evaluate()`
+  answers** — a rationale string included — or the snapshot keeps the old
+  answer until something else moves. The roster gate at the bottom of the test
+  file AST-walks `readout.py` for attributes read off config-holding names and
+  fails on one it has not classified; it is proven to bite on a hostile source.
+- **The driver gained a readout-only path** (`--steps readout`): lock, catalog
+  upsert, READOUT, release — no cohort, no SRM — and the `COMPUTE not in steps`
+  early return falls through to READOUT when selected. READOUT is
+  experiment-level under `--metric` (a BH family spans metrics). A run that
+  reaches COMPUTE without the step appends `READOUT_SKIPPED_NOTE` to
+  `outcome.warnings` (the channel that reaches the terminal). A READOUT failure
+  fails the run — deliberately not fail-soft (RO-1(f)).
+- **`readout_snapshot_state` reads BOTH tables, and the rollups alone were the
+  review's reproduced hole.** A whole rewrite overwrites EVERY rollup key
+  whenever the main metrics stay, while readout grains that left the declared
+  set (a narrowed `contrasts`, a dropped secondary/guardrail) are superseded by
+  nothing and go only through the rewrite's delete — so a run that died before
+  that delete left rollups reading current and the dropped pair's rows under the
+  old identity forever (both review lenses found it independently). The state
+  now also takes `DISTINCT (end_ts, readout_config_id)` from `_ab_readouts`: a
+  foreign identity forces a rewrite, and a readouts-only look (a write that died
+  between the inserts) reads as moved, or vanished. A look whose rollup rows
+  disagree reads as moved too.
+- **`READOUT_VERSION` must also move for decision code OUTSIDE `readout.py`** —
+  `stats.correction.composed_significance`, `stats.power`'s MDE solvers, the
+  methods' `ParamSpec` defaults `pair_mde` reads. A method's own numbers are
+  covered by its `ALGORITHM_VERSION` (it reaches `method_config_id`).
+- **The roster gate DERIVES config-holding names** (parameters annotated with a
+  config type, then loop/comprehension targets and assigned collections to a
+  fixpoint) and reports full attribute chains, `getattr`, and a config passed to
+  a function another module defines. Its first draft matched `Name.attr` over a
+  fixed name list, and the review walked five bypasses past it
+  (`experiment.readout.new_knob`, `project.statistics.alpha`,
+  `getattr(experiment, …)`, a new parameter name, nested params). Every
+  classification in `COVERED` must name an `IDENTITY_CASES` entry that moves
+  the id (or say `exempt:`), so classifying without hashing fails too.
+

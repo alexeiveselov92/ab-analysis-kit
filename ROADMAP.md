@@ -1150,7 +1150,7 @@ the code and cuts the WPs.
   extra and a container image. The design session takes it as the starting
   point and records where abkit must differ.
 
-### M18 — the readout in the warehouse → `0.11.0` 📋 planned (added 2026-12-07; design session 2026-12-10)
+### M18 — the readout in the warehouse → `0.11.0` 🚧 in progress (added 2026-12-07; design session 2026-12-10; RO-1 ✅)
 **Design contract: [m18-implementation-plan.md](docs/specs/m18-implementation-plan.md)** — RO-0 ran
 2026-12-10; four decisions signed off (D1 a snapshot, no archive; D2 one table per
 grain — `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`; D3 every comparison with
@@ -1196,11 +1196,18 @@ semantics, not a flag on this one.
   read-time family under BH/Holm persisted as the COMPOSED decision beside the
   pre-family `reject` (which stays what it is — D12); the m17 doors keep reading
   `evaluate()` live, so a test must pin the two equal.
-- **RO-1 — `_ab_readouts`.** Verdict, rationale, caveats, role, the rollup
+- **RO-1 — `_ab_readouts`.** ✅ **Shipped** (`_ab_readouts` + `_ab_rollups` +
+  the `readout` step; as built in the plan's RO-1 block). Verdict, rationale, caveats, role, the rollup
   (leader, separation), the guardrail outcome, significance after a read-time
   correction — written by `abk run` after COMPUTE through `readout.evaluate()`
   (nothing re-derived: the m11/m12 discipline). Experiment-keyed, so `abk clean
-  --orphaned-experiments` purges it.
+  --orphaned-experiments` purges it. As-built deltas: the change digest is
+  CUMULATIVE over rows up to each look (a per-look digest misses an orphaned
+  series on another cadence); the stored state reads BOTH tables (the review
+  reproduced a rewrite that died before its delete leaving a dropped pair's
+  rows forever when only the rollups were read); the row-set definition lives
+  in `readout_snapshot.readout_input_rows`, which `load_experiment_readout`
+  now calls.
 - **RO-2 — per-arm unit counts and SRM as of each look.** Today the counts live
   only in the HTML report and one whole-cohort SRM p-value is copied onto every
   row of a run; a launch-validation view ("groups not skewed") needs them per

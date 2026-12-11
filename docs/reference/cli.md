@@ -109,7 +109,7 @@ state → compute → persist.
 
 ```bash
 abk run [--select <exp>]... [--exclude <sel>]... [--metric <m>] \
-        [--steps validate,plan,load,state,compute] \
+        [--steps validate,plan,load,state,compute,readout] \
         [--from TS] [--to TS] [--full-refresh] [--resync-cohort] [--workers N] \
         [--report [PATH]] [--notify] [--force] [--profile NAME]
 ```
@@ -119,7 +119,7 @@ abk run [--select <exp>]... [--exclude <sel>]... [--metric <m>] \
 | `--select`, `-s` | all experiments | Experiment selector (repeatable) |
 | `--exclude` | — | Selectors to remove from the selection (same forms) |
 | `--metric` | every declared comparison | Recompute only this metric's comparison(s) |
-| `--steps` | `validate,plan,load,state,compute` | Comma-separated pipeline steps |
+| `--steps` | `validate,plan,load,state,compute,readout` | Comma-separated pipeline steps |
 | `--from` | — | Full-refresh window start (with `--full-refresh`) |
 | `--to` | — | Full-refresh window end, exclusive (with `--full-refresh`) |
 | `--full-refresh` | off | Re-open already-computed cutoffs in `[--from, --to)` and recompute |

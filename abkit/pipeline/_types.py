@@ -16,6 +16,9 @@ class PipelineStep(str, Enum):
     LOAD = "load"
     STATE = "state"
     COMPUTE = "compute"
+    #: m18 RO-1: persist ``readout.evaluate()`` per look into ``_ab_readouts`` /
+    #: ``_ab_rollups``. Reads ``_ab_results`` only, so it can run alone.
+    READOUT = "readout"
 
     @classmethod
     def parse(cls, steps: str) -> list[PipelineStep]:
@@ -184,6 +187,9 @@ class RunOutcome:
     stage_costs: dict[str, StageCost] = field(default_factory=dict)
     #: PERF-1: what this run learned about the m9 additive read path.
     additive: AdditiveReadStatus = field(default_factory=AdditiveReadStatus)
+    #: m18 RO-1: what the ``readout`` step did to the persisted snapshot, as
+    #: one line (``None`` when the step did not run).
+    readout: str | None = None
 
 
 @dataclass(frozen=True)

@@ -456,12 +456,22 @@ def run_run(
                 ]
                 if PipelineStep.STATE in parsed_steps:
                     children.insert(1, f"state days: {outcome.state_days_materialized}")
+                if set(parsed_steps) <= {
+                    PipelineStep.VALIDATE,
+                    PipelineStep.PLAN,
+                    PipelineStep.READOUT,
+                }:
+                    # `--steps readout`: no cohort was loaded and nothing was
+                    # planned — three zeros would read as a broken run
+                    children = []
+                if outcome.readout is not None:
+                    children.append(f"readout: {outcome.readout}")
                 if cost_report:
                     # m9 WP5: the evidence for the incremental-reads
                     # default-flip decision. Counters are always collected;
                     # this flag only prints them.
                     children.append("cost:")
-                    for stage in ("load", "state", "compute"):
+                    for stage in ("load", "state", "compute", "readout"):
                         cost = outcome.stage_costs.get(stage)
                         if cost is not None:
                             children.append(f"  {stage}: {cost.describe()}")

@@ -408,6 +408,116 @@ def get_notify_states_table_model() -> TableModel:
     )
 
 
+#: The three stamps every readout-snapshot row carries (m18 §0.4(2)). A
+#: consumer that cannot call abkit tells a snapshot computed under another
+#: configuration (``readout_config_id``) or by another release
+#: (``abkit_version``) from the current one; ``computed_at`` is ONE value per
+#: write, shared by every row it wrote, and is the ReplacingMergeTree version.
+def _snapshot_stamps() -> list[ColumnDefinition]:
+    return [
+        ColumnDefinition("readout_config_id", "String", max_length=64),
+        ColumnDefinition("abkit_version", "String", max_length=32),
+        ColumnDefinition("computed_at", "DateTime64(3, 'UTC')"),
+    ]
+
+
+def get_readouts_table_model() -> TableModel:
+    """``_ab_readouts`` — abkit's decision per comparison × declared pair × look (m18 RO-1).
+
+    The readout ``readout.evaluate()`` issues over the rows with ``end_ts ≤``
+    the look, persisted so a consumer that only reads the warehouse shows the
+    product's decision instead of re-deriving one from p-values. A SNAPSHOT,
+    not an archive (m18 D1): ``abk run`` rewrites every look whose inputs or
+    configuration moved, so a row never describes a configuration that is no
+    longer the experiment's.
+
+    Every comparison gets a row (D3), main or not; the verdict columns are
+    filled for MAIN comparisons only and ``guardrail_regressed`` for guardrails
+    only. Numbers already on ``_ab_results`` (effect, bounds, p, alpha) are not
+    copied: ``(experiment, metric, name_1, name_2, method_config_id, end_ts)``
+    joins exactly, and a second copy is a second thing to keep equal.
+
+    ``significant`` is the COMPOSED decision after the read-time family
+    (BH/Holm) — NULL when the row is absent at this look or not informative.
+    ``_ab_results.reject`` stays the PRE-family flag (m13 D12).
+    """
+    return TableModel(
+        columns=[
+            ColumnDefinition("experiment", "String", max_length=MAX_EXPERIMENT_NAME_LENGTH),
+            ColumnDefinition("metric", "String", max_length=MAX_METRIC_NAME_LENGTH),
+            ColumnDefinition("name_1", "String", max_length=MAX_VARIANT_NAME_LENGTH),
+            ColumnDefinition("name_2", "String", max_length=MAX_VARIANT_NAME_LENGTH),
+            ColumnDefinition("end_ts", "DateTime64(3, 'UTC')"),  # the LOOK, = _ab_results.end_ts
+            ColumnDefinition("method_config_id", "String", max_length=64),
+            ColumnDefinition(
+                "comparison_role", "String", max_length=16
+            ),  # main|secondary|guardrail
+            ColumnDefinition("pair_role", "String", max_length=16),  # vs_control|treatment_pair
+            ColumnDefinition("significant", "Nullable(Bool)", nullable=True),
+            # main comparisons only
+            ColumnDefinition("verdict", "Nullable(String)", nullable=True, max_length=16),
+            ColumnDefinition("verdict_end_ts", "Nullable(DateTime64(3, 'UTC'))", nullable=True),
+            ColumnDefinition("judged", "Nullable(Bool)", nullable=True),
+            ColumnDefinition("family_divergence", "Nullable(Bool)", nullable=True),
+            ColumnDefinition("rationale", "Nullable(String)", nullable=True),  # JSON array
+            ColumnDefinition("caveats", "Nullable(String)", nullable=True),  # JSON array
+            ColumnDefinition("pair_mde", "Nullable(Float64)", nullable=True),
+            ColumnDefinition("min_effect", "Nullable(Float64)", nullable=True),
+            # guardrail comparisons only
+            ColumnDefinition("guardrail_regressed", "Nullable(Bool)", nullable=True),
+            *_snapshot_stamps(),
+        ],
+        primary_key=["experiment", "metric", "name_1", "name_2", "end_ts"],
+        engine="ReplacingMergeTree(computed_at)",
+        order_by=["experiment", "metric", "name_1", "name_2", "end_ts"],
+        version_column="computed_at",
+    )
+
+
+def get_rollups_table_model() -> TableModel:
+    """``_ab_rollups`` — one main metric's arm-level summary per look (m18 RO-1).
+
+    ``MetricRollup`` verbatim (arrays as canonical JSON), plus the
+    experiment-level readout fields DENORMALISED onto every main metric's row:
+    ``srm_flag``/``srm_pvalue`` (the readout's SRM gate view, read off the
+    rows' own stamps), ``leaders_agree`` and ``warnings``. Every experiment has
+    a main metric, so every look has at least one row here.
+
+    ``input_digest`` is what ``abk run`` compares to decide which looks to
+    re-evaluate: ``count|max(created_at)`` over EVERY ``_ab_results`` row of
+    the experiment with ``end_ts ≤`` this look (every method_config_id and
+    pair). Cumulative on purpose: the readout at a look reads every earlier
+    row, so a row deleted at an earlier look that is not itself a snapshot look
+    (an orphaned series pruned by ``abk clean``) must still move it.
+    """
+    return TableModel(
+        columns=[
+            ColumnDefinition("experiment", "String", max_length=MAX_EXPERIMENT_NAME_LENGTH),
+            ColumnDefinition("metric", "String", max_length=MAX_METRIC_NAME_LENGTH),
+            ColumnDefinition("end_ts", "DateTime64(3, 'UTC')"),
+            ColumnDefinition(
+                "leader", "Nullable(String)", nullable=True, max_length=MAX_VARIANT_NAME_LENGTH
+            ),
+            ColumnDefinition("separation", "String", max_length=16),
+            ColumnDefinition("indistinguishable", "String"),  # JSON array
+            ColumnDefinition("losers", "String"),  # JSON array
+            ColumnDefinition("guardrail_regressed", "String"),  # JSON array
+            ColumnDefinition("rationale", "String"),  # JSON array
+            ColumnDefinition("caveats", "String"),  # JSON array
+            ColumnDefinition("srm_flag", "Bool"),
+            ColumnDefinition("srm_pvalue", "Nullable(Float64)", nullable=True),
+            ColumnDefinition("leaders_agree", "Nullable(Bool)", nullable=True),
+            ColumnDefinition("warnings", "String"),  # JSON array
+            ColumnDefinition("input_digest", "String", max_length=64),
+            *_snapshot_stamps(),
+        ],
+        primary_key=["experiment", "metric", "end_ts"],
+        engine="ReplacingMergeTree(computed_at)",
+        order_by=["experiment", "metric", "end_ts"],
+        version_column="computed_at",
+    )
+
+
 # Table names as constants
 TABLE_EXPERIMENTS = "_ab_experiments"
 TABLE_EXPOSURES = "_ab_exposures"
@@ -416,6 +526,8 @@ TABLE_RESULTS = "_ab_results"
 TABLE_AA_RUNS = "_ab_aa_runs"
 TABLE_TASKS = "_ab_tasks"
 TABLE_NOTIFY_STATES = "_ab_notify_states"
+TABLE_READOUTS = "_ab_readouts"
+TABLE_ROLLUPS = "_ab_rollups"
 
 # Map of table names to model factories
 INTERNAL_TABLES = {
@@ -426,6 +538,8 @@ INTERNAL_TABLES = {
     TABLE_AA_RUNS: get_aa_runs_table_model,
     TABLE_TASKS: get_tasks_table_model,
     TABLE_NOTIFY_STATES: get_notify_states_table_model,
+    TABLE_READOUTS: get_readouts_table_model,
+    TABLE_ROLLUPS: get_rollups_table_model,
 }
 
 

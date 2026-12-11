@@ -21,11 +21,13 @@ only* — it told us what an analyst needs to see and how they decide. The `_ab_
 schema is designed from scratch to support that decision logic with plain SQL,
 owing nothing to the old table shapes.
 
-There are seven internal tables:
+There are nine internal tables:
 
 | Table | Engine | Primary key | What it is |
 |---|---|---|---|
 | [`_ab_results`](#_ab_results--the-bi-contract) | `ReplacingMergeTree(created_at)` | `(experiment, metric, name_1, name_2, method_config_id, end_ts)` | The BI contract — one row per comparison per cutoff. |
+| [`_ab_readouts`](#_ab_readouts--_ab_rollups--the-decision-per-look) | `ReplacingMergeTree(computed_at)` | `(experiment, metric, name_1, name_2, end_ts)` | The decision per comparison × arm pair × look — written by the `readout` step. |
+| [`_ab_rollups`](#_ab_readouts--_ab_rollups--the-decision-per-look) | `ReplacingMergeTree(computed_at)` | `(experiment, metric, end_ts)` | The per-main-metric rollup + the experiment-level readout fields, per look. |
 | [`_ab_exposures`](#_ab_exposures--the-assignment-cohort-copy-optional) | `ReplacingMergeTree(loaded_at)` | `(experiment, unit_id)` | The persisted assignment cohort — **optional, copy-mode only** (`assignment.cohort_copy.enabled: true`); absent by default. |
 | [`_ab_tasks`](#_ab_tasks--run-locks) | `MergeTree` | `(experiment, scope, process_type)` | Run locks + idempotency. |
 | [`_ab_aa_runs`](#_ab_aa_runs--the-aa-validation-audit-trail) | `ReplacingMergeTree(created_at)` | `(experiment, run_id)` | `abk validate` A/A audit trail. |
@@ -67,7 +69,7 @@ path.
 
 ### Last-writer-wins dedup — read with the grain
 
-Five of the tables use `ReplacingMergeTree(<version_column>)`. On ClickHouse a
+Seven of the tables use `ReplacingMergeTree(<version_column>)`. On ClickHouse a
 background merge collapses rows that share a primary key, keeping the one with
 the largest version — but that merge is **asynchronous**, so a naive `SELECT *`
 can transiently return more than one row per key. Every version stamp comes from
@@ -85,7 +87,7 @@ previous write) so the "latest" is always unambiguous.
 
 The version column per table: `created_at` (`_ab_results`, `_ab_aa_runs`),
 `loaded_at` (`_ab_exposures`), `version` (`_ab_unit_state`), `updated_at`
-(`_ab_notify_states`). The plain
+(`_ab_notify_states`), `computed_at` (`_ab_readouts`, `_ab_rollups`). The plain
 `MergeTree` tables (`_ab_tasks`, `_ab_experiments`) maintain uniqueness through
 their write protocol (atomic claim / synchronous upsert), not a version merge.
 
@@ -230,10 +232,118 @@ reference line are **derived in your query**, not stored. Metric *descriptions*
 are **not** stored here — they live in `_ab_experiments` / metric YAML and are
 joined by BI, so there is one source of truth. Corrections that are applied at
 read time — Benjamini-Hochberg and Holm, and the verdict WIN/LOSE/FLAT/
-INCONCLUSIVE logic — are **not** persisted: compute-time rows deliberately carry
-the raw effective alpha, and the verdict is recomputed at render. Two-tier
+INCONCLUSIVE logic — are **not** on this table: compute-time rows deliberately
+carry the raw effective alpha, and a verdict is a property of the whole series
+and family, not of one row. The decision per look lives in
+[`_ab_readouts` + `_ab_rollups`](#_ab_readouts--_ab_rollups--the-decision-per-look). Two-tier
 Bonferroni *is* reflected here: main metrics and secondary metrics land at
 different `alpha` values.
+
+---
+
+## `_ab_readouts` + `_ab_rollups` — the decision, per look
+
+The verdict every abkit surface shows — WIN/LOSE/FLAT/INCONCLUSIVE, the
+composed significance under a read-time family, the per-metric rollup — is a
+function of the persisted `_ab_results` rows and the readout config, not a
+column of them (a row cannot carry a property of its whole family, and a frozen
+verdict would not follow a `stabilization_days` edit). Since `0.11.0` the
+pipeline's **`readout` step** writes that function's answer down, per look, so a
+consumer that reads only the warehouse — a BI tool, a notebook, a scheduled
+digest — sees the same decision as `abk run --report`, the dashboard and
+`get_readout`, without reimplementing it.
+
+**What a row is.** The readout *as of look `t`* is exactly what
+`readout.evaluate()` answers over the rows with `end_ts ≤ t` — every row the
+live doors read (all `method_config_id`s, so the orphaned-series warning is
+included; minus arm pairs the config no longer declares). Each look of the
+series gets its own rows, so the history of the decision is queryable: when did
+this experiment first read WIN, and did it stay there?
+
+**When it is written.** The `readout` step runs after `compute` (it is in the
+default `--steps`) and alone as `abk run --steps readout`, which reads
+`_ab_results` only — no cohort, no fact query — and is how you backfill a
+concluded experiment after upgrading. Which looks a run rewrites is decided from
+PERSISTED state: every snapshot row carries `readout_config_id` (a hash of every
+config input the readout reads, plus a code version), and each rollup row
+carries `input_digest` (the row count and newest `created_at` of the
+experiment's `_ab_results` up to that look). A changed identity rewrites the
+whole snapshot; otherwise the step re-evaluates from the earliest look whose
+digest moved, appeared or vanished, and does nothing when none did. So rows
+written by a run without the step, rows `abk clean` deleted, and a readout-knob
+edit that changes no row are all picked up by the next run that includes it. A
+failed snapshot write fails the run (the `_ab_results` rows it computed stay);
+under `--notify` that means the `error` notice, not a readout message.
+
+**Read with `FINAL`.** Both tables are `ReplacingMergeTree(computed_at)`: an
+incremental refresh inserts new versions of the keys it re-evaluated, and a
+plain `SELECT` on ClickHouse can see both versions until the background merge.
+Dedup as for every other versioned table (above). `computed_at` is one value per
+refresh, so all rows a refresh wrote share it.
+
+### `_ab_readouts` — one row per comparison × declared pair × look
+
+**Engine** `ReplacingMergeTree(computed_at)` · **PK**
+`(experiment, metric, name_1, name_2, end_ts)`
+
+Every comparison gets rows — main, secondary and guardrail — for every declared
+arm pair, at every look, whether or not the pair has a result row at that look.
+
+| Column | Type | Filled for | Meaning |
+|---|---|---|---|
+| `experiment`, `metric`, `name_1`, `name_2` | `String` | all | The comparison and its arm pair. |
+| `end_ts` | `DateTime64(3,'UTC')` | all | The look this readout is as of — equal to `_ab_results.end_ts`. |
+| `method_config_id` | `String` | all | The comparison's current identity — join onto `_ab_results` on the full key to get the effect, bounds, p and alpha (they are not copied here). |
+| `comparison_role` | `String` | all | `main` \| `secondary` \| `guardrail`. |
+| `pair_role` | `String` | all | `vs_control` (a ship decision) \| `treatment_pair` (evidence about two treatments — a WIN on `(B, C)` means C beat B, never "ship C"). |
+| `significant` | `Nullable(Bool)` | all | The COMPOSED decision at this look after the read-time family (`benjamini_hochberg`/`holm`); equal to the CI rule under compute-time schemes. NULL when the pair has no informative row at this look. `_ab_results.reject` stays the pre-family flag. |
+| `verdict` | `Nullable(String)` | main | `WIN` \| `LOSE` \| `FLAT` \| `INCONCLUSIVE`. |
+| `verdict_end_ts` | `Nullable(DateTime64(3,'UTC'))` | main | The row the verdict rests on — earlier than `end_ts` when the pair has no row at this look. |
+| `judged` | `Nullable(Bool)` | main | The decision rules ran (false under a failed SRM gate, pre-horizon, or a demoted look). |
+| `family_divergence` | `Nullable(Bool)` | main | The read-time family overturned the per-row `reject`. |
+| `rationale`, `caveats` | `Nullable(String)` | main | Canonical JSON arrays — the readout's own words. |
+| `pair_mde`, `min_effect` | `Nullable(Float64)` | main | The pair's MDE as the FLAT rule reads it (fixed-interval) and the declared threshold. |
+| `guardrail_regressed` | `Nullable(Bool)` | guardrail | The regression check the main verdicts for this pair consulted. |
+| `readout_config_id` | `String` | all | The identity this row was written under. |
+| `abkit_version` | `String` | all | The abkit that wrote it. |
+| `computed_at` | `DateTime64(3,'UTC')` | all | Version column — one value per refresh. |
+
+### `_ab_rollups` — one row per main metric × look
+
+**Engine** `ReplacingMergeTree(computed_at)` · **PK** `(experiment, metric, end_ts)`
+
+The per-main-metric rollup (`MetricRollup`) plus the experiment-level readout
+fields, denormalised onto every main metric's row. Every experiment has a main
+metric, so every look has at least one row here.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `experiment`, `metric`, `end_ts` | `String`/`DateTime64(3,'UTC')` | The main metric and the look. |
+| `leader` | `Nullable(String)` | The arm that beat the control (NULL when none did). |
+| `separation` | `String` | `separated` \| `co_leaders` \| `untested` \| `no_leader`. |
+| `indistinguishable`, `losers`, `guardrail_regressed` | `String` | Canonical JSON arrays of arm names. |
+| `rationale`, `caveats` | `String` | Canonical JSON arrays. |
+| `srm_flag`, `srm_pvalue` | `Bool`, `Nullable(Float64)` | The SRM gate as the readout read it from the rows. |
+| `leaders_agree` | `Nullable(Bool)` | Whether every main metric names the same leader (NULL with one main metric). |
+| `warnings` | `String` | The readout's warnings (JSON array) — e.g. an orphaned result series. |
+| `input_digest` | `String` | What the look was computed from (row count \| newest `created_at`); the step's change detector. |
+| `readout_config_id`, `abkit_version`, `computed_at` | | The stamps, as above. |
+
+**The latest decision per experiment** (ClickHouse):
+
+```sql
+SELECT r.experiment, r.metric, r.name_1, r.name_2, r.verdict, r.rationale,
+       res.effect, res.left_bound, res.right_bound
+FROM abkit_internal._ab_readouts AS r FINAL
+JOIN abkit_internal._ab_results AS res FINAL
+  ON  res.experiment = r.experiment AND res.metric = r.metric
+  AND res.name_1 = r.name_1 AND res.name_2 = r.name_2
+  AND res.method_config_id = r.method_config_id
+  AND res.end_ts = r.verdict_end_ts
+WHERE r.comparison_role = 'main'
+  AND r.end_ts = (SELECT max(end_ts) FROM abkit_internal._ab_rollups FINAL
+                  WHERE experiment = r.experiment)
+```
 
 ---
 
@@ -504,11 +614,11 @@ Moment columns unused by a given column set stay `0`.
 
 | Command | Effect on `_ab_*` |
 |---|---|
-| `abk run` | Claims/releases the `_ab_tasks` lock; upserts `_ab_experiments`; writes `_ab_results`. With `--notify`, reads and writes `_ab_notify_states` (the verdict-change dedup). Reads `_ab_results` for the planner anti-join. With `assignment.cohort_copy.enabled: true` only, appends incrementally to `_ab_exposures` (or rebuilds it with `--resync-cohort`); the no-copy default never touches that table. |
+| `abk run` | Claims/releases the `_ab_tasks` lock; upserts `_ab_experiments`; writes `_ab_results`; the `readout` step (default) then refreshes `_ab_readouts` + `_ab_rollups` from `_ab_results`. With `--notify`, reads and writes `_ab_notify_states` (the verdict-change dedup). Reads `_ab_results` for the planner anti-join. With `assignment.cohort_copy.enabled: true` only, appends incrementally to `_ab_exposures` (or rebuilds it with `--resync-cohort`); the no-copy default never touches that table. |
 | `abk validate` | Claims its own `_ab_tasks` lock (`process_type=validate`); writes `_ab_aa_runs`. With `--notify`, reads and writes its sentinel row in `_ab_notify_states`. Never writes `_ab_exposures` — a placebo split is in-memory only. |
 | `abk explore` | Read-only over `_ab_results`; reads `_ab_aa_runs` for the calibration chip (Auto mode can write `_ab_aa_runs`). |
 | `abk plan` | Read-only pre-launch sizing — no internal-table writes. |
-| `abk clean` | Prunes orphaned result series (`delete_results`) and, with `--orphaned-experiments`, purges every experiment-keyed table (`_ab_experiments`, `_ab_exposures`, `_ab_results`, `_ab_tasks`, `_ab_notify_states`). Never touches `_ab_aa_runs` or `_ab_unit_state`. |
+| `abk clean` | Prunes orphaned result series (`delete_results`) and, with `--orphaned-experiments`, purges every experiment-keyed table (`_ab_experiments`, `_ab_exposures`, `_ab_results`, `_ab_tasks`, `_ab_notify_states`, `_ab_readouts`, `_ab_rollups`). Pruning a result series does not rewrite the snapshot itself — the next `abk run` (or `--steps readout`) notices the deleted rows and re-evaluates the looks after them. Never touches `_ab_aa_runs` or `_ab_unit_state`. |
 | `abk unlock` | Force-clears a stale/held `_ab_tasks` lock. |
 | `abk init` / `abk init-claude` | Scaffold files only — no database access. |
 

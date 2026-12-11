@@ -36,10 +36,13 @@ Every `abk run` executes three stages per experiment:
    ratio-delta, bootstrap) at each planned cutoff, gates SRM, and writes rows to
    `_ab_results` (the BI contract). Idempotent: already-computed cutoffs are
    skipped (anti-join on `end_ts`, honoring `data_lag`).
-3. **readout** — recomputes the WIN / LOSE / FLAT / INCONCLUSIVE verdict at
-   render time from `_ab_results` (never persisted), applies two-tier alpha and
-   the SRM/horizon gates. Emitted by `abk run --report`, `abk explore`, and
-   `abk dashboard` (one row per experiment, plus the same report on demand).
+3. **readout** — the WIN / LOSE / FLAT / INCONCLUSIVE verdict, a function of
+   `_ab_results` and the readout config (two-tier alpha, the read-time family,
+   the SRM/horizon gates) — never a column of `_ab_results`. The `readout` step
+   (in the default `--steps`; `--steps readout` alone backfills) persists it per
+   look to `_ab_readouts` + `_ab_rollups` for BI; `abk run --report`,
+   `abk explore` and `abk dashboard` (one row per experiment, plus the same
+   report on demand) compute the same answer live.
 
 Run a subset of stages with `--steps` (e.g. `abk run --steps validate` is the
 **config lint** — do not confuse it with `abk validate`, the A/A matrix).

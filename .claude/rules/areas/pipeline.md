@@ -263,7 +263,8 @@ paths:
   old fallbacks.
 - **WP3 (shipped): the STATE stage is wired, write-only.**
   `PipelineStep.STATE` sits between LOAD and COMPUTE (`--steps state`
-  supported; the `abk run` default is `validate,plan,load,state,compute`).
+  supported; the `abk run` default was `validate,plan,load,state,compute`
+  — m18 RO-1 appended `readout`).
   `pipeline/state.py` renders each STATE-eligible metric per closed local
   day THROUGH the m8 factory backend (`RecomputeBackend.load_window` — never
   a hand-rolled cohort join, both modes parity-tested) and replaces the

@@ -506,9 +506,11 @@ Notes:
   --from … --to …` re-homogenises the series).
 - **`_ab_results.reject` is a pre-family flag**, not the composed decision
   (data-contract §1). It stays as-is — a published BI contract — and is
-  documented as what it is. The family decision is not persisted at all: under a
-  read-time scheme it exists only at read time, and a stored copy would go stale
-  the moment a metric was added or the contrast set narrowed.
+  documented as what it is. The family decision is not on `_ab_results`: under a
+  read-time scheme it is a property of the family, and a per-row copy would go
+  stale the moment a metric was added or the contrast set narrowed. Since m18
+  RO-1 the `readout` step persists it as `_ab_readouts.significant`, in a
+  snapshot rewritten whenever the family or its inputs move.
 - `abk plan` sizes at the raw alpha under a read-time scheme and **says so** in
   its header: the decision threshold depends on the family's p-values, so the
   level printed there is the interval's, not the decision's.

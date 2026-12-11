@@ -601,7 +601,8 @@ def build_report_payload(
         "verdicts": [_verdict_to_payload(v) for v in readout.verdicts],
         # m14 DEC-3: the read-time arm-level summary, one per main metric (D2),
         # composed by the readout FROM the verdicts above — nothing here
-        # recomputes a statistic, and it is persisted nowhere (D10). Present
+        # recomputes a statistic; the `readout` step persists the same object
+        # per look in `_ab_rollups` (m18 RO-1), never this payload. Present
         # (and single-candidate) at two arms too, so the shape is uniform; the
         # renderer draws the cross-arm affordances only at 3+ arms.
         "rollups": [rollup.to_dict() for rollup in readout.rollups],
