@@ -518,6 +518,47 @@ def get_rollups_table_model() -> TableModel:
     )
 
 
+def get_cohort_looks_table_model() -> TableModel:
+    """``_ab_cohort_looks`` — exposed units per arm and the SRM, as of each look (m18 RO-2).
+
+    One row per experiment × complete look × declared arm. ``units`` counts the
+    arm's units first exposed BEFORE the look's ``end_ts`` (the exclusive edge
+    the metric windows use), read off the LIVE validated cohort in both cohort
+    modes — never the persisted copy, which trails live by the open bucket +
+    ``maturity_delay`` (the m8 rule: SRM measures the source).
+
+    The look's SRM is denormalised onto every arm row: the chi-square test on
+    that look's counts at daily-or-coarser cadence (``srm_kind = 'chi2'``,
+    ``e_value`` NULL), the running anytime-valid e-process at sub-day
+    (``'sequential_multinomial'``). **Descriptive, never a gate** (m18 D4):
+    ``_ab_results.srm_flag`` is what blocks a verdict, and at daily cadence it
+    tests the cohort through RUN time, not through the look — the two p-values
+    differ at essentially every look by design.
+
+    A snapshot like ``_ab_readouts``: every run rewrites every complete look,
+    and a look or arm that left the grid is deleted.
+    """
+    return TableModel(
+        columns=[
+            ColumnDefinition("experiment", "String", max_length=MAX_EXPERIMENT_NAME_LENGTH),
+            ColumnDefinition("end_ts", "DateTime64(3, 'UTC')"),  # the LOOK, = _ab_results.end_ts
+            ColumnDefinition("variant", "String", max_length=MAX_VARIANT_NAME_LENGTH),
+            ColumnDefinition("units", "UInt64"),
+            ColumnDefinition("expected_share", "Float64"),
+            ColumnDefinition("srm_kind", "String", max_length=32),
+            ColumnDefinition("srm_pvalue", "Nullable(Float64)", nullable=True),
+            ColumnDefinition("srm_flag", "Bool"),
+            ColumnDefinition("e_value", "Nullable(Float64)", nullable=True),
+            ColumnDefinition("abkit_version", "String", max_length=32),
+            ColumnDefinition("computed_at", "DateTime64(3, 'UTC')"),
+        ],
+        primary_key=["experiment", "end_ts", "variant"],
+        engine="ReplacingMergeTree(computed_at)",
+        order_by=["experiment", "end_ts", "variant"],
+        version_column="computed_at",
+    )
+
+
 # Table names as constants
 TABLE_EXPERIMENTS = "_ab_experiments"
 TABLE_EXPOSURES = "_ab_exposures"
@@ -528,6 +569,7 @@ TABLE_TASKS = "_ab_tasks"
 TABLE_NOTIFY_STATES = "_ab_notify_states"
 TABLE_READOUTS = "_ab_readouts"
 TABLE_ROLLUPS = "_ab_rollups"
+TABLE_COHORT_LOOKS = "_ab_cohort_looks"
 
 # Map of table names to model factories
 INTERNAL_TABLES = {
@@ -540,6 +582,7 @@ INTERNAL_TABLES = {
     TABLE_NOTIFY_STATES: get_notify_states_table_model,
     TABLE_READOUTS: get_readouts_table_model,
     TABLE_ROLLUPS: get_rollups_table_model,
+    TABLE_COHORT_LOOKS: get_cohort_looks_table_model,
 }
 
 

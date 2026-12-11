@@ -16,7 +16,7 @@
 | Area file | Loads when a session touches | Holds |
 |---|---|---|
 | [areas/stats.md](areas/stats.md) | `abkit/stats/`, `abkit/validate/`, `abkit/planning/`, `readout.py`/`analyze.py`, their tests | M4 validate, M7 vectorization, M13 STAT-1…STAT-6 (corrections, intervals, the A/A sign column, the exit gate) |
-| [areas/pipeline.md](areas/pipeline.md) | `abkit/{pipeline,compute,loaders,core,config,database}/`, `tests/e2e/` | M2 pipeline, M8 cohort, M9 STATE/incremental, M10 timestamps, PERF-1, STAT-1b contrast set, DEC-1 control |
+| [areas/pipeline.md](areas/pipeline.md) | `abkit/{pipeline,compute,loaders,core,config,database}/`, `tests/e2e/` | M2 pipeline, M8 cohort, M9 STATE/incremental, M10 timestamps, PERF-1, STAT-1b contrast set, DEC-1 control, M18 RO-2 cohort per look |
 | [areas/decisions.md](areas/decisions.md) | `readout.py`, `abkit/{reporting,tuning,notify,validate,planning}/`, `web/src/` | M14 DEC-2…DEC-6 (pair verdicts, the rollup, every surface that reads them), M18 RO-1 (the readout snapshot in the warehouse) |
 | [areas/surfaces.md](areas/surfaces.md) | `abkit/{reporting,tuning,notify,cli}/`, `web/` | M3 report/explore, M11 dashboard, UI-1/UI-2 editor, M12 notifications |
 | [areas/serve.md](areas/serve.md) | `abkit/{control,serve,mcp,local}/`, `web/src/dashboard/`, the serve/mcp guides | M17 APP-1…APP-9 (control layer, MCP, `abk serve`, local path, writes, proposals, the web, the exit gate) |
@@ -131,6 +131,8 @@ abkit/
                          #   ✅ M18 RO-1: readout_snapshot (the `readout` step —
                          #   evaluate() per look → _ab_readouts/_ab_rollups,
                          #   readout_config_id + the digest rule);
+                         #   ✅ M18 RO-2: cohort_looks (per-arm units + SRM
+                         #   per look → _ab_cohort_looks, written last);
                          #   analyze, enrich, _types; worker pool;
                          #   ✅ M9 WP3: state (the write-only STATE stage)
   reporting/             # ✅ M3: builder (the §5.3 terse payload + verdicts;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abkit.database.internal_tables._aa_runs import _AaRunsMixin
+from abkit.database.internal_tables._cohort_looks import _CohortLooksMixin
 from abkit.database.internal_tables._experiments import _ExperimentsMixin
 from abkit.database.internal_tables._exposures import _ExposuresMixin
 from abkit.database.internal_tables._maintenance import _MaintenanceMixin
@@ -24,6 +25,7 @@ class InternalTablesManager(
     _TasksMixin,
     _NotifyStatesMixin,
     _ReadoutsMixin,
+    _CohortLooksMixin,
     _MaintenanceMixin,
 ):
     """High-level façade over a :class:`BaseDatabaseManager` for ``_ab_*`` tables.

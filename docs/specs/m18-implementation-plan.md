@@ -351,6 +351,34 @@ the look's SRM denormalised onto each arm row — `srm_kind`
   row has no cohort counts) gets its data source here; wiring the culprit onto
   the row is NOT in this WP — note it as a follow-up.
 
+**As built (RO-2)** — `abkit/pipeline/cohort_looks.py` (counting + records +
+the refresh), `abkit/database/internal_tables/_cohort_looks.py`; tests in
+`tests/pipeline/test_cohort_looks.py`. Deltas from the text above, each from
+the WP's review:
+
+- **Counted in the LOAD/SRM stage, WRITTEN last** — after COMPUTE and the
+  readout step, at both completed exits. Written where the text says, a
+  failing write (finding below, a transient error) aborted the run before
+  COMPUTE with zero `_ab_results` rows, including the SRM-flagged rows the gate
+  exists to write (reproduced). A failure still fails the run, as RO-1(f).
+- **What left the grid goes in ONE statement**: `computed_at <` this write's
+  stamp, issued only when the stored key set holds a look outside the CURRENT
+  GRID or an undeclared arm. A delete per look was one synchronous ClickHouse
+  mutation each — 722 for an hourly two-month experiment moved to a 2h cadence
+  (reproduced). The trigger is read from the table, so a crash between the
+  insert and the delete heals on the next run.
+- **"Left the grid" means the grid, not "no longer complete"**: a raised
+  `data_lag` keeps the now-incomplete looks' last counts (the write set is the
+  complete looks, the keep set every cutoff).
+- **A saturated e-value is NULL**: the e-process reaches `inf` once its log
+  Bayes factor passes ~709 — ordinary for a broken split, and a running max —
+  and MySQL refuses `inf`, so the experiment with the worst SRM failed every
+  run (reproduced). `srm_pvalue = 0` and `srm_flag` still say it.
+- **`srm_kind` is the code's own vocabulary**, `chi2` | `sequential_multinomial`
+  (`SrmResult.kind`), not the `chi_square` written above.
+- In direct mode the sub-day gate now reads the same `live_count_stream` the
+  table does (one computation, the same calls as before — byte-identical).
+
 ### RO-3 — the readout's inputs in `_ab_experiments`
 
 - New nullable columns `stabilization_days`, `guardrail_policy`, and the

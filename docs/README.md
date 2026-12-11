@@ -82,7 +82,8 @@ Every `abk run` executes three stages per experiment (architecture.md):
    correction, the read-time family and the SRM / horizon gates
    (data-contract-and-reporting §5). The `readout` step writes it per look to
    `_ab_readouts` + `_ab_rollups`, so any BI tool sees the decision itself, not
-   just the numbers; `abk run --report`, the `abk explore` cockpit and the
+   just the numbers (and each arm's units + the SRM per look go to
+   `_ab_cohort_looks`, the launch-validation view); `abk run --report`, the `abk explore` cockpit and the
    dashboard compute the same answer live.
 
 The statistical methods are **plugins** — twelve are registered today (`t-test`,
