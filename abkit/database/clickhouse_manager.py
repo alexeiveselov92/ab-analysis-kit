@@ -108,7 +108,7 @@ class ClickHouseDatabaseManager(BaseDatabaseManager):
         # Execute query with or without parameters
         started = time.perf_counter()
         if params:
-            result = self._client.execute(query, params, with_column_types=True)
+            result = self._client.execute(query, _bind(params), with_column_types=True)
         else:
             result = self._client.execute(query, with_column_types=True)
 
@@ -376,7 +376,7 @@ class ClickHouseDatabaseManager(BaseDatabaseManager):
         query = f"ALTER TABLE {table_name} DELETE WHERE {where_clause}"
         if sync:
             query += " SETTINGS mutations_sync = 1"
-        self._client.execute(query, params or {})
+        self._client.execute(query, _bind(params or {}))
         return 0
 
     @property
@@ -542,3 +542,24 @@ class ClickHouseDatabaseManager(BaseDatabaseManager):
         """Close ClickHouse connection."""
         if hasattr(self, "_client"):
             self._client.disconnect()
+
+
+def _bind(params: dict[str, Any]) -> dict[str, Any]:
+    """Keep the milliseconds of a naive datetime parameter.
+
+    ``clickhouse_driver`` renders a ``datetime`` parameter with
+    ``strftime('%Y-%m-%d %H:%M:%S')`` — the fraction is DROPPED. Every version
+    stamp abkit writes (``next_version_ts``) is millisecond-precise and two
+    writes routinely share a second, so ``computed_at < %(c)s`` compared against
+    the truncated second deleted nothing: a whole rewrite of the readout
+    snapshot or of ``_ab_cohort_looks`` left the previous write's rows behind
+    (m18 RO-4 review, reproduced on a real server). A string literal keeps the
+    fraction; ClickHouse parses it in the compared column's type and zone.
+    Whole-second values and aware datetimes are left to the driver unchanged.
+    """
+    bound: dict[str, Any] = {}
+    for name, value in params.items():
+        if isinstance(value, datetime) and value.tzinfo is None and value.microsecond:
+            value = value.isoformat(sep=" ", timespec="milliseconds")
+        bound[name] = value
+    return bound
