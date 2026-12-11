@@ -70,6 +70,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -151,6 +152,7 @@ ADDED_TWO_ARM = frozenset(
     # gate is one of the two that compare the catalog against a RELEASED row,
     # so a later addition has to be declared here or it fails the gate.
     | {f"_ab_experiments[].{key}" for key in RO3_CATALOG_VALUES}
+    | {"_ab_experiments[].readout_config_id"}
 )
 
 
@@ -218,7 +220,17 @@ ADDED_VALUES: dict[str, object] = {
 
 #: The two added paths whose value is a structure rather than a scalar, checked
 #: by their own assertions below (a literal here would be unreadable).
-ADDED_STRUCTURED = frozenset({"readout.rollups", "report.rollups", "dashboard_row.rollups"})
+ADDED_STRUCTURED = frozenset(
+    {
+        "readout.rollups",
+        "report.rollups",
+        "dashboard_row.rollups",
+        # m18 RO-3: a hash — its shape is asserted below, and its equality with
+        # `_ab_readouts.readout_config_id` in tests/pipeline/
+        # test_catalog_readout_inputs.py
+        "_ab_experiments[].readout_config_id",
+    }
+)
 
 
 # ─────────────────────────────────────────────────────────────── the comparator
@@ -457,6 +469,11 @@ class TestTwoArmByteCompatibility:
                 assert rollup["separation"] == "separated", (surface, rollup)
                 assert rollup["indistinguishable"] == [], (surface, rollup)
 
+    def test_the_catalog_carries_the_readout_identity(self, two_arm):
+        """The structured half for m18 RO-3's one hashed catalog addition."""
+        for row in two_arm["_ab_experiments"]:
+            assert re.fullmatch(r"[0-9a-f]{64}", row["readout_config_id"] or ""), row
+
     def test_the_cli_report_line_is_unchanged(self, golden):
         """``abk init && abk run --report`` through the real CLI. DEC-4 rewrote
         this line's verdict note at 3+ arms; at two arms it must still be the
@@ -471,7 +488,10 @@ class TestTwoArmByteCompatibility:
             scaffold["_ab_experiments"],
             golden["scaffold"]["_ab_experiments"],
             "scaffold/_ab_experiments",
-            added={"scaffold/_ab_experiments[].control"}
+            added={
+                "scaffold/_ab_experiments[].control",
+                "scaffold/_ab_experiments[].readout_config_id",
+            }
             | {f"scaffold/_ab_experiments[].{key}" for key in RO3_CATALOG_VALUES},
             values={
                 f"scaffold/_ab_experiments[].{key}": value

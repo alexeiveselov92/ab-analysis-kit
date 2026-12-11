@@ -88,7 +88,7 @@ class TestHappyPath:
             guardrail_correction="none",
         )
         payload["comparisons"][0].update(desired_direction="decrease", min_effect=0.02)
-        record = ExperimentConfig.model_validate(payload).catalog_record()
+        record = ExperimentConfig.model_validate(payload).catalog_record(readout_config_id="rid")
 
         assert record["stabilization_days"] == 3.5
         assert record["guardrail_policy"] == "warn"
@@ -96,6 +96,20 @@ class TestHappyPath:
         [entry] = json.loads(record["comparisons"])
         assert entry["desired_direction"] == "decrease"
         assert entry["min_effect"] == 0.02
+        assert record["readout_config_id"] == "rid"
+
+    @pytest.mark.parametrize(
+        "field", ["min_effect", "stabilization_days"], ids=["min_effect", "stabilization_days"]
+    )
+    def test_a_non_finite_readout_input_is_refused(self, field):
+        """`.inf` passes `gt=0` and then failed every run where it is serialized."""
+        payload = base_payload()
+        if field == "min_effect":
+            payload["comparisons"][0]["min_effect"] = float("inf")
+        else:
+            payload["readout"] = {"stabilization_days": float("inf")}
+        with pytest.raises(ValidationError, match="finite"):
+            ExperimentConfig.model_validate(payload)
 
 
 class TestCadenceValidation:

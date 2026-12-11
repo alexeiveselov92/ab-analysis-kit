@@ -42,6 +42,7 @@ class _ExperimentsMixin(_InternalTablesBase):
         "stabilization_days",
         "guardrail_policy",
         "guardrail_correction",
+        "readout_config_id",
         "comparisons",
         "path",
         "tags",

@@ -10,11 +10,14 @@ experiment that inherits.
 
 from __future__ import annotations
 
-from synthetic_ab import METRICS, PROJECT, SyntheticWarehouse
+from datetime import datetime
+
+from synthetic_ab import METRICS, PROJECT, SyntheticWarehouse, seed_all_events, seed_cohort
 
 from abkit.config import ExperimentConfig, ProjectConfig
 from abkit.database.internal_tables import InternalTablesManager
 from abkit.pipeline import PipelineStep, run_experiment
+from abkit.pipeline.readout_snapshot import readout_config_id
 
 
 def _experiment(**overrides) -> ExperimentConfig:
@@ -68,3 +71,39 @@ def test_an_experiment_override_wins_over_the_project():
     )
     row = _catalog_row(_experiment(guardrail_correction="inherit"), project)
     assert row["guardrail_correction"] == "inherit"
+
+
+def test_the_catalog_identity_says_whether_the_snapshot_follows_it():
+    """The catalog is upserted on EVERY run, the snapshot only by the `readout`
+    step — so a knob edit followed by a run without that step leaves the
+    catalog describing rules `_ab_readouts` was not decided under. The
+    identity column is how a BI reader sees that (review finding, reproduced)."""
+    warehouse = SyntheticWarehouse()
+    seed_cohort(warehouse)
+    seed_all_events(warehouse, days=8)
+    tables = InternalTablesManager(warehouse)
+    now = datetime(2024, 7, 20)
+
+    def run(experiment, **kwargs):
+        outcome = run_experiment(
+            experiment, METRICS, PROJECT, warehouse, tables, now_utc=now, **kwargs
+        )
+        assert outcome.status == "completed", outcome.error
+        return tables.get_experiment("catalog")["readout_config_id"]
+
+    def snapshot_ids() -> set[str]:
+        readouts, _ = tables.load_readout_snapshot("catalog")
+        return {row["readout_config_id"] for row in readouts}
+
+    first = _experiment()
+    catalog_id = run(first)
+    assert catalog_id == readout_config_id(first, PROJECT)
+    assert snapshot_ids() == {catalog_id}  # non-empty: the run wrote a snapshot
+
+    edited = _experiment(readout={"stabilization_days": 2.0})
+    skipped_id = run(edited, steps=[PipelineStep.LOAD, PipelineStep.COMPUTE])
+    assert skipped_id != catalog_id
+    assert snapshot_ids() == {catalog_id}  # stale, and now visibly so
+
+    assert run(edited, steps=[PipelineStep.READOUT]) == skipped_id
+    assert snapshot_ids() == {skipped_id}

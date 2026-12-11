@@ -1150,7 +1150,7 @@ the code and cuts the WPs.
   extra and a container image. The design session takes it as the starting
   point and records where abkit must differ.
 
-### M18 — the readout in the warehouse → `0.11.0` 🚧 in progress (added 2026-12-07; design session 2026-12-10; RO-1 ✅, RO-2 ✅)
+### M18 — the readout in the warehouse → `0.11.0` 🚧 in progress (added 2026-12-07; design session 2026-12-10; RO-1 ✅, RO-2 ✅, RO-3 ✅)
 **Design contract: [m18-implementation-plan.md](docs/specs/m18-implementation-plan.md)** — RO-0 ran
 2026-12-10; four decisions signed off (D1 a snapshot, no archive; D2 one table per
 grain — `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`; D3 every comparison with
@@ -1219,10 +1219,14 @@ semantics, not a flag on this one.
   look; a saturated e-value is NULL, because MySQL refuses `inf`; `srm_kind` uses
   the code's own `chi2`. Follow-ups named, not done: the sub-day copy-mode GATE
   still reads the persisted copy, and the dashboard's SRM culprit is not wired.
-- **RO-3 — the readout's inputs in `_ab_experiments`.** `desired_direction`,
-  `guardrail_policy`, `min_effect`, `stabilization_days` — the `comparisons` JSON
-  carries none of them today. Additive (`POST_0_7_0_CATALOG_COLUMNS` +
-  `_EXPERIMENT_FIELDS` + the emitter: the STAT-6 three-edit rule).
+- **RO-3 — the readout's inputs in `_ab_experiments`.** ✅ **Shipped**
+  (as built in the plan's RO-3 block). Four nullable columns
+  (`stabilization_days`, `guardrail_policy`, the effective
+  `guardrail_correction`, and `readout_config_id` — whether `_ab_readouts`
+  follows them) plus `desired_direction`/`min_effect` in each
+  `comparisons` JSON entry. Additive (`POST_0_7_0_CATALOG_COLUMNS` +
+  `_EXPERIMENT_FIELDS` + the emitter: the STAT-6 three-edit rule); the two
+  release-comparison gates (m13, m14) declare every addition with its value.
 - **RO-4 — exit gate + `0.11.0`.** Persisted readout == live `evaluate()` on
   every look, every surface; two-arm and multi-arm; both cohort modes; a
   reproduction against the `0.10.x` release for every table that existed.

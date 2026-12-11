@@ -104,6 +104,13 @@ def get_experiments_table_model() -> TableModel:
             ColumnDefinition(
                 "guardrail_correction", "Nullable(String)", nullable=True, max_length=16
             ),  # inherit|none
+            # The identity those inputs hash to (readout_snapshot.readout_config_id).
+            # The catalog is upserted on EVERY run, the snapshot only by the
+            # `readout` step — so after a run without it (or with it failing)
+            # the columns above describe rules `_ab_readouts` was not decided
+            # under. Equal to `_ab_readouts.readout_config_id` ⇔ the persisted
+            # verdicts follow the rules shown here.
+            ColumnDefinition("readout_config_id", "Nullable(String)", nullable=True, max_length=64),
             # canonical JSON summary; per comparison since RO-3 also
             # `desired_direction` and `min_effect` (a second grain as columns)
             ColumnDefinition("comparisons", "String"),

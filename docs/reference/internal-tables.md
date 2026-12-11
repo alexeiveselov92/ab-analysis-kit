@@ -566,10 +566,36 @@ path) to `_ab_results` from one source of truth. It is upserted once per run
 | `contrasts` | `String` | `all_pairs` \| `vs_control` — the family the alphas were divided by (m13 STAT-1b). `all_pairs` divides by `C(variants, 2)`, `vs_control` by `variants − 1` and writes only the control-vs-treatment pairs, so deriving the divisor from `variants` alone is wrong for a `vs_control` experiment. Added additively in `0.8.0` with `DEFAULT 'all_pairs'`, which is what every pre-`0.8.0` experiment's family was — an upgraded install picks it up on the next run, with no recreate. |
 | `sequential_enabled` | `Bool` | Sequential opt-in flag. |
 | `sequential_scheme` | `String` | Sequential scheme name. |
-| `comparisons` | `String` | Canonical JSON comparison summary. |
+| `stabilization_days` | `Nullable(Float64)` | `readout.stabilization_days` — the trailing elapsed-days window over which significance must persist before a verdict is called (m18 RO-3). |
+| `guardrail_policy` | `Nullable(String)` | `readout.guardrail_policy` — `block` (a regressed guardrail caps a WIN at INCONCLUSIVE) \| `warn` (the WIN stands with a loud caveat). |
+| `guardrail_correction` | `Nullable(String)` | The **effective** guardrail tier, resolved experiment → project the way the run applied it: `inherit` (guardrails share the corrected secondary budget) \| `none` (tested at the raw alpha and out of the family). |
+| `readout_config_id` | `Nullable(String)` | The readout identity of the config shown in this row — the hash of every input above. **Equal to `_ab_readouts.readout_config_id` ⇔ the persisted verdicts were decided under these rules.** The catalog is rewritten on every run, the snapshot only by the `readout` step, so after a run without that step (or with it failing) the two differ until the next full run. |
+| `comparisons` | `String` | Canonical JSON array, one entry per comparison: `metric`, `is_main_metric`, `is_guardrail`, `method`, `method_config_id`, and since `0.11.0` the two per-comparison readout inputs `desired_direction` (`increase` \| `decrease`) and `min_effect` (`null` when undeclared — then no FLAT verdict is possible). |
 | `path` | `String` | `experiments/<name>.yml`. |
 | `tags` | `String` | Canonical JSON array. |
 | `created_at`, `updated_at` | `DateTime64(3,'UTC')` | First-seen / last-write times. |
+
+**The readout's inputs (`0.11.0`, m18 RO-3).** The five settings `readout.evaluate()`
+reads besides the rows — `stabilization_days`, `guardrail_policy`,
+`guardrail_correction`, and per comparison `desired_direction` / `min_effect` —
+are here so a BI reader of `_ab_readouts` can see the rules a verdict was decided
+under, next to the verdict. They describe the CURRENT config, and the snapshot
+follows it only once the `readout` step has run — join on `readout_config_id` to
+know whether it has:
+
+```sql
+SELECT r.*, e.stabilization_days, e.guardrail_policy
+FROM _ab_readouts AS r FINAL
+JOIN _ab_experiments AS e ON e.experiment = r.experiment
+WHERE r.readout_config_id = e.readout_config_id   -- rows decided under these rules
+```
+
+An experiment with readout rows and none matching was last run without the
+`readout` step since a knob changed; `abk run --steps readout` brings it level.
+The four columns were
+added additively and are **nullable**, so an upgraded install gains them on the
+next run with no recreate; NULL means the row was written before `0.11.0`, and the
+next `abk run` (or `abk run --steps readout`) fills it in.
 
 ---
 

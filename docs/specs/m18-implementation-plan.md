@@ -391,6 +391,38 @@ the WP's review:
   (the DEC-1 lesson: a column missing from that set is never migration-tested).
   A defaulted `String` needs `max_length` (MySQL TEXT); nullable avoids it.
 
+**As built (RO-3)** — `catalog_record` (emitter), `tables.py` (model),
+`_ExperimentsMixin._EXPERIMENT_FIELDS` (whitelist), the driver passing
+`analyze.effective_guardrail_correction` (the one experiment → project
+resolution, now shared with `effective_alphas`); tests in
+`tests/pipeline/test_catalog_readout_inputs.py` (the effective value through a
+real run) and `tests/config/test_experiment_config.py` (every input on a
+NON-default value). Deltas:
+
+- **The two release-comparison gates had to learn the additions** — the m13
+  gate (vs `v0.7.0`) and the m14 gate (vs `v0.8.0`) both compare the catalog row
+  against a released capture, so a new column or JSON key fails them unless
+  declared. Each addition is declared WITH its value (the DEC-6 `ADDED_VALUES`
+  rule); the m14 comparator's JSON recursion now passes the declared values
+  down, which it did not before (no JSON key had been added since).
+- **The gates' fixtures declare no readout knob**, so there every added value is
+  a default — a constant-writing emitter would pass them. That is why the
+  non-default unit test exists; RO-4's gate should run a fixture that declares
+  them.
+- The columns are sized (`max_length=16`) although nullable, so MySQL gets a
+  `VARCHAR`, like `control`.
+- **A fourth column, `readout_config_id`** (review finding, reproduced). The
+  catalog is upserted on EVERY run, the snapshot only by the `readout` step, so
+  a knob edit followed by `--steps load,compute` (or a failed READOUT) left the
+  catalog describing rules `_ab_readouts` was not decided under — silently. The
+  catalog now carries the identity of its own config (`readout_config_id`
+  composed in the driver, passed into `catalog_record`); equality with
+  `_ab_readouts.readout_config_id` is the BI test. RO-4's gate should assert it.
+- **Non-finite `min_effect` / `stabilization_days` are refused at validation**
+  (`allow_inf_nan=False`). `.inf` passes `gt=0`; it already failed RO-1's
+  identity hash at READOUT, and RO-3 moved that failure to the start of every
+  run (the catalog JSON), where MySQL would also refuse an `inf` Float64.
+
 ### RO-4 — the exit gate + `0.11.0`
 
 `tests/e2e/test_m18_exit_gate.py`, with the DEC-6 / STAT-6 discipline:

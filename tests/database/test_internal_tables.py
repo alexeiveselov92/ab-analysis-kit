@@ -171,6 +171,7 @@ POST_0_7_0_CATALOG_COLUMNS = (
     "stabilization_days",  # m18 RO-3 (0.11.0)
     "guardrail_policy",  # m18 RO-3
     "guardrail_correction",  # m18 RO-3
+    "readout_config_id",  # m18 RO-3
 )
 
 #: Kept as the old name for the assertions that name the STAT-1b column alone.
@@ -240,7 +241,12 @@ class TestCatalogSchemaMigration:
         assert row["control"] is None
         # m18 RO-3: NULL, not a default — "written before 0.11.0", which is
         # not the same claim as the default knob value
-        for column in ("stabilization_days", "guardrail_policy", "guardrail_correction"):
+        for column in (
+            "stabilization_days",
+            "guardrail_policy",
+            "guardrail_correction",
+            "readout_config_id",
+        ):
             assert row[column] is None, column
 
     def test_the_next_run_writes_the_declared_family(self, backend):

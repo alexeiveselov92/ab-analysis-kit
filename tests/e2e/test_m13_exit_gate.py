@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -189,6 +190,7 @@ class TestByteCompatibility:
                 "stabilization_days",
                 "guardrail_policy",
                 "guardrail_correction",
+                "readout_config_id",
             },
         )
         row = rows[0]
@@ -201,6 +203,10 @@ class TestByteCompatibility:
         assert row["stabilization_days"] == 7.0
         assert row["guardrail_policy"] == "block"
         assert row["guardrail_correction"] == "inherit"
+        # a hash, so its value is the readout identity's SHAPE here; that it
+        # equals `_ab_readouts.readout_config_id` is pinned in
+        # tests/pipeline/test_catalog_readout_inputs.py
+        assert re.fullmatch(r"[0-9a-f]{64}", row["readout_config_id"]), row
 
 
 class TestOptingInForksTheSeriesButTheSchemeDoesNot:
