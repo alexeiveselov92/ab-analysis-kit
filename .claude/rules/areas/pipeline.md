@@ -514,3 +514,28 @@ paths:
   landed AND re-parses to confirm, and each leg proves from `--cost-report`
   output which path it actually took. Any new test scaffolding a project must
   state the flag rather than rely on silence.
+
+### M18 RO-2 facts an assistant must know (`_ab_cohort_looks`)
+
+- **Counted beside the SRM gate, WRITTEN last** (`driver._write_cohort_looks`,
+  at both completed exits, after COMPUTE and READOUT). A descriptive table must
+  not be able to cost a run its `_ab_results` rows — the review reproduced a
+  write placed in the LOAD stage doing exactly that. A new write in the driver
+  belongs after the results, not where its inputs happen to be computed.
+- **The counts are the LIVE snapshot in both modes** (`live_count_stream` over
+  `snapshot.by_unit`, the shared `core.exposure_counting` math). The sub-day
+  GATE in copy mode still reads `get_exposure_count_stream` (the persisted copy)
+  — a pre-existing departure kept because moving a gate moves verdicts (m18 D4);
+  a named follow-up. In direct mode the gate and the table read one stream.
+- **Descriptive, never the gate**: at daily cadence `_ab_results.srm_flag` tests
+  the whole cohort as of the RUN; the table's chi-square tests each look's own
+  counts. They differ at almost every look by design — the test pins that
+  divergence rather than letting it read as a bug.
+- **Delete what left the GRID in one statement** (`computed_at <` this write's
+  stamp, triggered by a stored look outside `grid.cutoffs` or an undeclared
+  arm). Not "no longer complete": a raised `data_lag` keeps the looks. One
+  delete per look was one ClickHouse mutation each.
+- **Non-finite SRM values are NULL** (`_finite`, the `enrich._clean` contract):
+  the e-process saturates to `inf`, MySQL refuses it, and unmapped the worst-SRM
+  experiment failed every run. Anything new that persists a statistic owes the
+  same mapping — the fake DB accepts `inf`, so no test will notice for you.

@@ -133,6 +133,10 @@ documented warehouse table that analysts point **their own BI** at:
   dashboard JSON in `docs/reference/` documents what each panel needed).
 - An **optional SRM panel** snippet is shipped, because the canonical SRM gate is
   the CLI / HTML report (BI dashboards won't necessarily surface `srm_flag`).
+  Since m18 RO-2, `_ab_cohort_looks` gives a BI tool each arm's units and the
+  SRM **as of every look** (the launch-validation view). It is descriptive: the
+  gate a verdict reads is `_ab_results.srm_flag`, which at daily cadence tests
+  the whole cohort as of the run, so the two differ at almost every look.
 
 ## 4. Honest peeking (decision Q2) reflected in the contract
 

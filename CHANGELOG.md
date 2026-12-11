@@ -40,6 +40,19 @@ number change).
   stage. `abk clean --orphaned-experiments` purges both tables. No statistical
   number moves; `evaluate()`'s return value and every door payload are
   unchanged.
+- **The cohort per look (m18 RO-2): `_ab_cohort_looks`.** For every complete
+  look, each arm's exposed units as of that look (`exposure_ts < end_ts`, read
+  off the live assignment source in both cohort modes) and the look's SRM — the
+  chi-square on that look's counts at daily-or-coarser cadence, the running
+  anytime-valid e-process at sub-day. It answers the launch-validation question
+  `_ab_results.srm_flag` cannot: at daily cadence that stamp tests the whole
+  cohort as of the RUN, so the two p-values differ at almost every look by
+  design. The new table is **descriptive**: the verdict's SRM gate is unchanged
+  and still reads the row stamps, so no verdict moves. Written by any
+  run that loads the cohort (not by `--steps readout`), as the run's last
+  write; a look or arm that left the grid is deleted. A saturated sub-day
+  e-value is stored as NULL (`srm_pvalue = 0`, `srm_flag` set), not `inf`. `abk clean
+  --orphaned-experiments` purges it.
 
 ### Changed
 

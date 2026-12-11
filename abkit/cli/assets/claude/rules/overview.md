@@ -40,7 +40,9 @@ Every `abk run` executes three stages per experiment:
    `_ab_results` and the readout config (two-tier alpha, the read-time family,
    the SRM/horizon gates) — never a column of `_ab_results`. The `readout` step
    (in the default `--steps`; `--steps readout` alone backfills) persists it per
-   look to `_ab_readouts` + `_ab_rollups` for BI; `abk run --report`,
+   look to `_ab_readouts` + `_ab_rollups` for BI (and any run that loads the
+   cohort writes each arm's units + the SRM per look to `_ab_cohort_looks` —
+   descriptive; the verdict's SRM gate is `_ab_results.srm_flag`); `abk run --report`,
    `abk explore` and `abk dashboard` (one row per experiment, plus the same
    report on demand) compute the same answer live.
 

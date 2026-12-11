@@ -1150,7 +1150,7 @@ the code and cuts the WPs.
   extra and a container image. The design session takes it as the starting
   point and records where abkit must differ.
 
-### M18 — the readout in the warehouse → `0.11.0` 🚧 in progress (added 2026-12-07; design session 2026-12-10; RO-1 ✅)
+### M18 — the readout in the warehouse → `0.11.0` 🚧 in progress (added 2026-12-07; design session 2026-12-10; RO-1 ✅, RO-2 ✅)
 **Design contract: [m18-implementation-plan.md](docs/specs/m18-implementation-plan.md)** — RO-0 ran
 2026-12-10; four decisions signed off (D1 a snapshot, no archive; D2 one table per
 grain — `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`; D3 every comparison with
@@ -1208,10 +1208,17 @@ semantics, not a flag on this one.
   rows forever when only the rollups were read); the row-set definition lives
   in `readout_snapshot.readout_input_rows`, which `load_experiment_readout`
   now calls.
-- **RO-2 — per-arm unit counts and SRM as of each look.** Today the counts live
+- **RO-2 — per-arm unit counts and SRM as of each look.** ✅ **Shipped**
+  (`_ab_cohort_looks`; as built in the plan's RO-2 block). Today the counts live
   only in the HTML report and one whole-cohort SRM p-value is copied onto every
   row of a run; a launch-validation view ("groups not skewed") needs them per
-  look, through `build_cohort_backend` (both cohort modes).
+  look, through `build_cohort_backend` (both cohort modes). As-built deltas: the
+  rows are COUNTED in the LOAD/SRM stage but WRITTEN last (the review reproduced
+  a write ahead of COMPUTE costing a run all of its `_ab_results` rows); what left
+  the grid goes in ONE `computed_at <` delete, not one ClickHouse mutation per
+  look; a saturated e-value is NULL, because MySQL refuses `inf`; `srm_kind` uses
+  the code's own `chi2`. Follow-ups named, not done: the sub-day copy-mode GATE
+  still reads the persisted copy, and the dashboard's SRM culprit is not wired.
 - **RO-3 — the readout's inputs in `_ab_experiments`.** `desired_direction`,
   `guardrail_policy`, `min_effect`, `stabilization_days` — the `comparisons` JSON
   carries none of them today. Additive (`POST_0_7_0_CATALOG_COLUMNS` +

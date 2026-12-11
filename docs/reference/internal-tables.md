@@ -21,13 +21,14 @@ only* — it told us what an analyst needs to see and how they decide. The `_ab_
 schema is designed from scratch to support that decision logic with plain SQL,
 owing nothing to the old table shapes.
 
-There are nine internal tables:
+There are ten internal tables:
 
 | Table | Engine | Primary key | What it is |
 |---|---|---|---|
 | [`_ab_results`](#_ab_results--the-bi-contract) | `ReplacingMergeTree(created_at)` | `(experiment, metric, name_1, name_2, method_config_id, end_ts)` | The BI contract — one row per comparison per cutoff. |
 | [`_ab_readouts`](#_ab_readouts--_ab_rollups--the-decision-per-look) | `ReplacingMergeTree(computed_at)` | `(experiment, metric, name_1, name_2, end_ts)` | The decision per comparison × arm pair × look — written by the `readout` step. |
 | [`_ab_rollups`](#_ab_readouts--_ab_rollups--the-decision-per-look) | `ReplacingMergeTree(computed_at)` | `(experiment, metric, end_ts)` | The per-main-metric rollup + the experiment-level readout fields, per look. |
+| [`_ab_cohort_looks`](#_ab_cohort_looks--the-cohort-per-look) | `ReplacingMergeTree(computed_at)` | `(experiment, end_ts, variant)` | Units per arm and the SRM as of each look — descriptive, never the gate. |
 | [`_ab_exposures`](#_ab_exposures--the-assignment-cohort-copy-optional) | `ReplacingMergeTree(loaded_at)` | `(experiment, unit_id)` | The persisted assignment cohort — **optional, copy-mode only** (`assignment.cohort_copy.enabled: true`); absent by default. |
 | [`_ab_tasks`](#_ab_tasks--run-locks) | `MergeTree` | `(experiment, scope, process_type)` | Run locks + idempotency. |
 | [`_ab_aa_runs`](#_ab_aa_runs--the-aa-validation-audit-trail) | `ReplacingMergeTree(created_at)` | `(experiment, run_id)` | `abk validate` A/A audit trail. |
@@ -69,7 +70,7 @@ path.
 
 ### Last-writer-wins dedup — read with the grain
 
-Seven of the tables use `ReplacingMergeTree(<version_column>)`. On ClickHouse a
+Eight of the tables use `ReplacingMergeTree(<version_column>)`. On ClickHouse a
 background merge collapses rows that share a primary key, keeping the one with
 the largest version — but that merge is **asynchronous**, so a naive `SELECT *`
 can transiently return more than one row per key. Every version stamp comes from
@@ -87,7 +88,7 @@ previous write) so the "latest" is always unambiguous.
 
 The version column per table: `created_at` (`_ab_results`, `_ab_aa_runs`),
 `loaded_at` (`_ab_exposures`), `version` (`_ab_unit_state`), `updated_at`
-(`_ab_notify_states`), `computed_at` (`_ab_readouts`, `_ab_rollups`). The plain
+(`_ab_notify_states`), `computed_at` (`_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`). The plain
 `MergeTree` tables (`_ab_tasks`, `_ab_experiments`) maintain uniqueness through
 their write protocol (atomic claim / synchronous upsert), not a version merge.
 
@@ -347,6 +348,63 @@ WHERE r.comparison_role = 'main'
 
 ---
 
+## `_ab_cohort_looks` — the cohort, per look
+
+**Engine** `ReplacingMergeTree(computed_at)` · **PK** `(experiment, end_ts, variant)`
+
+How many units each arm had **as of each look**, and whether the split was
+healthy then — the launch-validation view ("was the split already off on day
+3?"). One row per experiment × complete look × declared arm, rewritten by every
+`abk run` that loads the cohort (any run with `load`, `state` or `compute` in
+`--steps`; a `--steps readout` run does not touch it).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `experiment`, `end_ts`, `variant` | `String`/`DateTime64(3,'UTC')`/`String` | The arm and the look (`end_ts` joins `_ab_results.end_ts`). |
+| `units` | `UInt64` | Units first exposed **before** `end_ts` — the exclusive edge the metric windows use. |
+| `expected_share` | `Float64` | The arm's declared `expected_split` share. |
+| `srm_kind` | `String` | `chi2` (daily or coarser cadence) \| `sequential_multinomial` (sub-day). |
+| `srm_pvalue` | `Nullable(Float64)` | The look's SRM p-value — NULL at a look before any unit was exposed (nothing to test). |
+| `srm_flag` | `Bool` | The look's SRM failed at α = 0.001. |
+| `e_value` | `Nullable(Float64)` | The sub-day e-process value (NULL for `chi2`). |
+| `abkit_version`, `computed_at` | | The abkit that wrote it; the version column. |
+
+The look's SRM is the same on every arm row of that look (denormalised, so a
+per-arm query needs no self-join).
+
+- **The counts come from the live assignment source in both cohort modes** —
+  never the `_ab_exposures` copy, which trails live by the open bucket plus
+  `maturity_delay`.
+- **At daily cadence it is the chi-square on that look's own counts; at
+  sub-day it is the running anytime-valid e-process**, one value per look, valid
+  at every look by construction.
+- **Descriptive — it does not gate anything.** The verdict is blocked by
+  `_ab_results.srm_flag`, which at daily cadence tests the WHOLE cohort as of
+  the run, not as of the look. The two p-values therefore differ at almost
+  every look, by design: `_ab_results.srm_flag` decides, `_ab_cohort_looks`
+  describes how the cohort got there. (At sub-day in direct mode they are the
+  same number.)
+- A look or arm that leaves the grid (an edited window, cadence or anchor, a
+  retired arm) is deleted by the next run. A look that is merely no longer
+  complete (a raised `data_lag`) keeps its last counts until it is complete
+  again.
+- Every run rewrites every complete look × arm — cheap on ClickHouse; on
+  PostgreSQL/MySQL it is one upsert per row, so an hourly experiment over months
+  writes a few thousand rows per run.
+
+**Per-arm units over time, with the SRM** (ClickHouse):
+
+```sql
+SELECT end_ts, variant, units, expected_share,
+       units / sum(units) OVER (PARTITION BY end_ts) AS observed_share,
+       srm_pvalue, srm_flag
+FROM abkit_internal._ab_cohort_looks FINAL
+WHERE experiment = 'my_experiment'
+ORDER BY end_ts, variant
+```
+
+---
+
 ## `_ab_exposures` — the assignment cohort copy (optional)
 
 The persisted per-unit assignment cohort — **optional, copy-mode only**: it
@@ -357,8 +415,11 @@ instead (the `ab_cohort_source` builtin behind the packaged
 `ab.exposed_units(...)` macro), re-rendered and re-validated on every
 invocation. Either way the cohort is resolved once per run, never re-derived
 per interval, and stays **read-only for compute**: the pipeline never writes
-back into it and never randomizes. The SRM gate always measures the live
-validated assignment source, not this table.
+back into it and never randomizes. The SRM gate measures the live validated
+assignment source, not this table — with one exception: a sub-day experiment in
+copy mode reads its per-look counts from here (a known departure, kept because
+changing a gate would move SRM verdicts). `_ab_cohort_looks` always counts the
+live source.
 
 With copy mode on, the table is written **incrementally and append-only**
 (`insert_exposures_incremental`): each run appends only the newly-matured,
@@ -614,11 +675,11 @@ Moment columns unused by a given column set stay `0`.
 
 | Command | Effect on `_ab_*` |
 |---|---|
-| `abk run` | Claims/releases the `_ab_tasks` lock; upserts `_ab_experiments`; writes `_ab_results`; the `readout` step (default) then refreshes `_ab_readouts` + `_ab_rollups` from `_ab_results`. With `--notify`, reads and writes `_ab_notify_states` (the verdict-change dedup). Reads `_ab_results` for the planner anti-join. With `assignment.cohort_copy.enabled: true` only, appends incrementally to `_ab_exposures` (or rebuilds it with `--resync-cohort`); the no-copy default never touches that table. |
+| `abk run` | Claims/releases the `_ab_tasks` lock; upserts `_ab_experiments`; writes `_ab_results`; the `readout` step (default) then refreshes `_ab_readouts` + `_ab_rollups` from `_ab_results`; any run that loads the cohort rewrites `_ab_cohort_looks` last. With `--notify`, reads and writes `_ab_notify_states` (the verdict-change dedup). Reads `_ab_results` for the planner anti-join. With `assignment.cohort_copy.enabled: true` only, appends incrementally to `_ab_exposures` (or rebuilds it with `--resync-cohort`); the no-copy default never touches that table. |
 | `abk validate` | Claims its own `_ab_tasks` lock (`process_type=validate`); writes `_ab_aa_runs`. With `--notify`, reads and writes its sentinel row in `_ab_notify_states`. Never writes `_ab_exposures` — a placebo split is in-memory only. |
 | `abk explore` | Read-only over `_ab_results`; reads `_ab_aa_runs` for the calibration chip (Auto mode can write `_ab_aa_runs`). |
 | `abk plan` | Read-only pre-launch sizing — no internal-table writes. |
-| `abk clean` | Prunes orphaned result series (`delete_results`) and, with `--orphaned-experiments`, purges every experiment-keyed table (`_ab_experiments`, `_ab_exposures`, `_ab_results`, `_ab_tasks`, `_ab_notify_states`, `_ab_readouts`, `_ab_rollups`). Pruning a result series does not rewrite the snapshot itself — the next `abk run` (or `--steps readout`) notices the deleted rows and re-evaluates the looks after them. Never touches `_ab_aa_runs` or `_ab_unit_state`. |
+| `abk clean` | Prunes orphaned result series (`delete_results`) and, with `--orphaned-experiments`, purges every experiment-keyed table (`_ab_experiments`, `_ab_exposures`, `_ab_results`, `_ab_tasks`, `_ab_notify_states`, `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`). Pruning a result series does not rewrite the snapshot itself — the next `abk run` (or `--steps readout`) notices the deleted rows and re-evaluates the looks after them. Never touches `_ab_aa_runs` or `_ab_unit_state`. |
 | `abk unlock` | Force-clears a stale/held `_ab_tasks` lock. |
 | `abk init` / `abk init-claude` | Scaffold files only — no database access. |
 
