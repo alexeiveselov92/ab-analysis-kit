@@ -7,8 +7,9 @@
 // "Plan on this audience" opens the Plan page with it chosen.
 
 import type { Session } from '../api';
+import { chartWidth } from '../charts';
 import { append, clear, h, icon, s } from '../dom';
-import { fmtInt } from '../format';
+import { fmtDate, fmtInt } from '../format';
 import { type Route, link, setQuery } from '../nav';
 import type { AudienceInflow, AudienceList, AudienceSummary } from '../types';
 import { failed, loading, tabs } from '../ui';
@@ -34,7 +35,7 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
   let disposed = false;
   main.append(
     libraryHeader('audiences'),
-    h('p', { class: 'p-lead' }, 'Who a change reaches. Plan a test on an audience and its level and daily inflow are read for exactly those people.'),
+    h('p', { class: 'p-lead' }, 'An audience is who a change reaches. Plans read today’s level and daily inflow for exactly these people.'),
   );
   const split = h('div', { class: 'p-split', style: 'margin-top:20px' });
   const side = h('aside', { class: 'p-side p-card' }, loading());
@@ -83,6 +84,7 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
       }
     }
     paintList();
+    side.appendChild(h('div', { class: 'p-foot', style: 'border-top:1px solid var(--p-line)' }, 'New audiences are written by an analyst (or their agent) and arrive as a change for review.'));
     if (library?.problems.length) {
       side.appendChild(
         h('div', { class: 'p-foot' }, h('b', null, `${library.problems.length} file(s) did not load: `), library.problems.join('; ')),
@@ -118,7 +120,6 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
       content.appendChild(h('div', { class: 'p-card p-empty' }, `No audience named “${name}” in this project.`));
       return;
     }
-    const meta = [audience.owner ? `Owner: ${audience.owner}` : null, audience.tags.length ? `Tags: ${audience.tags.join(', ')}` : null].filter(Boolean).join(' · ');
     append(content, [
       h(
         'div',
@@ -126,9 +127,16 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
         h('h2', { class: 'p-h1', style: 'font-size:22px' }, audience.description || audience.name),
         h('span', { class: 'p-muted p-mono', style: 'font-size:14px' }, audience.name),
         h('div', { class: 'p-spacer' }),
-        h('a', { class: 'p-btn p-btn-primary p-btn-sm', href: `#/plan?audience=${encodeURIComponent(audience.name)}` }, 'Plan on this audience'),
+        h('a', { class: 'p-btn p-btn-primary', href: `#/plan?audience=${encodeURIComponent(audience.name)}` }, 'Plan on this audience'),
       ),
-      meta ? h('p', { class: 'p-muted', style: 'margin:4px 0 0;font-size:14px' }, meta) : null,
+      audience.owner || audience.tags.length
+        ? h(
+            'p',
+            { class: 'p-muted', style: 'margin:4px 0 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap' },
+            audience.owner ? ['owner ', h('b', { style: 'color:var(--p-text)' }, audience.owner)] : null,
+            audience.tags.map((t) => h('span', { class: 'p-tag' }, t)),
+          )
+        : null,
     ]);
     const statsHost = h('div', { class: 'p-grid3', style: 'margin-top:14px' });
     const tabsHost = h('div', { style: 'margin-top:18px' });
@@ -179,7 +187,7 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
       if (view === 'used') {
         body.appendChild(
           audience.used_by.length
-            ? h('div', { class: 'p-card' }, h('ul', { style: 'list-style:none;margin:0;padding:0' }, audience.used_by.map((e, i) => h('li', { style: `padding:10px 16px;${i ? 'border-top:1px solid var(--p-line)' : ''}` }, h('a', { href: link('e', e) }, e)))))
+            ? h('div', { class: 'p-card' }, audience.used_by.map((e, i) => usedRow(e, i)))
             : h('div', { class: 'p-card p-empty' }, 'No experiment is planned on it yet.'),
         );
         return;
@@ -200,7 +208,7 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
         h(
           'div',
           { class: 'p-card p-card-body' },
-          h('p', { class: 'p-muted', style: 'margin:0 0 8px;font-size:14px' }, 'Bars: people entering for the first time each day. Line: everyone so far. Day one counts everyone already active, so it stands tall.'),
+          h('p', { class: 'p-muted', style: 'margin:0 0 8px;font-size:14px' }, 'People who entered the audience for the first time, by day. Bars: new that day. Line: everyone so far, which is what a test that started on day 1 would have.'),
           inflowChart(inflow),
         ),
       );
@@ -226,18 +234,30 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
     void load();
   }
 
+  /** One experiment planned on the audience: its name, when it started, its status. */
+  function usedRow(name: string, i: number): HTMLElement {
+    const entry = session.board.experiments.find((x) => x.name === name);
+    const start = entry?.start_ts ?? null;
+    return h(
+      'a',
+      { href: link('e', name), style: `display:flex;align-items:center;gap:12px;padding:12px 20px;color:var(--p-text);text-decoration:none;${i ? 'border-top:1px solid var(--p-line)' : ''}` },
+      h('span', { style: 'flex:1;min-width:0;font-weight:600' }, name),
+      start ? h('span', { class: 'p-muted', style: 'font-size:13px' }, `from ${fmtDate(start)}`) : null,
+      entry ? h('span', { class: 'p-tag', style: 'font-size:13px;font-weight:600' }, entry.status) : null,
+    );
+  }
+
   function definition(host: HTMLElement, audience: AudienceSummary): void {
     const card = h('div', { class: 'p-card' }, loading());
     host.appendChild(card);
     session.api<AudienceSummary>(`${session.p}/audiences/${encodeURIComponent(audience.name)}`).then(
       (full) => {
         clear(card);
-        const pair = (k: string, v: string): HTMLElement => h('div', null, h('dt', null, k), h('dd', null, v));
         card.append(
-          h('dl', { class: 'p-dl' }, pair('Returns', 'unit_id · entry_ts (the earliest row per person counts)'), pair('Owner', full.owner ?? '—'), pair('Tags', full.tags.length ? full.tags.join(', ') : '—')),
-          full.sql !== undefined
-            ? h('div', { class: 'p-card-body', style: 'border-top:1px solid var(--p-line)' }, h('div', { class: 'p-label' }, 'SQL'), h('pre', { class: 'p-log p-mono', style: 'max-height:420px' }, full.sql ?? 'could not read the SQL file'))
-            : h('div', { class: 'p-foot' }, 'This server does not show audience SQL.'),
+          h('div', { class: 'p-card-body' }, h('div', { class: 'p-muted', style: 'font-size:14px' }, 'Who enters, and when they enter for the first time (unit_id, entry_ts — the earliest row per person counts). Written once, used by every plan.'),
+            full.sql !== undefined
+              ? h('pre', { class: 'p-log p-mono', style: 'max-height:420px;margin-top:10px' }, full.sql ?? 'could not read the SQL file')
+              : h('p', { class: 'p-muted', style: 'margin:10px 0 0' }, 'This server does not show audience SQL.')),
         );
       },
       (err: unknown) => {
@@ -266,37 +286,46 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
 
 /** New people a day as bars, everyone so far as a line on its own scale. */
 function inflowChart(inflow: AudienceInflow): SVGElement {
-  const W = 720;
-  const H = 220;
-  const pad = { l: 8, r: 8, t: 14, b: 24 };
+  const W = chartWidth();
+  const H = 240;
+  const base = 200;
+  const top = 18;
   const days = inflow.days;
   const n = Math.max(days.length, 1);
-  const band = (W - pad.l - pad.r) / n;
+  const band = W / n;
+  const barW = Math.max(2, Math.min(24, band * 0.75));
   const maxNew = Math.max(1, ...days.map((d) => d.new));
   const maxCum = Math.max(1, ...days.map((d) => d.cumulative));
-  const plotH = H - pad.t - pad.b;
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': 'People entering the audience each day' });
-  svg.appendChild(s('line', { x1: pad.l, y1: pad.t + plotH, x2: W - pad.r, y2: pad.t + plotH, stroke: 'var(--p-line)' }));
+  const plotH = base - top;
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': 'People entering the audience each day', style: 'display:block' });
+  svg.appendChild(s('line', { x1: 0, y1: base, x2: W, y2: base, stroke: 'var(--p-line)' }));
+  const mid = (i: number): number => i * band + band / 2;
   days.forEach((d, i) => {
     const bh = (d.new / maxNew) * plotH;
     svg.appendChild(
       s(
         'rect',
-        { x: pad.l + i * band + band * 0.15, y: pad.t + plotH - bh, width: band * 0.7, height: Math.max(bh, d.new ? 1 : 0), rx: 2, fill: 'var(--p-band)' },
-        s('title', {}, `${d.day}: +${fmtInt(d.new)} new · ${fmtInt(d.cumulative)} so far`),
+        { x: (mid(i) - barW / 2).toFixed(1), y: (base - bh).toFixed(1), width: barW.toFixed(1), height: Math.max(bh, d.new ? 1 : 0).toFixed(1), rx: 3, fill: 'var(--p-chart)', 'fill-opacity': 0.35 },
+        s('title', {}, `${dayLabel(d.day)}: +${fmtInt(d.new)} new · ${fmtInt(d.cumulative)} so far`),
       ),
     );
   });
-  const pts = days.map((d, i) => `${(pad.l + i * band + band / 2).toFixed(1)},${(pad.t + plotH - (d.cumulative / maxCum) * plotH).toFixed(1)}`).join(' ');
-  svg.appendChild(s('polyline', { points: pts, fill: 'none', stroke: 'var(--p-accent)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
-  const first = days[0];
-  const last = days[days.length - 1];
-  if (first && last) {
-    svg.append(
-      s('text', { x: pad.l, y: H - 6, fill: 'var(--p-muted)', 'font-size': 12 }, first.day),
-      s('text', { x: W - pad.r, y: H - 6, 'text-anchor': 'end', fill: 'var(--p-muted)', 'font-size': 12 }, last.day),
-      s('text', { x: W - pad.r, y: pad.t + 2, 'text-anchor': 'end', fill: 'var(--p-accent-text)', 'font-size': 12, class: 'p-mono' }, `${fmtInt(last.cumulative)} so far`),
-    );
+  const y = (c: number): number => base - (c / maxCum) * plotH;
+  svg.appendChild(s('polyline', { points: days.map((d, i) => `${mid(i).toFixed(1)},${y(d.cumulative).toFixed(1)}`).join(' '), fill: 'none', stroke: 'var(--p-chart)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
+  const label = (x: number, anchor: string, text: string): SVGElement =>
+    s('text', { x, y: 226, 'text-anchor': anchor, fill: 'var(--p-muted)', 'font-size': 12, 'font-family': 'JetBrains Mono' }, text);
+  if (days.length) {
+    svg.append(label(0, 'start', dayLabel(days[0].day)), label(W, 'end', dayLabel(days[days.length - 1].day)));
+    if (days.length > 4 && W >= 480) svg.appendChild(label(mid(Math.floor(days.length / 2)), 'middle', dayLabel(days[Math.floor(days.length / 2)].day)));
+    const last = days[days.length - 1];
+    svg.appendChild(s('text', { x: W - 4, y: Math.max(14, y(last.cumulative) - 8), 'text-anchor': 'end', fill: 'var(--p-text)', 'font-size': 13, 'font-family': 'JetBrains Mono' }, `${fmtInt(last.cumulative)} so far`));
   }
   return svg;
+}
+
+/** "2025-06-11" → "11 Jun" (the day is a calendar day: read it as text, never through a time zone). */
+function dayLabel(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return y && m && d ? `${d} ${months[m - 1]}` : day;
 }

@@ -88,7 +88,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const base = comp?.baseline?.value;
     today.textContent =
       typeof base === 'number' && Number.isFinite(base) && comp?.metric === form.metric
-        ? `Today: ${fmtLevel(base, comp.baseline?.kind)}, over the ${form.limit} days before ${shortDate(form.start)}`
+        ? `Today: ${fmtLevel(base, comp.baseline?.kind)}${form.audience ? ` for ${audienceTitle()}` : ""}, over the ${form.limit} days before ${shortDate(form.start)}`
         : '';
   }
 

@@ -417,7 +417,7 @@ export function libraryHeader(on: 'metrics' | 'audiences'): HTMLElement {
   return h(
     'div',
     { style: 'display:flex;align-items:center;gap:16px;flex-wrap:wrap' },
-    h('h1', { class: 'p-h1' }, on === 'metrics' ? 'Metrics' : 'Audiences'),
+    h('h1', { class: 'p-h1' }, 'Metrics'),
     h('div', { class: 'p-seg p-lib', role: 'tablist', 'aria-label': 'What to browse' }, tab('metrics', 'Metrics'), tab('audiences', 'Audiences')),
   );
 }
