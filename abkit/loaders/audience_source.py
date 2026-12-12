@@ -215,8 +215,7 @@ def inflow_sql(rendered_audience_sql: str, boundaries: list[str]) -> str:
         for i, edge in enumerate(boundaries, start=1)
     )
     return (
-        f"SELECT COUNT(*) AS n_units, {columns}\n"
-        f"FROM {as_derived_table(firsts, '_abk_firsts')}"
+        f"SELECT COUNT(*) AS n_units, {columns}\n" f"FROM {as_derived_table(firsts, '_abk_firsts')}"
     )
 
 

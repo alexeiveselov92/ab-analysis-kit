@@ -62,6 +62,10 @@ class AudienceConfig(BaseModel):
     def validate_name(cls, v: str) -> str:
         if not v:
             raise ValueError("Audience name cannot be empty")
+        if v.lower() == "all":
+            # `--audience all` / `audience: all` mean the whole population, so an
+            # audience under that name could never be planned on.
+            raise ValueError("'all' is reserved for the whole population; name it otherwise")
         if not all(c.isalnum() or c in ("_", "-") for c in v):
             raise ValueError(
                 "Audience name can only contain alphanumeric characters, underscores, and dashes"

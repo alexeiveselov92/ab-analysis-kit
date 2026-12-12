@@ -61,7 +61,9 @@ def project(tmp_path, monkeypatch):
 
 def _declare(root: Path, audience: str) -> None:
     path = root / "experiments" / "example_signup_test.yml"
-    path.write_text(path.read_text().replace("timezone: UTC", f"timezone: UTC\naudience: {audience}"))
+    path.write_text(
+        path.read_text().replace("timezone: UTC", f"timezone: UTC\naudience: {audience}")
+    )
 
 
 def test_an_experiment_naming_an_unknown_audience_fails_level_two(project):

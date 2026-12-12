@@ -315,7 +315,11 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const rate = num(comp.runtime?.rate_control_per_day);
     const reachable = days !== null && Number.isFinite(days);
     const fits = reachable ? (days as number) <= form.limit : null;
-    const dailyTotal = rate === null ? null : rate * form.arms;
+    // An audience's mean rate includes day one's stock of regulars; "new a day" is
+    // the curve's tail (both per control arm, so × the versions on an even split).
+    const tail = num(comp.runtime?.inflow?.tail_rate_control ?? null);
+    const perDay = tail ?? rate;
+    const dailyTotal = perDay === null ? null : perDay * form.arms;
     append(bar, [
       h('span', { class: 'p-muted' }, `Catch ${pct(form.mde)}:`),
       h('b', null, reachable ? runTimeWords(days as number) : days === null ? 'not known' : 'out of reach'),
@@ -341,7 +345,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
             { class: 'p-muted', style: 'margin:6px 0 0;font-size:14px' },
             h('span', { class: 'p-mono' }, fmtInt(perArm)),
             ' users per version · ',
-            h('b', null, form.audience ? audienceTitle() : `everyone the metric sees × ${form.share}%`),
+            h('b', null, form.audience ? audienceTitle() : !form.traffic && form.share < 100 ? `everyone the metric sees × ${form.share}%` : 'everyone the metric sees'),
             dailyTotal === null ? null : [' · about ', h('span', { class: 'p-mono' }, fmtInt(dailyTotal)), ' new a day'],
             hint(techNote(result, comp)),
           ),

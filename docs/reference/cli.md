@@ -514,6 +514,23 @@ the nearest cutoffs named. The file and the sidecar are written together, and
 the sidecar certifies the file when, read back, it still reproduces the
 persisted row.
 
+## `abk audience`
+
+The audience library (`audiences/`): who a change reaches, for planning. See
+[Pre-launch planning](../guides/plan.md#audiences--who-the-change-reaches).
+
+```bash
+abk audience list
+abk audience check NAME [--days 28] [--timezone UTC] [--profile NAME]
+```
+
+`list` reads no warehouse: every audience with its description, owner, tags and the
+experiments that name it, plus each file that did not load. `check` runs the
+audience over the last `--days` whole days (counted in `--timezone`) and prints the
+people who entered for the first time each day, the running total and the recent
+daily average — one aggregate query, no lock, no writes. Exits non-zero for an
+unknown audience or SQL that does not return `unit_id` and `entry_ts`.
+
 ## `abk plan`
 
 Read-only pre-launch power / sample-size planner (cli-and-dx §1). No lock, no writes.
@@ -521,7 +538,7 @@ Read-only pre-launch power / sample-size planner (cli-and-dx §1). No lock, no w
 ```bash
 abk plan [--select <exp>]... [--metric <m>] [--mde PCT] [--power P] [--alpha A] \
          [--baseline '<metric>:mean=..,std=..,n=..']... [--from-history <N d>] \\
-         [--arrival-rate N] [--profile NAME] [--json]
+         [--audience NAME|all] [--traffic-share X] [--arrival-rate N] [--profile NAME] [--json]
 ```
 
 | Option | Default | Meaning |
@@ -533,6 +550,8 @@ abk plan [--select <exp>]... [--metric <m>] [--mde PCT] [--power P] [--alpha A] 
 | `--alpha` | experiment / project alpha | Experiment-level significance before correction (must be in `(0, 1)`) |
 | `--baseline` | — | Baseline moments override for a greenfield metric (repeatable, see below) |
 | `--from-history` | — | Derive baselines from the N whole days before the start (e.g. `14d`) — population-wide; loses to `--baseline`, wins over persisted rows |
+| `--audience` | the experiment's `audience:` | With `--from-history`: read the history for an audience from `audiences/` — its level, spread and day-by-day inflow; `all` forces the population read. An unknown name is refused |
+| `--traffic-share` | — | With an audience: the share `(0, 1]` of it the change reaches; scales its inflow. Refused without an audience and beside `--arrival-rate` |
 | `--arrival-rate` | derived from the cohort source (persisted copy or a live re-render) | Total units/day across arms, for the runtime (days-to-N) + always-valid ASN estimates (must be > 0) |
 | `--profile` | `default_profile` | Connection profile to use |
 | `--json` | off | One JSON document on stdout (`plans`, `failed`, `warnings`, `refused`) instead of the tree — the shape the MCP plan tools return |

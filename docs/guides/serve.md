@@ -93,7 +93,8 @@ flag: a flag shows up in process listings.
   GET /api/v1/projects/{p}/board
   GET /api/v1/projects/{p}/experiments[/{e}[/row|/readout|/series|/calibration|/plan|/source]]
   GET /api/v1/projects/{p}/metrics[/{m}[/history]]
-  GET /api/v1/projects/{p}/plan?metric=…[&name&arms&days&start&mde&power&alpha&traffic]
+  GET /api/v1/projects/{p}/audiences[/{a}[/inflow?days&timezone]]
+  GET /api/v1/projects/{p}/plan?metric=…[&name&arms&days&start&mde&power&alpha&traffic&audience&share]
   GET /api/v1/projects/{p}/jobs[/{id}[/log]]
   GET /api/v1/projects/{p}/proposals
   GET /api/v1/projects/{p}/audit
@@ -384,8 +385,8 @@ directly. It has four places, each answering one question:
 | Place | Answers | What is on it |
 |---|---|---|
 | **Experiments** | What is going on, and what needs me? | Status tabs with counts (To decide · Need a fix · Running · Upcoming · Finished), search, tag chips, owner and metric filters, saved views, a table that pages at 25 rows (cards on a phone) |
-| **Metrics** | What did our experiments do to this metric? | The metric library; for one metric, every experiment that measured it on one shared scale, the same results over time, and its definition |
-| **Plan** | How long would this test take? | Pick the metric and the number of versions and the run time appears at once. A slider sets the smallest change worth catching (shown concretely, e.g. "24.6% now → 25.8%") and moves along a days-vs-change curve; one-click tips shorten the test; the longest it can run and the start date (whose preceding days give today's level and traffic) sit below, traffic under its own fold. "Create this experiment" opens the draft under the name you gave |
+| **Metrics** | What did our experiments do to this metric? | The metric library; for one metric, every experiment that measured it on one shared scale, the same results over time, and its definition. A **Metrics | Audiences** toggle opens the audience library: for one audience, the people entering it each day, the experiments planned on it, its definition and a "Plan on this audience" button |
+| **Plan** | How long would this test take? | Pick the metric, **who the change reaches** (an audience, or "All users of the metric" — a rough estimate, marked as one, with the share of them the change will reach) and the number of versions, and the run time appears at once. A slider sets the smallest change worth catching (shown concretely, e.g. "24.6% now → 25.8%") and moves along a days-vs-change curve; one-click tips shorten the test; the longest it can run and the start date (whose preceding days give today's level and traffic) sit below, traffic under its own fold. "Create this experiment" opens the draft under the name you gave |
 | **Activity** | What ran, what changed, who did it? | Running jobs with their log, then one timeline of jobs and audited actions (Updates · Config changes · Problems, and the open pull requests in `pr` mode) |
 
 One experiment opens on its own page: the verdict first, in plain words

@@ -34,7 +34,9 @@ def run_audience_list() -> None:
         echo_tree(name, lines)
     for problem in problems:
         click.echo(click.style(f"  ⚠ {problem}", fg="yellow"))
-    echo_done(f"{len(audiences)} audience(s)" + (f", {len(problems)} not loaded" if problems else ""))
+    echo_done(
+        f"{len(audiences)} audience(s)" + (f", {len(problems)} not loaded" if problems else "")
+    )
 
 
 def run_audience_check(name: str, days: int, timezone: str, profile: str | None) -> None:
@@ -70,5 +72,7 @@ def run_audience_check(name: str, days: int, timezone: str, profile: str | None)
     lines += [f"{d['day']}  +{d['new']:,}  ({d['cumulative']:,})" for d in reply["days"][-7:]]
     echo_tree(name, lines)
     if reply["units"] == 0:
-        click.echo(click.style("  ⚠ nobody entered in this window — check the SQL's filters", fg="yellow"))
+        click.echo(
+            click.style("  ⚠ nobody entered in this window — check the SQL's filters", fg="yellow")
+        )
     echo_done("Audience checked.")

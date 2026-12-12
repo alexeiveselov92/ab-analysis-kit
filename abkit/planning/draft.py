@@ -343,6 +343,12 @@ def plan_draft(
     notes: list[str] = []
     from_history = f"{draft.duration_days}d" if draft.from_history else None
     history: Any = None
+    if options.arrival_rate is not None and draft.traffic_share is not None:
+        raise PlanningError(
+            "traffic_share scales a measured inflow; with arrival_rate state the reached "
+            "traffic itself",
+            param_hint="traffic_share",
+        )
     if options.arrival_rate is not None:
         rate: float | None = options.arrival_rate
         rate_source = options.arrival_rate_source
@@ -412,7 +418,9 @@ def plan_draft(
             arrival_rate=rate,
             arrival_rate_source=rate_source,
             audience=draft.audience,
-            traffic_share=draft.traffic_share,
+            # The population traffic above already carries the share; only an
+            # audience's inflow (read inside the planner) still needs it.
+            traffic_share=draft.traffic_share if rate is None else None,
         ),
         limits=limits,
         history=history,

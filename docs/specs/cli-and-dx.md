@@ -407,6 +407,43 @@ failed). The contract:
 
 The localhost `abk dashboard` is unchanged; giving it the same design is a follow-up.
 
+### Audiences for planning (✅ built → `0.13.0`)
+
+The owner's question: a metric's SQL carries no experiment condition, so a pre-launch
+history read measures **everyone the metric sees** — the wrong people's level and
+spread, and traffic counted over people a change may never reach. An **audience** is a
+fourth config object beside experiments and metrics ([declarative-config.md §3a](declarative-config.md))
+that says who a test is about. The contract:
+
+- **The audience plugs in where the assignment does.** `build_audience_backend`
+  (`loaders/exposure_source.py`) wraps the rendered audience as a direct-mode cohort
+  source (`'_abk_population'` as the arm, `entry_ts` as `exposure_ts`), so the packaged
+  macro measures each metric from each person's first entry — the experiment's own rule,
+  through the one cohort switch, with no new join.
+- **Aggregates only** (`loaders/audience_source.py`): one query per metric returns
+  count, distinct units (the one-row-per-unit guard), mean/variance or successes/trials,
+  and for a CUPED comparison the covariate moments over the pre-period before the window
+  (the run's own whole-day lookback). The inflow is one query of cumulative
+  first-entries per day edge. Never a row per unit.
+- **Traffic is a curve, not a rate** (`planning.sizing.ArrivalCurve`): cumulative
+  control-arm units per day after the split and the share; `days_for` interpolates and
+  extrapolates at the tail rate, which excludes day one (it enrols the stock of
+  regulars). Each comparison scales it to its metric's coverage (the share of
+  entrants the metric has rows for — required-N counts only those).
+  `RuntimePlan.arrival` carries it; the JSON gains `runtime.inflow`.
+- **Refuse, never substitute**: an unknown audience is refused (never the population), a
+  failing audience SQL is a refusal naming it, `all` is not an audience name, a
+  `traffic_share` that would change nothing (no audience, or beside `--arrival-rate`) is
+  refused, `--audience` without `--from-history` is refused.
+- **Surfaces**: `abk plan --audience/--traffic-share`; `abk audience list|check`; MCP
+  `list_audiences`, `get_audience` (SQL only with `--expose-sql`), `query_audience_inflow`
+  (`warehouse_cost`); `/api/v1/…/audiences[/{a}[/inflow]]` and `audience`/`share` on the
+  plan routes; on the web a "Who does the change reach?" picker on Plan (with "All users
+  of the metric" marked as a rough estimate beside a share %) and an Audiences view under
+  Metrics.
+- **No statistical number moved**: the sizing formulas are untouched; an audience only
+  changes which people the moments and traffic are read for.
+
 ## 2. The explore cockpit (priority interface)
 
 The detectkit-`tune` port — see [data-contract-and-reporting.md §5](data-contract-and-reporting.md).

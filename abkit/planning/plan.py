@@ -207,6 +207,12 @@ def validate_options(options: PlanOptions, limits: PlanLimits | None = None) -> 
             "--audience reads the audience's history: pass --from-history <days> with it",
             param_hint="--audience",
         )
+    if share is not None and options.arrival_rate is not None:
+        raise PlanningError(
+            "--traffic-share scales a measured inflow; with --arrival-rate state the reached "
+            "traffic directly",
+            param_hint="--traffic-share",
+        )
 
 
 def resolved_correction(experiment: ExperimentConfig, project: ProjectConfig) -> str:
@@ -650,9 +656,30 @@ def plan_experiment(
     if options.arrival_rate is None and hasattr(history, "arrival_curve"):
         # An audience plan's traffic is the audience's measured inflow — read before
         # the assignment, which for a planned experiment does not exist yet.
-        arrival = history.arrival_curve(_control_share(experiment), options.traffic_share or 1.0)
+        try:
+            arrival = history.arrival_curve(
+                _control_share(experiment), options.traffic_share or 1.0
+            )
+        except Exception as exc:  # the audience SQL, not abkit: a refusal, never a 500
+            detail = (
+                str(exc)
+                if limits is None or limits.expose_errors
+                else f"{type(exc).__name__} (details withheld by this server)"
+            )
+            raise PlanningError(
+                f"the inflow of {history.label} could not be read: {detail}",
+                param_hint="--audience",
+            ) from exc
     if arrival is not None:
         rate_control, rate_source = arrival.mean_rate, arrival.source
+    elif options.traffic_share is not None:
+        # Without an audience the rate is the experiment's own cohort — already
+        # the people it reaches — so a share would silently change nothing.
+        raise PlanningError(
+            f"--traffic-share scales an audience's inflow, and '{experiment.name}' is "
+            "planned without one: name it with --audience (and --from-history)",
+            param_hint="--traffic-share",
+        )
     else:
         rate_control, rate_source = resolve_arrival_rate(
             experiment,
@@ -951,6 +978,17 @@ def plan_comparison(
         )
     if method_cls.requires_covariate:
         notes.append(_covariate_note(moments))
+    coverage = (
+        history.coverage(comparison.metric)
+        if arrival is not None and hasattr(history, "coverage")
+        else None
+    )
+    if arrival is not None and coverage is not None and coverage < 1.0:
+        arrival = arrival.scaled(
+            coverage,
+            f"{arrival.source}, {coverage:.0%} of them with {comparison.metric} data",
+        )
+        rate_control, rate_source = arrival.mean_rate, arrival.source
 
     plan_ratio = _plan_ratio(experiment)
     result = size_comparison(

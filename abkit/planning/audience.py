@@ -193,6 +193,21 @@ class AudienceBaselines:
             )
         return self._inflow
 
+    def coverage(self, metric: str) -> float | None:
+        """The share of the audience's entrants the metric has a row for, or ``None``.
+
+        The inflow counts every person who entered; required-N counts the units
+        the metric measures, and the macro's INNER JOIN drops an entrant with no
+        rows after entering (a revenue metric over a purchases table sees only
+        buyers). Read over the same window, so the ratio scales the inflow to
+        the metric's own units — without it a 20%-coverage metric's run time
+        came out 5x too short.
+        """
+        units = self.units.get(metric)
+        if units is None or self._inflow is None or self._inflow[0] <= 0:
+            return None
+        return min(1.0, units / self._inflow[0])
+
     def arrival_curve(self, control_share: float, share: float = 1.0) -> ArrivalCurve | None:
         """The control arm's measured inflow (× *share* of the audience reached)."""
         total, cumulative = self.inflow()

@@ -430,8 +430,8 @@ def validate(
     "--traffic-share",
     type=float,
     default=None,
-    help="The share (0, 1] of the audience or population the change reaches; scales the "
-    "traffic history supplies",
+    help="With --audience: the share (0, 1] of the audience the change reaches; scales "
+    "its measured inflow",
 )
 @click.option(
     "--arrival-rate",
@@ -506,9 +506,7 @@ def audience_list() -> None:
 
 @audience.command(name="check")
 @click.argument("name")
-@click.option(
-    "--days", type=int, default=28, show_default=True, help="Days of history to read"
-)
+@click.option("--days", type=int, default=28, show_default=True, help="Days of history to read")
 @click.option(
     "--timezone", default="UTC", show_default=True, help="Whose calendar days to count in"
 )

@@ -22,7 +22,7 @@ from abkit.cli.commands._context import load_project_context
 from abkit.cli.main import cli
 from abkit.config import load_audiences
 from abkit.planning.draft import DraftComparison, DraftExperiment, draft_yaml, plan_draft
-from abkit.planning.plan import PlanningError, PlanOptions
+from abkit.planning.plan import PlanningError, PlanOptions, plan_experiment, validate_options
 from abkit.planning.sizing import ArrivalCurve
 from tests.e2e.test_first_run import USERS, _seed_rows
 
@@ -48,16 +48,25 @@ def _entry_day(idx: int) -> int | None:
     return None if idx % 3 == 0 else idx % 10
 
 
+#: Entrants with no metric rows at all (opened the screen, never signed up or
+#: paid): the inflow counts them, the metrics never see them, so the plan must
+#: scale the inflow to the units a metric measures.
+GHOSTS = 200
+
+
+def _entries() -> list[tuple[str, int]]:
+    """(unit, first entry day) for everyone who opens the screen."""
+    real = [(f"user_{i}", _entry_day(i)) for i in range(USERS) if _entry_day(i) is not None]
+    return real + [(f"ghost_{k}", k % 10) for k in range(GHOSTS)]  # type: ignore[misc]
+
+
 def _screen_views():
-    for idx in range(USERS):
-        first = _entry_day(idx)
-        if first is None:
-            continue
+    for unit, first in _entries():
         # a return visit two days later: the inflow must count the person once
         for day in (first, first + 2):
             if day < DAYS:
                 when = WINDOW_START + timedelta(days=day, hours=9)
-                yield f"user_{idx}", when.strftime("%Y-%m-%d %H:%M:%S")
+                yield unit, when.strftime("%Y-%m-%d %H:%M:%S")
 
 
 @pytest.fixture
@@ -181,8 +190,12 @@ class TestAudiencePlan:
         inflow = reply["comparisons"][0]["runtime"]["inflow"]
         # entered by the end of day j = first view on a day < j; the return visit
         # two days later is the same person and must not count twice
-        days = [_entry_day(i) for i in range(USERS) if _entry_day(i) is not None]
-        expected = [0.5 * sum(d < j for d in days) for j in range(1, DAYS + 1)]
+        days = [day for _unit, day in _entries()]
+        # ...scaled to the entrants the metric measures: required-N counts units
+        # with metric rows, and the macro drops an entrant with none after entry
+        coverage = _expected()["units"] / len(days)
+        assert coverage < 1.0  # the ghosts make the scaling observable
+        expected = [0.5 * coverage * sum(d < j for d in days) for j in range(1, DAYS + 1)]
         assert inflow["cumulative_control"] == pytest.approx(expected, rel=1e-12)
         runtime = reply["comparisons"][0]["runtime"]
         curve = ArrivalCurve(tuple(expected), "x")
@@ -208,6 +221,60 @@ class TestAudiencePlan:
         context, warehouse, audiences = project
         with pytest.raises((PlanningError, ValueError), match="nobody_here"):
             _plan(context, warehouse, audiences, _draft(audience="nobody_here"))
+
+    def test_a_share_that_would_change_nothing_is_refused(self, project):
+        context, warehouse, audiences = project
+        experiment = context.experiments[0][1]
+        with pytest.raises(PlanningError, match="planned without one"):
+            plan_experiment(
+                experiment,
+                project=context.project,
+                project_root=context.root,
+                metrics_by_name=context.metrics_by_name,
+                manager=warehouse,
+                options=PlanOptions(mde=0.1, from_history="14d", audience="all", traffic_share=0.3),
+                audiences_by_name=audiences,
+            )
+        with pytest.raises(PlanningError, match="--arrival-rate"):
+            validate_options(PlanOptions(traffic_share=0.3, arrival_rate=1000.0))
+
+    def test_the_inflow_counts_only_entrants_the_metric_measures(self, project, tmp_path):
+        context, warehouse, audiences = project
+        reply = _plan(context, warehouse, audiences, _draft())
+        # Two thirds of the entrants have metric rows: required-N counts those,
+        # so the inflow must too — read off every entrant, the run time came out
+        # 1.5x too short.
+        runtime = reply["comparisons"][0]["runtime"]
+        coverage = _expected()["units"] / len(_entries())
+        assert f"{coverage:.0%} of them with {CR} data" in runtime["rate_source"]
+        assert runtime["inflow"]["cumulative_control"][-1] == pytest.approx(
+            0.5 * _expected()["units"], rel=1e-12
+        )
+
+    def test_a_share_beside_an_arrival_rate_is_refused_in_a_draft(self, project):
+        context, warehouse, audiences = project
+        with pytest.raises(PlanningError, match="traffic_share"):
+            _plan(
+                context,
+                warehouse,
+                audiences,
+                _draft(audience=None, from_history=True, traffic_share=0.3),
+                arrival_rate=500.0,
+            )
+
+    def test_a_broken_audience_sql_is_a_refusal_naming_it(self, project):
+        context, warehouse, audiences = project
+        broken = audiences["screen_viewers"].model_copy(
+            update={"query": "SELECT nope FROM {{ data_database }}.no_such_table"}
+        )
+        with pytest.raises(PlanningError, match="audience screen_viewers"):
+            _plan(context, warehouse, {"screen_viewers": broken}, _draft())
+
+    def test_all_is_not_an_audience_name(self):
+        from abkit.config.audience_config import AudienceConfig
+
+        with pytest.raises(ValueError, match="reserved"):
+            AudienceConfig(name="all", sql="SELECT 1")
 
 
 class TestArrivalCurve:

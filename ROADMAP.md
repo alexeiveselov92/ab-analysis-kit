@@ -187,7 +187,7 @@ The implementation record + decisions are in
 - **Named future deferral** (no version promise): `alpha_spending`/group-sequential
   (see the hardening tiers below + the v2 list).
 
-## The polish track — M7–M18 → `0.2.0` … `0.14.0` (approved 2026-07-18)
+## The polish track — M7–M18 → `0.2.0` … `0.15.0` (approved 2026-07-18)
 
 The post-`0.1.x` plan, **approved 2026-07-18**: the code-verified pain audit
 ([docs/research/2026-07-data-flow-audit/REPORT.md](docs/research/2026-07-data-flow-audit/REPORT.md)
@@ -202,7 +202,7 @@ first cut, `0.10.0`, released the read-only doors and the local path; the second
 `0.10.1`, the writes, `local` proposals and the web; the third, `0.10.2`, `pr`-mode
 proposals and the exit gate — M17 is closed);
 **Extended 2026-12-07 (maintainer):** M18 (the readout in the warehouse) is
-added after M17 as `0.11.0` (released 2026-12-11). **2026-12-12:** an interstitial — the hosted web redesign and the agent guides over MCP (`abk init-claude` removed) — shipped as `0.12.0`, so M15 follows as `0.13.0` and M16 as `0.14.0`. The milestone NAMES are kept,
+added after M17 as `0.11.0` (released 2026-12-11). **2026-12-12:** an interstitial — the hosted web redesign and the agent guides over MCP (`abk init-claude` removed) — shipped as `0.12.0`; a second one — audiences for planning — follows as `0.13.0`, so M15 is `0.14.0` and M16 `0.15.0`. The milestone NAMES are kept,
 because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
 polished library, 2.0 = the finished product; both come later. The plan itself
 passed a 3-critic adversarial review (11 findings, incl. 1 blocker — folded in
@@ -1169,7 +1169,7 @@ It goes **after M17** (closed with `0.10.2`; adding scope to its exit gate, a
 different door, would have held that cut back) and **before M15/M16** (the
 consumer needs this now and needs neither new methods nor owned
 randomization). M15 and M16 move one minor each (`0.12.0`, `0.13.0`) — and one
-more after the `0.12.0` interstitial (`0.13.0`, `0.14.0`); their names stay, as M17's did. ~4–5 sessions; design session first.
+more after each of the `0.12.0` and `0.13.0` interstitials (`0.14.0`, `0.15.0`); their names stay, as M17's did. ~4–5 sessions; design session first.
 
 **Already there (no work):** per-look `_ab_results` (effect, interval, p,
 two-tier alpha, MDE, `is_horizon`, SRM flag) — enough for an effect-over-time
@@ -1279,7 +1279,26 @@ prompts, a project-less start, `--print-config` — and `abk init-claude` is a
 hidden stub that exits 2. The site deploy now fires on `docs/**` edits too.
 Released together as `0.12.0`.
 
-### M15 — new methods (bucket C, statistics) → `0.13.0` 📐 contour
+### Interstitial — audiences for planning ✅ MERGED → `0.13.0` (added 2026-12-12)
+
+The owner's question: a metric's SQL carries no experiment condition, so a
+pre-launch history read measured everyone the metric sees — the wrong people's
+level and spread, and traffic over people a change may never reach. An
+**audience** (`audiences/<name>.yml`: `unit_id`, `entry_ts`) says who a test
+is about; `abk plan --from-history … --audience <name>` joins it where the
+assignment would be joined (first-entry measurement, the experiment's own
+rule), reads aggregates only, takes traffic from a day-by-day inflow curve
+(`ArrivalCurve`) and sizes CUPED from the pre-period. Surfaces: `abk audience
+list|check`, three MCP tools, the API routes, the web's "Who does the change
+reach?" picker and Audiences view (mockups in Claude Design first). Contract:
+[cli-and-dx.md](docs/specs/cli-and-dx.md) "Audiences for planning" +
+[declarative-config.md §3a](docs/specs/declarative-config.md). No statistical
+number moved. **Named follow-ups:** a post-launch check that the enrolled
+cohort matches the planned audience; per-audience inflow beside each option of
+the Plan picker (one warehouse query each — needs a cache first); a cache of
+audience reads on the server.
+
+### M15 — new methods (bucket C, statistics) → `0.14.0` 📐 contour
 Student-t (Welch–Satterthwaite), BCa bootstrap, Mann-Whitney, cross-fitted
 CUPED/CUPAC, cluster-robust SE — each through the plugin checklist
 (`BaseMethod` + `ParamSpec` + dual entry + identity test + A/A through the
@@ -1302,7 +1321,7 @@ effect). Neither is a solution; an honest answer for a non-converged sizing
 solve (the feasible floor, or an explicit "below the minimum" result) is a
 number change under change control — and lifting the pin depends on it.
 
-### M16 — owned randomization (opt-in) → `0.14.0` 📐 contour
+### M16 — owned randomization (opt-in) → `0.15.0` 📐 contour
 abkit today only *reads* assignments. An optional deterministic hash-split
 module (`unit_id`+salt → arm) for teams without their own assignment system:
 cohort generation written through the existing exposures path, the SRM gate as
