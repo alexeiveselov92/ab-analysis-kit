@@ -13,6 +13,13 @@ number change).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-12
+
+An interstitial between M18 and M15: the hosted web is redesigned around how
+product managers and analysts use it, and the abkit guides reach any MCP agent
+from `abk mcp` instead of being copied into a repository by `abk init-claude`,
+which is removed. No statistical number, verdict or table moves.
+
 ### Added
 
 - **A new web for `abk serve`.** The hosted page is redesigned around how people

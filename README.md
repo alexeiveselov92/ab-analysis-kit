@@ -11,7 +11,7 @@ stabilization chart), writes them to a clean warehouse table any BI can read, an
 gives you a local cockpit to tune the analysis and a harness to prove your method is
 actually calibrated.
 
-> **Status: `0.11.0` (Alpha) — the latest on PyPI**
+> **Status: `0.12.0` (Alpha) — the latest on PyPI**
 > (milestones **M1–M14**, **M17, app integration** and **M18, the readout in
 > the warehouse** shipped:
 > `abk mcp` serves your project to an AI agent over MCP, `abk serve` hosts it
@@ -24,7 +24,9 @@ actually calibrated.
 > the decision itself to the warehouse — the verdict and the per-metric rollup
 > per look (`_ab_readouts`, `_ab_rollups`), the per-arm units and SRM gate per
 > look (`_ab_cohort_looks`) — so a BI tool reads the verdict instead of
-> re-deriving it from p-values.
+> re-deriving it from p-values. `0.12.0` redesigns the hosted web (Experiments,
+> Metrics, Plan and Activity; tags and owners; a phone layout) and serves the
+> abkit guides to any MCP agent from `abk mcp`, replacing `abk init-claude`.
 > M14 is the **multi-arm decision layer**: an
 > experiment declares its baseline (`assignment.control`), every declared pair
 > gets a verdict labelled as a ship decision (vs control) or as evidence
@@ -90,7 +92,7 @@ pip install ab-analysis-kit          # Python 3.10+; add a DB extra for real dat
 pip install "ab-analysis-kit[clickhouse]"   # or [postgres] / [mysql] / [all-db]
 ```
 
-(`pip install ab-analysis-kit` gets `0.11.0` — the readout in the warehouse
+(`pip install ab-analysis-kit` gets `0.12.0` — the redesigned web, the agent guides over MCP, the readout in the warehouse
 (`_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`), the MCP and hosted doors (reads, writes, the web) and
 the local exploratory path (`pip install 'ab-analysis-kit[serve]'` for the doors,
 `[parquet]` for Parquet files), the multi-arm decision layer
