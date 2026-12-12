@@ -31,7 +31,6 @@ import {
   plotRect,
   rgba,
   scoredRuns,
-  fmtEd,
   fmtSigned,
 } from '../../../../web/src/shared/chart';
 import type { CumulativePoint, RunConfig } from './types';
@@ -141,11 +140,13 @@ function drawGrid(
 ): void {
   const r = plotRect(canvas, MARGINS, dpr);
   g.font = `${11 * dpr}px ${MONO}`;
-  // horizontal value gridlines + signed value labels in the left gutter
+  // horizontal value gridlines on ROUND values (a 1·2·5 step), labelled in the
+  // left gutter — zero is one of them, so the dashed zero line needs no label
   g.textBaseline = 'middle';
-  for (let i = 0; i <= 4; i++) {
-    const v = dom.vmin + ((dom.vmax - dom.vmin) * i) / 4;
-    const yy = sc.py(v);
+  const vStep = niceStep((dom.vmax - dom.vmin) / 4);
+  for (let v = Math.ceil(dom.vmin / vStep) * vStep; v <= dom.vmax + vStep * 1e-9; v += vStep) {
+    const vv = Math.abs(v) < vStep * 1e-9 ? 0 : v;
+    const yy = sc.py(vv);
     g.strokeStyle = t('--grid');
     g.lineWidth = 1 * dpr;
     g.beginPath();
@@ -154,17 +155,27 @@ function drawGrid(
     g.stroke();
     g.fillStyle = t('--subtle');
     g.textAlign = 'right';
-    g.fillText(fmtSigned(v), (MARGINS.l - 8) * dpr, yy);
+    g.fillText(vv === 0 ? '0' : fmtSigned(vv), (MARGINS.l - 8) * dpr, yy);
   }
-  // bottom elapsed-day ticks
+  // bottom ticks on whole days, as many as fit without touching (≥ 56 css px apart)
   g.textBaseline = 'top';
   const span = dom.xmax - dom.xmin || 1;
-  for (let i = 0; i <= 5; i++) {
-    const x = dom.xmin + (span * i) / 5;
-    g.fillStyle = t('--subtle');
-    g.textAlign = i === 0 ? 'left' : i === 5 ? 'right' : 'center';
-    g.fillText(fmtEd(x, span), sc.px(x), canvas.height - (MARGINS.b - 7) * dpr);
+  const slots = Math.max(2, Math.floor((r.right - r.left) / (56 * dpr)));
+  const dStep = Math.max(1, niceStep(span / slots));
+  g.fillStyle = t('--subtle');
+  g.textAlign = 'center';
+  for (let d = Math.ceil(dom.xmin / dStep) * dStep; d <= dom.xmax; d += dStep) {
+    if (d <= 0) continue;
+    g.fillText(`day ${d}`, sc.px(d), canvas.height - (MARGINS.b - 7) * dpr);
   }
+}
+
+/** The 1·2·5 step at or above *raw*. */
+function niceStep(raw: number): number {
+  if (!(raw > 0) || !Number.isFinite(raw)) return 1;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const m = raw / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
 }
 
 export function createDemoChart(canvas: HTMLCanvasElement): DemoChart {
@@ -194,7 +205,7 @@ export function createDemoChart(canvas: HTMLCanvasElement): DemoChart {
     fillBand(g, band, scoredRuns(band), sc.px, sc.py, iris, 0.14, 0.32, dpr);
 
     // 3) the zero / no-effect reference — --zero-line, dashed 4 4
-    drawHLine(g, canvas, MARGINS, dpr, sc.py, 0, t('--zero-line'), '0', [4, 4]);
+    drawHLine(g, canvas, MARGINS, dpr, sc.py, 0, t('--zero-line'), '', [4, 4]);
 
     // 4) the decision horizon — --win, dashed 3 4
     drawHorizon(g, canvas, dpr, sc.px, state.config.horizonDay);

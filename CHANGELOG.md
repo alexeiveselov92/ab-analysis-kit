@@ -36,6 +36,18 @@ sizing formulas are untouched.
   change inside its `forecast:`, so the check compares like with like; a later
   plan of the experiment uses it unless `--traffic-share` is given.
 
+### Website
+
+- **The landing follows the docs' theme** — light or dark from the same
+  switch (a toggle in the nav; auto follows the system), demo chart included.
+- **Two new sections with the real web**: *Plan* (audiences, the traffic
+  forecast, the check after launch) and *Share* (`abk serve` for the team,
+  agents over MCP). The nav, the commands block and the footer now name
+  Planning, the web app and agents; the hero shows the released version.
+- **Fixed**: the purple buttons rendered dark text (a CSS reset outranked
+  them); "Exploring locally" appeared twice in the docs sidebar; the hero
+  chart's axis labels were uneven and overlapped on a phone.
+
 ## [0.13.0] - 2026-12-12
 
 Audiences for planning: a pre-launch plan can now measure the people a change
