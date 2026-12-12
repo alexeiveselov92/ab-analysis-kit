@@ -208,6 +208,17 @@ TOOLS: tuple[ToolDecl, ...] = (
         BOTH,
     ),
     ToolDecl(
+        "get_traffic_check",
+        "After launch: did the people the plan's forecast promised come? The "
+        "enrolled cohort (every arm, look by look) against the experiment's saved "
+        "`forecast:` times its share — 'by day 5, 14 000 came of the 20 000 "
+        "forecast' — with what a shortfall means for the plan. `check` is null when "
+        "the experiment saved no forecast." + _PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
         "query_metric_history",
         "One metric across every experiment that measures it: per experiment and "
         "per control pair, the latest cumulative look's effect and interval, and "

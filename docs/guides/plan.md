@@ -166,12 +166,34 @@ abk plan --select onboarding_v2 --from-history 28d --audience paid_installs \
 - **A forecast counts people who come, so it is scaled like history**: by the
   share who see the change, and — with an audience — by the part of the
   audience that has rows for the metric (the units required-N counts).
-- **A metric measured some days after entry** (day-7 retention, say) needs
-  those days on top of the run time; the plan says so beside a total forecast.
+- **A metric measured some days after entry** (day-7 retention, say) is not
+  final until those days have passed. Declare them on the metric —
+  `maturity_days: 7` — and every run time the plan gives (the headline, the
+  slider's curve, "fits the horizon") adds them: the last person needed must
+  also be measured. Without the declaration the plan cannot know, and says so
+  beside a total forecast.
 - **The forecast is saved with the experiment.** A draft writes it as
-  `forecast:` in the YAML, and `abk plan --from-history` reuses it as the
-  traffic until the test starts — so the plan stays what was agreed, and a
-  later check can compare it with who came.
+  `forecast:` in the YAML — with the `share` who see the change — and
+  `abk plan --from-history` reuses it as the traffic until the test starts, so
+  the plan stays what was agreed.
+
+### After launch: did the people come?
+
+An experiment with a saved `forecast:` is checked against it once the
+`readout` step has written its looks: every `abk run` prints a `traffic:` line,
+the web shows a check on the experiment's **Checks** tab, and agents call
+`get_traffic_check`.
+
+```
+traffic: By day 2: 2,800 came of the 4,000 forecast (70%). At this pace the
+10,000 forecast arrive in about 7.1 days instead of 5.
+```
+
+"Came" is every version's people at each look (the people who saw the change);
+"expected" is the forecast times its share, accrued evenly over its days (a
+steady forecast keeps accruing). Within ±10% is **as planned**; below it the
+line says what the shortfall means — a slower pace, or a forecast window that
+ended with people missing — so you can re-plan with the people who really came.
 
 `--history-until` needs `--from-history` and a day that is not in the future.
 `--forecast-total`/`--arrival-rate` are one traffic figure each; giving both is

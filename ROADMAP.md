@@ -1300,12 +1300,15 @@ in history, or a forecast: per day, or N in total over K days with a reason)
 and the share who see the change; a total answers "enough people? how many
 more?", and the experiment's `forecast:` saves it. Generic by design — a
 purchase is one reason among a market launch, a mailing or a season (the
-owner's call). **Named follow-ups:** a post-launch check that the enrolled
-cohort matches the planned audience AND the saved forecast ("expected 20 000,
-came 14 000"); a metric maturity knob, so a day-7 metric's run time includes
-its days (a note today); per-audience inflow beside each option of
-the Plan picker (one warehouse query each — needs a cache first); a cache of
-audience reads on the server.
+owner's call). **Two follow-ups shipped after `0.13.0` (unreleased):** the
+traffic check after launch (the saved forecast against the cohort,
+`get_traffic_check`, `abk run`'s `traffic:` line, the web's Checks tab) and a
+metric's `maturity_days` (added to every run time a plan gives). **Still
+named:** a check that the enrolled cohort is the planned AUDIENCE (a warehouse
+join of the audience SQL with the cohort); per-audience inflow beside each
+option of the Plan picker (one warehouse query each — needs a cache first); a
+cache of audience reads on the server; the pipeline's own handling of a
+maturing metric (a look still counts people whose value is not final).
 
 ### M15 — new methods (bucket C, statistics) → `0.14.0` 📐 contour
 Student-t (Welch–Satterthwaite), BCa bootstrap, Mann-Whitney, cross-fitted

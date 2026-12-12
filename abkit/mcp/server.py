@@ -264,6 +264,11 @@ def build_server(
     async def get_calibration(name: str, project: str | None = None) -> dict[str, Any]:
         return await run("get_calibration", lambda: reads.get_calibration(handle(project), name))
 
+    async def get_traffic_check(name: str, project: str | None = None) -> dict[str, Any]:
+        return await run(
+            "get_traffic_check", lambda: reads.get_traffic_check(handle(project), name)
+        )
+
     async def list_metrics(project: str | None = None) -> dict[str, Any]:
         return await run("list_metrics", lambda: reads.list_metrics(handle(project)))
 
@@ -571,6 +576,7 @@ def build_server(
             query_series,
             query_metric_history,
             get_calibration,
+            get_traffic_check,
             list_metrics,
             get_metric,
             list_audiences,

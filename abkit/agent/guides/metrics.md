@@ -36,6 +36,8 @@ aa_fpr_budget: 0.07              # optional — per-metric A/A false-positive bu
 state_additive: false            # optional — declare that every role column is a plain
                                  # sum()/count() over the window, so per-day partials add
                                  # up to the window total (see below)
+maturity_days: 7                 # optional — days after entry before a value is final
+                                 # (day-7 retention); planning adds them to the run time
 ```
 
 Provide **exactly one** of `sql:` (inline; `query:` is an accepted alias) or

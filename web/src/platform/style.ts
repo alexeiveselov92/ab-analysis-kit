@@ -221,6 +221,7 @@ textarea.p-code{width:100%;min-height:340px;border:1px solid var(--p-line);borde
 .p-meta{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--p-muted);font-size:14px;margin-top:6px;}
 .p-checks li .p-icon{margin-top:2px;}
 .p-check-ok{color:var(--p-win);} .p-check-bad{color:var(--p-lose);} .p-check-warn{color:var(--p-wait);}
+.p-traffic-bar{height:6px;border-radius:3px;background:var(--p-line);margin-top:8px;max-width:320px;overflow:hidden;} .p-traffic-came{display:block;height:100%;background:var(--p-win);} .p-traffic-short{background:var(--p-wait);}
 
 /* ── metrics place ── */
 .p-split{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap;}

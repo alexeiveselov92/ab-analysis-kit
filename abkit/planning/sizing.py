@@ -386,6 +386,9 @@ class RuntimePlan:
     #: The measured day-by-day inflow (an audience plan), when the runtime came off it
     #: rather than off a constant rate.
     arrival: ArrivalCurve | None = None
+    #: The metric's ``maturity_days``: already INSIDE ``days_to_required_n`` (the
+    #: days to bring the people, then these, so the last one needed is measured).
+    maturity_days: int = 0
 
 
 @dataclass(frozen=True)

@@ -540,6 +540,13 @@ class TrafficForecast(BaseModel):
     note: str | None = Field(
         default=None, max_length=200, description="Why: a campaign, a market, a season…"
     )
+    share: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description="Of them, the share the change reaches (the plan's traffic share) — "
+        "saved so the check after launch compares like with like",
+    )
 
     @model_validator(mode="after")
     def _one_shape(self) -> TrafficForecast:

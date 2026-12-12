@@ -33,6 +33,12 @@ COHORT_LOOK_COLUMNS: tuple[str, ...] = tuple(
 
 
 class _CohortLooksMixin(_InternalTablesBase):
+    def cohort_looks_table_exists(self) -> bool:
+        """True when ``_ab_cohort_looks`` exists — reading must never create schema."""
+        return self._manager.table_exists(
+            TABLE_COHORT_LOOKS, schema=self._manager.internal_location
+        )
+
     def cohort_look_keys(self, experiment: str) -> tuple[set[datetime], set[str]]:
         """The stored looks and arms of *experiment* — what a run may have to delete."""
         full_table_name = self._manager.get_full_table_name(TABLE_COHORT_LOOKS, use_internal=True)

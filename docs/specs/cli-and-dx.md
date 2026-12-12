@@ -458,8 +458,17 @@ that says who a test is about. The contract:
   ones with rows — so `plan_experiment` always reads the inflow (inside the refusal
   wrapper). The experiment's `forecast:` is a PRE-LAUNCH default: consulted only by a
   history read without an explicit traffic option, and a draft writes it into the YAML.
-  The run time of a metric measured after entry (day-7 retention) excludes those days;
-  a batch plan says so in a note. Surfaces: `abk plan --forecast-total/--forecast-days/
+  **The two follow-ups (same release):** a metric's `maturity_days` is added by
+  `build_runtime` and `plan._days_for` — so the headline, every `curve` point and
+  `fits_horizon` include it (`runtime.maturity_days` in the JSON; the ASN's days do
+  not, and a note says so); and **the traffic check after launch**
+  (`planning/forecast_check.py`, pure): the cohort is `_ab_cohort_looks` summed over
+  arms per look, the expectation is the forecast × its `share`, accrued evenly over
+  its days (a total stops after them); ±10% is on track, and a shortfall is worded as
+  what it means for the plan (a slower pace, or people who never came). It is
+  DESCRIPTIVE — no verdict reads it. Surfaces: `abk run`'s `traffic:` line after a
+  readout (fail-soft), MCP/API `get_traffic_check`
+  (`/api/v1/…/experiments/{e}/traffic`), the web's Checks tab. Surfaces: `abk plan --forecast-total/--forecast-days/
   --forecast-note/--history-until`; MCP `plan_experiment` `forecast`/`history_until` and
   the draft's fields; `/api/v1` `forecast_*`/`history_until` (experiment) and
   `total`/`over`/`note`/`until` (the plan form); on the web "Numbers from" (days before

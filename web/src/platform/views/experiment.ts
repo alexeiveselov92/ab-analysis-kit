@@ -31,6 +31,7 @@ import { type Route, link } from '../nav';
 import type {
   AuditEvent,
   CalibrationReply,
+  TrafficReply,
   Declaration,
   Entry,
   ExperimentRow,
@@ -540,6 +541,12 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       return;
     }
     const calHost = h('li', null, h('span', { class: 'p-muted' }, 'Checking the false-alarm rate…'));
+    // shown only for an experiment planned on a forecast: did the people come?
+    const trafficHost = h('li', { hidden: '' });
+    session.api<TrafficReply>(`${session.e(name)}/traffic`).then(
+      (reply) => paintTraffic(trafficHost, reply),
+      () => undefined,
+    );
     body.appendChild(
       h(
         'div',
@@ -562,6 +569,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
             ),
           ),
           calHost,
+          trafficHost,
         ),
       ),
     );
@@ -603,6 +611,41 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         clear(calHost);
         calHost.append(h('span', { class: 'p-muted' }, 'Could not read the false-alarm check.'));
       },
+    );
+  }
+
+  function paintTraffic(host: HTMLElement, reply: TrafficReply): void {
+    const c = reply.check;
+    if (!c) return;
+    const state = c.status === 'behind' ? 'warn' : 'ok';
+    const title =
+      c.status === 'behind'
+        ? 'Fewer people came than forecast'
+        : c.status === 'ahead'
+          ? 'More people came than forecast'
+          : c.status === 'on_track'
+            ? 'People came as forecast'
+            : 'Traffic forecast: too early to compare';
+    const f = c.forecast;
+    const shape = f.per_day !== undefined ? `${fmtInt(f.per_day)} a day` : `${fmtInt(f.total ?? 0)} over ${f.days} days`;
+    const forecastWords = `Forecast: ${shape}${f.note ? ` (${f.note})` : ''}${c.share < 1 ? `, ${Math.round(c.share * 100)}% see the change` : ''}.`;
+    clear(host);
+    host.removeAttribute('hidden');
+    host.append(
+      h('span', { class: `p-icon ${state === 'ok' ? 'p-check-ok' : 'p-check-warn'}` }, icon(state === 'ok' ? 'check' : 'alert', 20)),
+      h(
+        'div',
+        { style: 'flex:1' },
+        h('div', { style: 'font-weight:600' }, h('span', { class: state === 'ok' ? 'p-check-ok' : 'p-check-warn' }, title), hint(`${forecastWords} The people counted are everyone in every version at each look.`)),
+        h('div', { class: 'p-muted', style: 'font-size:14px' }, c.words),
+        c.ratio !== null && c.came !== null && c.expected !== null
+          ? h(
+              'div',
+              { class: 'p-traffic-bar', title: `${fmtInt(c.came)} of ${fmtInt(c.expected)}` },
+              h('span', { class: state === 'ok' ? 'p-traffic-came' : 'p-traffic-came p-traffic-short', style: `width:${Math.min(100, c.ratio * 100).toFixed(1)}%` }),
+            )
+          : null,
+      ),
     );
   }
 

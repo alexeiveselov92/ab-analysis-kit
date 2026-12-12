@@ -184,6 +184,15 @@ class DraftExperiment(BaseModel):
     def horizon_ts(self) -> date | datetime:
         return self.start_ts + timedelta(days=self.duration_days)
 
+    def _saved_forecast(self) -> dict[str, Any]:
+        """The forecast as the experiment keeps it: with the share the change reaches,
+        so the check after launch holds the cohort against the right number."""
+        assert self.forecast is not None
+        saved = self.forecast.model_dump(exclude_none=True)
+        if self.traffic_share is not None and self.traffic_share < 1.0:
+            saved["share"] = self.traffic_share
+        return saved
+
     def config_data(self, project: ProjectConfig, metrics: Mapping[str, Any]) -> dict[str, Any]:
         """The ExperimentConfig mapping this draft stands for (assignment unfilled)."""
         split = self.expected_split or {v: 1.0 / len(self.variants) for v in self.variants}
@@ -221,11 +230,7 @@ class DraftExperiment(BaseModel):
             "assignment": assignment,
             "contrasts": self.contrasts,
             **({"audience": self.audience} if self.audience is not None else {}),
-            **(
-                {"forecast": self.forecast.model_dump(exclude_none=True)}
-                if self.forecast is not None
-                else {}
-            ),
+            **({"forecast": self._saved_forecast()} if self.forecast is not None else {}),
             "comparisons": comparisons,
         }
         if self.data_lag is not None:

@@ -84,6 +84,19 @@ paths:
   metadata (no hash, no catalog column). It is consulted only when the plan
   reads history (`from_history`) and no `arrival_rate`/forecast option was
   given, so a running experiment's measured cohort never loses to it.
+- **`maturity_days` (a metric field) is added in TWO places that must agree**:
+  `build_runtime` (the headline `days_to_required_n`) and `plan._days_for`
+  (every curve point and `fits_horizon`). An `inf` stays `inf`. The ASN's days
+  are NOT shifted (its looks see immature values — the pipeline's problem, not
+  the plan's); a note says so. Mutation-probed on both sites.
+- **The traffic check is descriptive and reads only persisted looks**:
+  `forecast_check.check_forecast` over `_ab_cohort_looks` (every arm summed per
+  look — the people who SAW the change), against the forecast × its `share`.
+  So a draft SAVES its `traffic_share` inside `forecast:` (`_saved_forecast`),
+  and a later plan of the experiment uses that share unless `--traffic-share`
+  is given (mutation-probed). `abk run` prints it after the readout and never
+  fails on it; reads guard with `cohort_looks_table_exists()` (reading must
+  never create schema).
 - **`audience:` on an experiment is metadata**: no `method_config_id`, no m9
   state identity, no catalog column (the `owner` precedent). It is consulted
   only by a history read; level 2 refuses an unknown name (it loads the library

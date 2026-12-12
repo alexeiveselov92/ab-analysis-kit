@@ -199,10 +199,17 @@ forecast:                       # planning only — no hash, no catalog column
   total: 20000                  # people who will come …
   days: 5                       # … over these days (or `per_day: 2500`, a steady flow)
   note: paid campaign, PL       # optional: why
+  share: 0.6                    # optional: of them, the share the change reaches
 ```
 
 `per_day` XOR `total` + `days` (1–366). Consulted only by a pre-launch history read
-(`abk plan --from-history`) given no traffic option; a draft writes it into the YAML.
+(`abk plan --from-history`) given no traffic option; a draft writes it into the YAML,
+with the draft's `traffic_share` as `share` (an explicit `--traffic-share` wins over
+it). After launch it is the reference of the traffic check (`get_traffic_check`).
+
+A metric may declare `maturity_days: N` (1–366) — the days after a person's entry
+before its value is final (day-7 retention: 7). Planning only (no hash, no state
+identity): every run time a plan gives adds them.
 
 ## 4. The packaged assignment macro (must-fix: no leaked boilerplate)
 

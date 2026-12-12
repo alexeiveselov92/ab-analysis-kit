@@ -16,6 +16,7 @@ Reads (GET)::
     GET /api/v1/projects/{p}/experiments/{e}/readout           get_readout
     GET /api/v1/projects/{p}/experiments/{e}/series?metric=…   query_series
     GET /api/v1/projects/{p}/experiments/{e}/calibration       get_calibration
+    GET /api/v1/projects/{p}/experiments/{e}/traffic           get_traffic_check
     GET /api/v1/projects/{p}/experiments/{e}/plan              plan_experiment
     GET /api/v1/projects/{p}/experiments/{e}/source            get_experiment_source *
     GET /api/v1/projects/{p}/metrics                           list_metrics
@@ -201,6 +202,12 @@ _ROUTES: tuple[_Route, ...] = (
         (),
         lambda c: reads.get_calibration(c.handle, c.args["experiment"]),
         "get_calibration",
+    ),
+    _Route(
+        (*_E, "traffic"),
+        (),
+        lambda c: reads.get_traffic_check(c.handle, c.args["experiment"]),
+        "get_traffic_check",
     ),
     _Route(
         (*_E, "plan"),

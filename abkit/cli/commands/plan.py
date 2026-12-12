@@ -493,8 +493,13 @@ def _runtime_lines(rt) -> list[str]:
     """The WP-A timing lines: days-to-N and (for a sequential design) the ASN."""
     if rt.rate_control_per_day is None:
         return [f"  runtime: n/a — {rt.rate_source}"]
+    matures = (
+        f" (incl. {rt.maturity_days}d to mature)"
+        if rt.maturity_days and rt.days_to_required_n is not None
+        else ""
+    )
     lines = [
-        f"  runtime ≈ {_fmt_days(rt.days_to_required_n)} to required-N "
+        f"  runtime ≈ {_fmt_days(rt.days_to_required_n)} to required-N{matures} "
         f"@ {_fmt_rate(rt.rate_control_per_day)} units/day/arm ({rt.rate_source}) · "
         f"horizon {_fmt_days(rt.horizon_days)}"
     ]
