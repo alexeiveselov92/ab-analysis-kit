@@ -32,6 +32,7 @@ Door = Literal["stdio", "hosted"]
 #: A read tool's name starts with one of these verbs, and nothing else may.
 READ_VERB_RE = re.compile(r"^(list|get|query|plan)_")
 
+_NO_PROJECT = " Needs no project or warehouse."
 _PROJECT = (
     " `project` names the abkit project (see `list_projects`); it may be omitted "
     "when the server serves only one."
@@ -85,6 +86,54 @@ TOOLS: tuple[ToolDecl, ...] = (
         "List the abkit projects this server serves: name, experiment and metric "
         "counts, and whether a database profile is configured. Call this first; pass "
         "a project's `name` as `project` to every other tool.",
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
+        "list_guides",
+        "List the abkit guides for the installed version — start here before "
+        "answering anything detailed. Reference guides (overview, cli, project, "
+        "experiments, metrics, methods, plan, validate, explore) and step-by-step "
+        "workflows (workflow/setup-project, workflow/new-metric, "
+        "workflow/new-experiment, workflow/plan, workflow/validate, workflow/explore, "
+        "workflow/explore-locally, workflow/feedback), each with a one-line summary, "
+        "its size and its section headings." + _NO_PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
+        "get_guide",
+        "Read one abkit guide, or one section of it. `topic` is a name from "
+        "list_guides (`methods`, `workflow/new-experiment`; a workflow may drop the "
+        "`workflow/` prefix); `section` picks one heading (case and punctuation "
+        "ignored, a unique prefix is enough), so a long guide can be read a part at a "
+        "time. The text is the installed version's, so it matches the `abk` the user "
+        "runs; read it instead of guessing a field, default or flag." + _NO_PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
+        "query_guides",
+        "Find the guide sections that mention something, best match first. `query` is "
+        "a few words or a field name (`guardrail_correction`, `cuped covariate`); every "
+        "word must appear in the section. Returns the topic, the heading and a snippet; "
+        "read the section with get_guide(topic, section). `limit` default 8, at most "
+        "30." + _NO_PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
+        "get_config_check",
+        "Check one experiment or metric YAML before writing it (`kind`: experiment, "
+        "the default, or metric). Level 1: the file's own schema, so a wrong field or "
+        "value fails here rather than at the next `abk run`. Returns `valid` with the "
+        "name and what it declares, or `valid: false` with the reason. Writes nothing; "
+        "the metrics an experiment references and its SQL are checked by "
+        "`abk run --steps validate`, not here. YAML anchors are refused." + _NO_PROJECT,
         True,
         "reader",
         BOTH,

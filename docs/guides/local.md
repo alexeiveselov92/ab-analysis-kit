@@ -144,8 +144,8 @@ rows, is refused there; use the library directly for those. The tools are:
 - `query_file_comparison`;
 - `query_file_segments`.
 
-The packaged `abk-explore-locally` skill (from `abk init-claude`) walks an agent
-through the whole flow, and keeps it from reporting an exploratory number as a
+The `workflow/explore-locally` guide `abk mcp` serves walks an agent through the
+whole flow, and keeps it from reporting an exploratory number as a
 verdict.
 
 ## Signed settings

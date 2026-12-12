@@ -1,3 +1,8 @@
+---
+summary: >-
+  A metric YAML: type, column roles, the one-row-per-unit SQL and the assignment cohort macro.
+---
+
 # abkit — Metric configuration (`metrics/*.yml`)
 
 One YAML file per metric under `metrics/`. A metric is the **reusable library
@@ -8,8 +13,8 @@ with experiments** (a metric cannot share a name with an experiment). Keep the
 
 A metric = a **`type`** (how to read the numbers) + a **column-role map** (which
 result columns fill which role) + **SQL** that returns **one row per unit**.
-Experiments are covered in `experiments.md`; picking/tuning the method in
-`methods.md`.
+Experiments are covered in {{guide:experiments}}; picking/tuning the method in
+{{guide:methods}}.
 
 ## Anatomy
 
@@ -147,7 +152,7 @@ re-aggregation, a `UNION` branch or an identity `sum()` over a renamed per-unit
 contradict the promise (a bare `max()`, `DISTINCT`, a window function, a
 multi-branch query), but that filter can only take eligibility away, never grant
 it. The empirical check is
-[`abk verify-incremental`](../reference/cli.md#abk-verify-incremental), which
+`abk verify-incremental` ({{guide:cli}}), which
 reconciles both read paths across the whole computed series — run it before
 turning `compute.incremental_reads` on — or, in a project scaffolded by
 `abk init` (where it is already on), after declaring a new metric additive.
@@ -167,7 +172,7 @@ validate` colours **this** metric's FPR against, overriding the project-wide
   (their day state is truncated from the first day the window touches onward,
   so a later run re-derives it from the current facts).
 - Metric results are keyed by the method identity (`method_config_id`), which
-  lives on the **experiment's comparison**, not here — see `methods.md`. Editing
+  lives on the **experiment's comparison**, not here — see {{guide:methods}}. Editing
   an identity param orphans the prior result series (`abk clean` prunes).
 - **Renaming/deleting a metric** strands its rows under the old name and breaks
   every experiment that references it.

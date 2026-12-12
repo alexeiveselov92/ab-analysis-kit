@@ -156,9 +156,9 @@ The recommended way to work is hands-on and iterative:
    every job is a real `abk` subprocess doing the work in its own process. See
    [dashboard](guides/dashboard.md).
 
-The full command surface is `init`, `init-claude`, `run`, `explore`, `dashboard`
-(alias `ui`), `validate`, `plan`, `unlock`, `clean`, `verify-incremental`, and
-`test-report`
+The full command surface is `init`, `run`, `explore`, `dashboard`
+(alias `ui`), `validate`, `plan`, `unlock`, `clean`, `verify-incremental`,
+`test-report`, `export`, `mcp` and `serve`
 (cli-and-dx §1). Two things that are easy to confuse: `abk run --steps validate`
 is the **config lint** (no database), while `abk validate` is the **A/A
 false-positive matrix**.
@@ -177,13 +177,15 @@ the numbers (data-contract-and-reporting §2). The other tables
 (`_ab_exposures`, `_ab_experiments`, `_ab_aa_runs`, `_ab_tasks`,
 `_ab_unit_state`) are covered in [visualizing results](guides/visualizing-results.md).
 
-## AI-assisted onboarding
+## Working with an AI agent
 
-Running **`abk init-claude`** installs assistant context into your project — a
-managed block in `CLAUDE.md`, reference rules under
-`.claude/rules/ab-analysis-kit/`, and task skills — so an AI assistant can help
-you author experiments and metrics, tune methods, and debug a verdict against
-your own project. Re-run it after upgrading abkit to refresh the context.
+Connect any MCP agent (Claude Code, Codex, Cursor, VS Code, Gemini CLI, …) to
+**`abk mcp`** and it reads the abkit guides for the version you have installed —
+every config field, method and command, plus step-by-step workflows for setting
+up a project, writing a metric, designing and sizing an experiment, checking a
+method on A/A and reporting a bug — alongside your project's experiments and
+verdicts, read-only. Nothing is copied into your repository, so nothing goes
+stale on upgrade. See [Connect your AI agent](getting-started/ai-agents.md).
 
 ## Where to go next
 
@@ -193,6 +195,8 @@ your own project. Re-run it after upgrading abkit to refresh the context.
   (Python ≥ 3.10) and pick your database extras.
 - [Quickstart](getting-started/quickstart.md) — `abk init && abk run` to a first
   result on the seed dataset.
+- [Connect your AI agent](getting-started/ai-agents.md) — `abk mcp` in any MCP
+  client: the guides for your version plus your project, read-only.
 
 **Build your project**
 

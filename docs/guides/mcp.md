@@ -4,7 +4,11 @@
 client, any MCP client) over the Model Context Protocol, on stdio. The agent can
 read experiments, verdicts and the series behind them, check A/A calibration,
 browse the metric library, and **plan** — size an existing experiment, plan one
-that does not exist yet, or rank candidate primary metrics.
+that does not exist yet, or rank candidate primary metrics. It also serves the
+**abkit guides** for the installed version (every config field, method and
+command, plus step-by-step workflows) and a YAML check; those need no project, so
+the server starts outside one too. Setting a client up step by step:
+[Connect your AI agent](../getting-started/ai-agents.md).
 
 It is **read-only**. Nothing it serves writes to the warehouse or to a file — it
 even opens its connection without the `CREATE DATABASE/SCHEMA IF NOT EXISTS`
@@ -19,8 +23,8 @@ It needs the `serve` extra (the MCP SDK):
 pip install 'ab-analysis-kit[serve]'
 ```
 
-Register it with your agent as a stdio server. For Claude Code, from the project
-directory:
+Register it with your agent as a stdio server. `abk mcp --print-config` prints
+the entry with absolute paths; for Claude Code, from the project directory:
 
 ```bash
 claude mcp add abkit -- abk mcp
@@ -36,13 +40,21 @@ Or in a project's `.mcp.json`:
 }
 ```
 
+Every other client takes the same command; [Connect your AI
+agent](../getting-started/ai-agents.md) has the file for each.
+
 | Option | Meaning |
 |---|---|
 | `--project <path>` | A project root to serve (repeatable). Default: the project the current directory is in. |
 | `--select` / `--exclude` | Which experiments to serve, as for every command. |
 | `--profile <name>` | The connection profile (default: `profiles.yml` `default_profile`). |
 | `--expose-sql` | Include metric SQL in `get_metric` replies and answer `get_unit_query`, and give the full text of a failed history read or experiment row. Off by default: that text can quote SQL and server paths, so without the flag a reply names only the error's type. |
-| `--files-root <dir>` | The directory the local file tools may read under. Default: the served project's root; required when several projects are served; `/` and the home directory are refused. A path outside it, or a symlink pointing out of it, is refused. |
+| `--files-root <dir>` | The directory the local file tools may read under. Default: the served project's root; required when several projects are served; `/` and the home directory are refused. A path outside it, or a symlink pointing out of it, is refused. With no project and no `--files-root`, the file tools refuse. |
+| `--print-config` | Print the `mcpServers` entry that starts this server (absolute paths, the project it would open from here) and exit. Needs no extra. |
+
+Outside a project (and with no `--project`) the server still starts: the guides
+and the config check work, and every project tool answers how to create a
+project and restart the server inside it.
 
 Without the extra, `abk mcp` stops before opening anything and prints the
 install command.
@@ -51,11 +63,16 @@ install command.
 
 Every tool's name starts with a read verb (`list_`, `get_`, `query_`, `plan_`)
 and carries the MCP `readOnlyHint`, so a gateway can admit "reads only" with one
-rule.
+rule. The guides are also served as resources (`abkit://guides/<topic>`) and the
+workflows as prompts, for clients that list them.
 
 | Tool | Answers |
 |---|---|
 | `list_projects` | Which projects are served. Call it first. |
+| `list_guides` | The abkit guides and workflows for the installed version: topic, one-line summary, size, section headings. No project needed. |
+| `get_guide` | One guide, or one section of it (`topic`, `section`). No project needed. |
+| `query_guides` | The guide sections that mention some words, best first. No project needed. |
+| `get_config_check` | Whether an experiment (or metric) YAML passes the file's own schema, before it is written. Level 1 only; `abk run --steps validate` checks it against the project. No project needed. |
 | `list_experiments` | One row per experiment: status, headline verdict, effect + CI + p at the effective alpha, SRM, lock. |
 | `get_experiment` | The declaration: arms, control, declared pairs, window, cadence, comparisons. |
 | `get_readout` | Every declared pair's verdict, the per-metric rollup (the leader), guardrails, SRM. |

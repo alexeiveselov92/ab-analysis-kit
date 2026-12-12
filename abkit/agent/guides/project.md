@@ -1,3 +1,8 @@
+---
+summary: >-
+  abkit_project.yml and profiles.yml: paths, the warehouse connection, statistics defaults, notifications.
+---
+
 # abkit — Project & Profiles config
 
 Two project-level files sit at the root of an abkit project:
@@ -249,7 +254,7 @@ and a failed run, and stays quiet through routine readouts.
 comparison's `is_main_metric` flag. With `C` = the number of comparisons the
 experiment DECLARES — `C(groups, 2)` by default, or `groups - 1` when the
 experiment sets `contrasts: vs_control` (see
-`.claude/rules/ab-analysis-kit/experiments.md`):
+{{guide:experiments}}):
 
 - **Main metric** (`is_main_metric: true`): effective per-comparison alpha
   `= alpha / C` — the full budget, only the pairwise divisor.
@@ -274,8 +279,8 @@ from the interval stored beside it (one-directional — a band excluding zero
 under a verdict that declines to call it; the pair carries a caveat when it
 happens), and `_ab_results.reject` is the **pre-family** flag, not the composed
 decision — that one is `_ab_readouts.significant`, written per look by the
-`readout` step. `none` disables correction. See `.claude/rules/ab-analysis-kit/experiments.md`
-for `is_main_metric` / `is_guardrail` on the comparison, and `validate.md` for how
+`readout` step. `none` disables correction. See {{guide:experiments}}
+for `is_main_metric` / `is_guardrail` on the comparison, and {{guide:validate}} for how
 the calibration chip reads the effective alpha.
 
 ## First-run setup
@@ -283,7 +288,7 @@ the calibration chip reads the effective alpha.
 The `profiles.yml` that `abk init` writes is a **placeholder**: its `dev` profile
 points at example locations on `localhost` and a `prod` profile reads secrets from
 `ABKIT_*` env vars. Edit the host, credentials, and location names to match your
-environment before running — the **`abk-setup-project`** skill walks this. Then:
+environment before running — {{workflow:setup-project}} walks this. Then:
 
 ```bash
 abk run --steps validate         # config lint only, NO database needed
@@ -291,7 +296,7 @@ abk run --select <experiment>    # the real pipeline
 ```
 
 `abk run --steps validate` is a pure config lint (macros, method params, looks
-gates) and is **not** the A/A `abk validate` matrix — see `validate.md`. Every
+gates) and is **not** the A/A `abk validate` matrix — see {{guide:validate}}. Every
 scaffolded example round-trips through the real pydantic models + the level-2
 validator at `init` time, so the shapes above are exactly what the code accepts.
 The CLI exits **non-zero** on any failure (safe for cron / Prefect).

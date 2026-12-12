@@ -39,7 +39,7 @@ import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from abkit.mcp.declarations import BY_NAME, Door, for_door
 from abkit.mcp.errors import McpDependencyMissing
@@ -49,17 +49,12 @@ if TYPE_CHECKING:
 
     from abkit.control.registry import ProjectRegistry
 
-INSTRUCTIONS = (
-    "Read access to abkit A/B experiment projects: experiment declarations, "
-    "verdicts and rollups, the cumulative series behind them, A/A calibration, "
-    "the metric library, and pre-launch planning (sizing an existing experiment, "
-    "planning a draft, ranking candidate primary metrics). Start with "
-    "`list_projects`. A verdict is a decision only for a `vs_control` pair; "
-    "planning numbers are per CONTROL arm unless a field says total."
+_READ_ONLY = (
+    "\n\nNothing here writes: change files with your own tools and run, validate or "
+    "explore an experiment with the `abk` CLI."
 )
-_READ_ONLY = " Nothing here writes: to run, validate or edit an experiment, use the `abk` CLI."
 _WRITES = (
-    " This server also writes, each tool behind your role: `run_experiment` and "
+    "\n\nThis server also writes, each tool behind your role: `run_experiment` and "
     "`run_validate` start real `abk` jobs (poll `get_job` for the outcome), "
     "`unlock`/`clean` take a `preview_*` confirmation first, and `refresh_project` "
     "fast-forwards the served checkout (when the server has one)."
@@ -73,10 +68,17 @@ _PROPOSALS = (
 
 def instructions_for(writes: Any) -> str:
     """The server's instructions: true for THIS door's tool set (APP-9 review —
-    the hosted write door used to tell agents that nothing here writes)."""
+    the hosted write door used to tell agents that nothing here writes).
+
+    The body is the agent guides' own short summary (``abkit/agent/
+    instructions.md``), so it ships and changes with the installed version.
+    """
+    from abkit import agent  # noqa: PLC0415
+
+    base = agent.instructions()
     if writes is None:
-        return INSTRUCTIONS + _READ_ONLY
-    text = INSTRUCTIONS + _WRITES
+        return base + _READ_ONLY
+    text = base + _WRITES
     if getattr(writes, "config_store", None) is not None:
         text += _PROPOSALS
     return text
@@ -124,14 +126,15 @@ def build_server(
     *,
     door: Door = "stdio",
     policy: CallPolicy | None = None,
-    files_root: str | Path | None = None,
+    files_root: str | Path | None | Literal[False] = None,
     writes: Any = None,
     **fastmcp_settings: Any,
 ) -> FastMCP:
     """A FastMCP server serving exactly the tools *door* is declared for.
 
     *policy* bounds and attributes each call (the hosted door's). *files_root*
-    confines the stdio door's local file tools (default: the cwd at build).
+    confines the stdio door's local file tools (default: the cwd at build;
+    ``False``: no root, the file tools refuse — a project-less ``abk mcp``).
     *writes* (an ``abkit.control.writes.WriteContext``) registers the write set
     (APP-5) — only the hosted door passes one, and only under --enable-writes.
     *fastmcp_settings* go to FastMCP itself (the hosted door's stateless HTTP
@@ -141,7 +144,8 @@ def build_server(
     from mcp.server.fastmcp.exceptions import ToolError  # noqa: PLC0415
     from mcp.types import ToolAnnotations  # noqa: PLC0415
 
-    from abkit.control import ControlError, local_files, reads  # noqa: PLC0415
+    from abkit.control import ControlError, NotReadyError, local_files, reads  # noqa: PLC0415
+    from abkit.mcp import knowledge  # noqa: PLC0415
 
     server = fastmcp_class()(
         name="abkit",
@@ -223,6 +227,18 @@ def build_server(
 
     async def list_projects() -> dict[str, Any]:
         return await run("list_projects", registry.list_projects)
+
+    async def list_guides() -> dict[str, Any]:
+        return await run("list_guides", knowledge.list_guides)
+
+    async def get_guide(topic: str, section: str | None = None) -> dict[str, Any]:
+        return await run("get_guide", lambda: knowledge.get_guide(topic, section))
+
+    async def query_guides(query: str, limit: int = 8) -> dict[str, Any]:
+        return await run("query_guides", lambda: knowledge.search_guides(query, limit))
+
+    async def get_config_check(yaml: str, kind: str = "experiment") -> dict[str, Any]:
+        return await run("get_config_check", lambda: knowledge.get_config_check(yaml, kind))
 
     async def list_experiments(project: str | None = None) -> dict[str, Any]:
         return await run("list_experiments", lambda: reads.list_experiments(handle(project)))
@@ -344,10 +360,21 @@ def build_server(
             lambda: reads.get_unit_query(handle(project), name, metric, at=at),
         )
 
-    root = Path(files_root) if files_root is not None else Path.cwd()
+    if files_root is False:
+        root: Any = None  # project-less `abk mcp` without --files-root
+    else:
+        root = Path(files_root) if files_root is not None else Path.cwd()
+
+    def files() -> Path:
+        if root is None:
+            raise NotReadyError(
+                "this server has no files root: start `abk mcp` inside a project, or "
+                "pass --files-root <dir>, to compare a local file"
+            )
+        return root
 
     async def get_file_info(path: str) -> dict[str, Any]:
-        return await run("get_file_info", lambda: local_files.get_file_info(root, path))
+        return await run("get_file_info", lambda: local_files.get_file_info(files(), path))
 
     async def query_file_comparison(
         path: str,
@@ -361,7 +388,7 @@ def build_server(
         return await run(
             "query_file_comparison",
             lambda: local_files.query_file_comparison(
-                root,
+                files(),
                 path,
                 settings=settings,
                 signature=signature,
@@ -386,7 +413,7 @@ def build_server(
         return await run(
             "query_file_segments",
             lambda: local_files.query_file_segments(
-                root,
+                files(),
                 path,
                 column,
                 settings=settings,
@@ -510,6 +537,10 @@ def build_server(
         fn.__name__: fn
         for fn in (
             list_projects,
+            list_guides,
+            get_guide,
+            query_guides,
+            get_config_check,
             list_experiments,
             get_experiment,
             get_readout,
@@ -561,6 +592,7 @@ def build_server(
                 openWorldHint=False,
             ),
         )
+    knowledge.register_knowledge(server)
     return server
 
 
@@ -568,7 +600,7 @@ def run_stdio(
     registry: ProjectRegistry,
     *,
     banner: Callable[[str], None] | None = None,
-    files_root: str | Path | None = None,
+    files_root: str | Path | None | Literal[False] = None,
 ) -> None:
     """Serve *registry* over stdio until the client closes the pipe.
 

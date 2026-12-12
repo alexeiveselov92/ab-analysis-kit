@@ -81,26 +81,13 @@ the real config validator before init reports success.
 **Exit behavior:** refuses to overwrite an existing directory (non-zero). A scaffold
 that fails its own validation is an abkit bug and exits non-zero.
 
-## `abk init-claude`
+## `abk init-claude` (removed)
 
-Install (or refresh) AI-assistant context for operating this project.
-
-```bash
-abk init-claude [-d DIR]
-```
-
-| Option | Default | Meaning |
-|---|---|---|
-| `--target-dir`, `-d` | `.` | Directory to install the Claude context into |
-
-Idempotently writes three things (cli-and-dx §5): a managed block in `CLAUDE.md`
-(delimited by HTML-comment markers, so your own content is preserved), the reference
-rules under `.claude/rules/ab-analysis-kit/`, and the `abk-*` skills under
-`.claude/skills/`. The source is packaged with the wheel, so the context matches the
-installed version — **re-run this after upgrading abkit** to refresh it. Re-running
-with no upstream change reports everything unchanged.
-
-**Exit behavior:** succeeds idempotently; no database, no lock.
+Removed: agents read the abkit guides live from [`abk mcp`](#abk-mcp) instead, in
+any MCP client and always for the installed version. The name stays, hidden: it
+accepts its old options, prints where to go ([Connect your AI
+agent](../getting-started/ai-agents.md), `abk mcp --print-config`, which old files
+are safe to delete) and exits `2`, writing nothing.
 
 ## `abk run`
 
@@ -447,13 +434,15 @@ selection is a clean no-op (exit 0). Full guide: [validate](../guides/validate.m
 
 ## `abk mcp`
 
-Serve projects to an AI agent over MCP (stdio, **read-only**). Needs the
-`serve` extra (`pip install 'ab-analysis-kit[serve]'`). See
-[Agents over MCP](../guides/mcp.md).
+Serve projects, and the abkit guides, to an AI agent over MCP (stdio,
+**read-only**). Needs the `serve` extra (`pip install 'ab-analysis-kit[serve]'`).
+Outside a project it still starts: the guides and the config check work, and the
+project tools answer how to open one. See [Connect your AI
+agent](../getting-started/ai-agents.md) and [Agents over MCP](../guides/mcp.md).
 
 ```bash
 abk mcp [--project <path>]... [--select <exp>]... [--exclude <exp>]... [--profile NAME] \
-        [--expose-sql] [--files-root <dir>]
+        [--expose-sql] [--files-root <dir>] [--print-config]
 ```
 
 | Option | Default | Meaning |
@@ -462,7 +451,8 @@ abk mcp [--project <path>]... [--select <exp>]... [--exclude <exp>]... [--profil
 | `--select`, `-s` / `--exclude` | all experiments | Which experiments to serve |
 | `--profile` | `default_profile` | Connection profile |
 | `--expose-sql` | off | Include metric SQL in `get_metric` replies and answer `get_unit_query` |
-| `--files-root` | the served project's root | Where the local file tools (`get_file_info`, `query_file_comparison`, `query_file_segments`) may read. Required with several projects; `/` and the home directory are refused |
+| `--files-root` | the served project's root | Where the local file tools (`get_file_info`, `query_file_comparison`, `query_file_segments`) may read. Required with several projects; `/` and the home directory are refused; with no project the file tools refuse until it is set |
+| `--print-config` | off | Print the `mcpServers` entry that starts this server (absolute paths) and exit; needs no extra |
 
 stdout is the protocol; the startup line and any selection warning go to stderr.
 

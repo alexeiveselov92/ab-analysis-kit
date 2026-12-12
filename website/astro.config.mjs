@@ -43,6 +43,7 @@ export default defineConfig({
           items: [
             { label: 'Installation', link: '/getting-started/installation/' },
             { label: 'Quickstart', link: '/getting-started/quickstart/' },
+            { label: 'Connect your AI agent', link: '/getting-started/ai-agents/' },
           ],
         },
         {
@@ -60,6 +61,7 @@ export default defineConfig({
             { label: 'Sequential analysis', link: '/guides/sequential/' },
             { label: 'Planning', link: '/guides/plan/' },
             { label: 'Agents over MCP', link: '/guides/mcp/' },
+            { label: 'Exploring locally', link: '/guides/local/' },
             { label: 'Hosting (abk serve)', link: '/guides/serve/' },
             { label: 'Exploring locally', link: '/guides/local/' },
             { label: 'Visualizing results', link: '/guides/visualizing-results/' },
@@ -84,6 +86,7 @@ export default defineConfig({
             { label: '· decision layer', link: '/development/architecture-decisions/' },
             { label: '· surfaces', link: '/development/architecture-surfaces/' },
             { label: '· app layer', link: '/development/architecture-serve/' },
+            { label: '· agent guides', link: '/development/architecture-agent/' },
             { label: '· history', link: '/development/architecture-history/' },
             { label: '· milestones', link: '/development/architecture-milestones/' },
             { label: 'Contributing', link: '/development/contributing/' },

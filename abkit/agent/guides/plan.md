@@ -1,3 +1,8 @@
+---
+summary: >-
+  Pre-launch sizing with `abk plan`: required N, achievable MDE, power, run time, drafts.
+---
+
 # abk plan — pre-launch sizing
 
 `abk plan` answers "**is this experiment worth launching, and how big must it

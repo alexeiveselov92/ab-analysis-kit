@@ -110,8 +110,9 @@ Drift is a defect here. Every behaviour change touches:
    always-loaded core; a new area needs its own file + a row in the core's
    routing table. Keep each area file under 40 000 characters (`wc -m`): past
    that, Claude Code loads only its start.
-3. **`abkit/cli/assets/claude/**`** — the packaged operator body, shipped in the
-   wheel and written into a *user's* project by `abk init-claude`.
+3. **`abkit/agent/**`** — the agent guides, shipped in the wheel and served live
+   to a *user's* agent by `abk mcp` (`get_guide`); vendor-neutral, cross-references
+   as `{{guide:x}}` / `{{workflow:x}}` tokens.
 
 Plus `docs/specs/` (canonical design contract — an interstitial WP's contract
 goes in `cli-and-dx.md`, following the `abk plan` sizing-gaps precedent, not in

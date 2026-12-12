@@ -1,3 +1,8 @@
+---
+summary: >-
+  The 12 statistical methods, how to pick one, their params and which change method_config_id.
+---
+
 # abkit — Compute Methods
 
 Each comparison in an experiment binds ONE statistical **method** to a metric.
@@ -18,7 +23,7 @@ comparisons:
 ```
 
 The method must match the metric's `type` (sample / fraction / ratio — see
-`metrics.md`): a fraction wants `z-test`, a sample wants `t-test`/`cuped-t-test`,
+{{guide:metrics}}): a fraction wants `z-test`, a sample wants `t-test`/`cuped-t-test`,
 a ratio wants `ratio-delta`.
 
 ## Choosing a method
@@ -191,8 +196,8 @@ you need peeking-valid early reads, choose a parametric method.
 The two inverted-test intervals are the parametric exceptions, and they fail
 LOUDLY rather than silently: `z-test` with `interval: score` and the mean methods
 with `interval: fieller` are both asymmetric, so either pair is a config ERROR
-naming both settings. See `experiments.md` for the toggle and
-`overview.md` for why peeking matters.
+naming both settings. See {{guide:experiments}} for the toggle and
+{{guide:overview}} for why peeking matters.
 
 ## Quarantined branches (raise, never silently substitute)
 
@@ -221,7 +226,7 @@ in a different estimator — see `statistics-changes.md §3`.
   estimator internals.
 - **After choosing/tuning a method, validate it on your data.** Run
   `abk validate` (the A/A matrix) to confirm the method's false-positive rate ≈
-  α and it has power on *this* cohort — see `validate.md`. Use `abk explore` to
+  α and it has power on *this* cohort — see {{guide:validate}}. Use `abk explore` to
   turn the knobs live against your real series before committing.
 - **Bootstrap is slower and heavier** than the closed-form methods; prefer a
   parametric method unless robustness genuinely requires resampling.

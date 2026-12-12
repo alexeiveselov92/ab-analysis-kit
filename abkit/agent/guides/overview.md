@@ -1,3 +1,8 @@
+---
+summary: >-
+  What abkit is, the load → compute → readout pipeline, the vocabulary (arms, contrasts, looks, verdicts) and the golden rules.
+---
+
 # ab-analysis-kit — Overview
 
 ab-analysis-kit (abkit) is a Python library and CLI (`abk`) for **A/B experiment
@@ -139,5 +144,43 @@ profile's `internal_database` / `internal_schema`, separate from the
   AND FLAT before the horizon (FLAT is equally a stop decision). `scheme: alpha_spending` (group-sequential) is NOT
   implemented — a future item; it refuses cleanly with no version promise.
 
-See `data-contract-and-reporting.md §2` (the `_ab_results` contract) and
-`architecture.md` for the authoritative detail behind this summary.
+## Gotchas that bite
+
+- **Check SRM before trusting any effect.** A sample-ratio-mismatch (observed arm
+  split ≠ assigned split) means the randomization or the cohort query is broken;
+  abkit flags it (`srm_flag`) and blocks the decision. A significant effect on top of
+  an SRM-failed experiment is not trustworthy — fix the assignment first.
+- **The daily series is peeking-prone; sequential is opt-in, NOT the default.** The
+  cumulative fixed-horizon CIs are only valid at the planned horizon — reading them
+  early and stopping ("peeking") inflates the false-positive rate. Enable
+  `sequential: {enabled: true}` on a sequential-eligible method for always-valid
+  (peeking-safe) CIs; by default it is **off** and the readout withholds WIN/LOSE
+  before the horizon.
+- **Experiment AND metric names are globally unique — one namespace.** A name is the
+  database key, not the filename. An experiment cannot share a name with a metric.
+- **Editing `method_params` orphans the prior results.** Method identity
+  (`method_config_id`) is a hash of the method + its non-default identity params;
+  changing one starts a *new* series and strands the old rows. After retuning, recompute
+  and run `abk clean --select <exp>` to prune the orphaned series.
+- **Every metric SQL must be one row per unit and join the cohort macro.** Import it
+  with `{% import 'abkit_assignment.jinja' as ab %}` and join `ab.exposed_units(...)`;
+  the loader guards one-row-per-unit and the cumulative window. Don't hand-roll the
+  assignment join.
+- **Sum/count metrics are additive; medians/quantiles are not.** `sample`/`fraction`
+  metrics accumulate over the cumulative window; a median or quantile is not additive
+  and is not a supported metric shape — model the additive quantity instead.
+- **`_ab_results` is the BI contract.** It is the stable, documented table teams point
+  Grafana / Lightdash / Metabase / Superset at. Read from it; abkit owns the numbers.
+
+## Database access for the agent (recommended, not required)
+
+abkit itself connects to
+the warehouse directly via its drivers — it **never** needs an MCP to run. But you
+assist far better with **read access to the same database** (e.g. a database MCP for
+the project's ClickHouse / PostgreSQL / MySQL): you can sanity-check a metric's SQL
+returns one row per unit, inspect the assignment cohort, confirm arm sizes before
+worrying about SRM, and read the `_ab_results` / `_ab_aa_runs` tables to explain a
+verdict — instead of asking the user to run every query by hand. Without it, fall
+back to the `abk explore` cockpit (which reads persisted results and recomputes
+live) and to asking the user. This access is optional and separate from the
+`profiles.yml` connection abkit uses for the pipeline.

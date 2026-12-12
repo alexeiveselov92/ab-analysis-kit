@@ -1,7 +1,7 @@
 # CLI & developer experience
 
 > The goal is detectkit-grade DX: a dbt-like CLI, AI-native onboarding
-> (`abk init-claude`), single-source developer docs, a chart-first local cockpit
+> (the agent guides `abk mcp` serves), single-source developer docs, a chart-first local cockpit
 > (the **priority** interface), and orchestration via **Prefect**. The CLI is the
 > unit of automation; the cockpit is the unit of exploration.
 
@@ -16,7 +16,7 @@ Ported from detectkit's lazy-import Click group (shared flag vocabulary:
 | Command | Purpose |
 |---|---|
 | `abk init <name> [--db-type clickhouse\|postgres\|mysql]` | Scaffold `abkit_project.yml`, `profiles.yml` (env-var secrets), `experiments/`, `metrics/`, `sql/`, a **runnable example** + a **Prefect flow/deployment** example, README |
-| `abk init-claude [--target-dir DIR]` | Install AI-assistant context: managed `CLAUDE.md` block + `.claude/rules/ab-analysis-kit/` + `.claude/skills/`; idempotent, version-stamped, re-runnable after upgrade |
+| `abk init-claude` | **Removed** (§5): a hidden name that prints where to go — `abk mcp`, which serves the agent guides to any MCP client — and exits 2, writing nothing |
 | `abk run --select <exp> [--metric <m>] [--steps validate,plan,load,state,compute] [--from/--to] [--full-refresh] [--resync-cohort] [--profile] [--report]` | The pipeline: validate → plan → load → SRM → maintain unit-state → compute → persist → optional HTML readout. *(`--metric`, M11 DASH-4a: recompute only that metric's comparison(s) — the metric axis `explore`/`validate`/`plan`/`verify-incremental` already have. The alphas are unaffected (`effective_alphas` reads the config, not the run); the cohort load, the SRM gate and copy-mode `--resync-cohort`'s day-state rebuild stay experiment-level; a scoped `--full-refresh` TRUNCATES the withheld metrics' day state from the first touched day through the end of the series (a stale-but-contiguous day is invisible to the M9 gap check); both day-state effects follow the `state` step and are decided per experiment; `--steps validate` + `--metric` is rejected.)* *(`--resync-cohort`, M8: copy mode only — delete + rebuild the persisted `_ab_exposures` copy through the incremental engine, recovering rows the watermark cannot heal; a documented no-op in the direct/no-copy default. Distinct from `--full-refresh`, which keeps its results-window semantics.)* Streams `VALIDATE → PLAN → LOAD → SRM → STATE → COMPUTE → RESULT` (`STATE` wired write-only in M9 WP3; `--steps state` is a supported standalone token per m9-implementation-plan.md §8 Q4). *(The readout surface is `--report` — tri-state: bare → `reports/<exp>.html`, a directory → `<dir>/<exp>.html`, a `.html` path → that file; emitted best-effort per experiment after its pipeline, even with zero pending cutoffs. A former `readout` `--steps` token was never wired and is superseded by `--report` — m3-implementation-plan.md D8.)* |
 | `abk explore --select <exp> [--metric <m>] [--no-serve] [--no-open]` | **PRIORITY:** the localhost cockpit — live `method_params` tuning + the stabilization chart + always-visible A/A calibration + write-back |
 | `abk dashboard [--select <sel>]... [--exclude <sel>]... [--window 24h\|7d\|30d\|90d\|all] [--no-open] [--profile NAME]` | (M11) The **project-level** cockpit: one row per selected experiment (verdict, effect + CI, p/α, elapsed, sparkline), lazily filled per row, with Run (whole experiment or one metric) / Unlock / Clean / Explore / Open-report buttons that spawn real `abk` subprocesses and stream their logs, **plus (UI-1) CRUD editing of the experiment YAML** — Edit / Save / Delete per row, New experiment + Reload configs in the header. **A launcher, never a worker** — no route computes a statistic or takes the pipeline lock, so every verdict is `readout.evaluate()`'s over the FULL cumulative series (`--window`/the page's selector bound only the sparkline's x-range); a config write is the operator's own declaration, not a result (§below). Unlike `abk explore` it serves the WHOLE selection, serves a never-run project (its rows are the "press Run" state) and runs no startup orphan scan. Design contract + as-built: [m11-implementation-plan.md](m11-implementation-plan.md) and the editor sub-section below; user docs: `docs/guides/dashboard.md`. |
@@ -454,37 +454,55 @@ ClickHouse) that wires the core recipes together — the portable SQL recipes ar
 first-class deliverable, not a per-tool importable file for each of the four. abkit
 owns the numbers, not the dashboard. ([data-contract-and-reporting.md §3](data-contract-and-reporting.md))
 
-## 5. `init-claude` & single-source developer docs
+## 5. The agent guides over MCP & single-source developer docs
 
-Near-verbatim port of detectkit's `init-claude` (the AI-native onboarding crown
-jewel; domain-agnostic mechanism):
+> **Superseded design (kept as history below the line).** `abk init-claude`
+> shipped in M6 as a near-verbatim port of detectkit's command: a packaged asset
+> tree copied into the user's repository as Claude Code files (a managed
+> `CLAUDE.md` block, `.claude/rules/ab-analysis-kit/`, `.claude/skills/abk-*`).
+> It was **removed** after detectkit replaced its own the same way (detectkit's
+> RFC 0005): the copy froze at the version that wrote it, only one vendor's agent
+> read it, and it was a third hand-kept body of the docs.
 
-- Source of truth is a **packaged asset tree** `abkit/cli/assets/claude/`
-  (`CLAUDE.section.md`, `rules/ab-analysis-kit/*.md`, `skills/<skill>/SKILL.md`),
-  shipped in the wheel, read via `importlib.resources`.
-- Three idempotent, version-stamped writes into the target project: (1) a **managed
-  `CLAUDE.md` block** (marker-delimited, DOTALL-regex sub so the user's own content
-  is preserved); (2) `.claude/rules/ab-analysis-kit/` reference docs; (3)
-  `.claude/skills/`.
-- **Skills** (routed by experiment lifecycle phase): `abk-setup-project`,
-  `abk-new-experiment`, `abk-new-metric`, `abk-explore` (the hands-on
-  umbrella), `abk-validate`, `abk-plan`, `abk-feedback`.
-- **`CLAUDE.section.md`** is the thin always-loaded index: what abkit is, a "read
-  the matching rule before answering" routing table, the Skills section, and the
-  **domain gotchas** — SRM before trusting any effect; peeking on the daily series
-  (sequential is opt-in); globally-unique experiment AND metric names; editing
-  `method_params` orphans rows (recompute + `clean`); every loader query must be
-  one-row-per-unit and join the cohort macro; sum/count metrics are additive
-  (incremental) while medians/quantiles are not; `_ab_results` is the BI contract.
+**As built now.** The texts live in `abkit/agent/` — `instructions.md` (the short
+always-on summary, sent as the MCP server's instructions), `guides/*.md` (9
+references) and `workflows/*.md` (8 step-by-step procedures), each with a
+one-line `summary:` frontmatter. They are vendor-neutral (no `.claude/` path, no
+"skill", no `init-claude`; gated by `tests/agent/test_agent_guides.py`) and
+cross-reference each other with `{{guide:x}}` / `{{workflow:x}}` tokens that
+`abkit.agent.render` turns into topic names. `abkit.agent` is pure (packaged files
+only) and nothing in the pipeline or `abkit.cli.main` imports it.
+
+- **Served by `abk mcp` and `abk serve`'s `/mcp`**: `list_guides`,
+  `get_guide(topic, section)`, `query_guides(query)` (named for the read-verb
+  rule — detectkit calls it `search_guides`) and `get_config_check(yaml, kind)`,
+  a level-1 schema check that writes nothing and refuses YAML anchors (the
+  proposal door's input checks, since the hosted door serves it to remote
+  callers). Every guide is also a resource `abkit://guides/<topic>` and every
+  workflow a prompt (`abkit.mcp.knowledge.WORKFLOW_PROMPTS`).
+- **`abk mcp` starts outside a project** with an empty `ProjectRegistry`
+  (`allow_empty=True`): every project tool answers `registry.NO_PROJECT`, and the
+  file tools refuse until `--files-root` names a root. `--print-config` prints the
+  `mcpServers` entry with absolute paths.
+- **`abk init-claude` stays as a hidden name** that accepts any old options,
+  prints `INIT_CLAUDE_REMOVED` (where to go, which old files are safe to delete)
+  and exits 2, writing nothing.
+
+---
+
+*History — the M6 design of `init-claude`:* source of truth was a packaged asset
+tree `abkit/cli/assets/claude/` (`CLAUDE.section.md`, `rules/*.md`,
+`skills/<skill>/SKILL.md`); three idempotent writes (the managed block, the rules,
+the skills); `CLAUDE.section.md` was the thin always-loaded index whose domain
+gotchas now close the `overview` guide.
 
 **One story, three authored bodies (as built).** Domain truth is not machine
 cross-generated from a single Markdown source. Three bodies are authored **separately,
 each for its audience**, and kept telling **one** story by **human review** — not by
 lockstep generation (a CI drift gate to enforce it lands in WP9):
 
-1. the **packaged assistant assets** `abkit/cli/assets/claude/` (`CLAUDE.section.md` +
-   `rules/*.md` + `skills/*`), installed into a user's project by `init-claude`,
-   version-stamped so an upgrade refreshes the in-repo copy;
+1. the **agent guides** `abkit/agent/` (instructions + guides + workflows), served
+   live by `abk mcp`, so an upgrade reaches the agent with no re-run;
 2. the **user-facing `docs/` tree** (guides + reference), published to the site at
    `abkit.pipelab.dev`; and
 3. the **contributor truth** — `.claude/rules/` (this repo's `architecture.md` +
@@ -496,9 +514,9 @@ The **only mechanical sync** is `docs/` → the published site: the website mirr
 detectkit's Astro `website/` + `sync-docs.mjs`, which copies the `docs/` pages into the
 build. The assistant assets vs the `docs/` prose are deliberately written for different
 readers (terse rule vs. narrative guide), so they are reconciled by **human review**
-today — the packaged index is kept honest by `tests/cli/test_init_claude.py` (every
-rule/skill is routed from `CLAUDE.section.md`; the shipped tree matches the declared
-set). A broader cross-body drift gate (`test_docs_single_source.py`) lands in WP9.
+today — the guides are kept honest by `tests/agent/test_agent_guides.py` (the exact
+topic set, every cross-reference resolves, no vendor words) and the cross-body drift
+gate `tests/docs/test_docs_single_source.py` (every guide has a docs home).
 
 ## 6. First-run experience (must-fix)
 
@@ -516,5 +534,5 @@ one-row-per-unit contract.
 at `.claude/rules/architecture.md` and `.claude/rules/contributing.md` as the
 single source for dev context, lists the test/lint/release commands, and states the
 invariants (keep `abkit.stats` pure; methods are plugins; the DB manager stays
-generic; keep the renderer framework-free; keep `init-claude` assets in sync on
+generic; keep the renderer framework-free; keep the agent guides in sync on
 release). See [ROADMAP.md](../../ROADMAP.md) for milestones.

@@ -17,9 +17,11 @@ stays coherent as it grows and as multiple authors (human and AI) contribute.
    stable, documented warehouse table that any BI (Grafana, Lightdash, Metabase,
    Superset) can read. Orchestration is via Prefect (the CLI is the unit of
    automation).
-4. **AI-native onboarding.** `abk init-claude` ships assistant context + skills so
-   an assistant can scaffold and tune experiments *for* the analyst — the same
-   crown-jewel mechanism as detectkit.
+4. **AI-native onboarding.** `abk mcp` serves the abkit guides and workflows for
+   the installed version to any MCP agent, so it can scaffold and tune experiments
+   *for* the analyst — the same mechanism as detectkit (which replaced its
+   `init-claude` the same way: a copy in the user's repository went stale and
+   reached one vendor).
 5. **App-seed-shaped.** Keep the renderer/payload split framework-free, `abkit.stats`
    pure, and the data contract BI-first, so this composes into a future app
    (agentic analysis + detectkit + abkit) without a rewrite. Embedding a BI tool is
@@ -59,7 +61,7 @@ stays coherent as it grows and as multiple authors (human and AI) contribute.
 15. **Small, focused modules; type-safe.** pydantic configs, type hints throughout,
     files kept small (split into mixins, detectkit-style).
 16. **Single-source docs.** One Markdown body of domain truth renders both as the
-    `abkit.pipelab.dev` site and as the `.claude/rules` shipped by `init-claude`.
+    `abkit.pipelab.dev` site and as the agent guides `abk mcp` serves.
 17. **Performance is staged, not premature.** v1 recomputes per interval with a
     warehouse sufficient-statistics seam; the Python incremental layer is built only
     when profiling proves the bottleneck, behind a reconciliation gate.

@@ -707,7 +707,7 @@ Moment columns unused by a given column set stay `0`.
 | `abk plan` | Read-only pre-launch sizing — no internal-table writes. |
 | `abk clean` | Prunes orphaned result series (`delete_results`) and, with `--orphaned-experiments`, purges every experiment-keyed table (`_ab_experiments`, `_ab_exposures`, `_ab_results`, `_ab_tasks`, `_ab_notify_states`, `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`). Pruning a result series does not rewrite the snapshot itself — the next `abk run` (or `--steps readout`) notices the deleted rows and re-evaluates the looks after them. Never touches `_ab_aa_runs` or `_ab_unit_state`. |
 | `abk unlock` | Force-clears a stale/held `_ab_tasks` lock. |
-| `abk init` / `abk init-claude` | Scaffold files only — no database access. |
+| `abk init` | Scaffold files only — no database access. |
 
 ## See also
 

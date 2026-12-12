@@ -1,17 +1,17 @@
 name: website
 
-# The docs/landing site (Astro) lands in M6 — see ROADMAP.md and
-# docs/specs/branding-and-site.md. Until website/ exists this workflow only fires
-# on real website/ changes (or manual dispatch), and the build step below no-ops
-# safely if website/Dockerfile is absent, so it never shows a red run before the
-# site is built. When the site lands, widen `paths` to include docs/**,
-# .claude/rules/** and CHANGELOG.md (mirroring detectkit) so the published site
-# rebuilds on content edits.
+# The docs/landing site (Astro). The site's pages are synced from docs/**, the
+# contributor rules (.claude/rules/**) and CHANGELOG.md at build time, so an
+# edit to any of them must redeploy it — with only website/** here, a docs-only
+# merge never reached the live site (mirrors detectkit).
 on:
   push:
     branches: [main]
     paths:
       - 'website/**'
+      - 'docs/**'
+      - '.claude/rules/**'
+      - 'CHANGELOG.md'
   workflow_dispatch:
 
 concurrency:

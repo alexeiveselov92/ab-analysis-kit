@@ -7,8 +7,8 @@ pipeline. It is detectkit's sibling — same DNA (numpy-first, db-agnostic
 reports, a chart-first cockpit), with the `detect` stage replaced by a statistical
 `compute` stage and the primary entity flipped from *metric* to *experiment*.
 
-> **Using abkit, not hacking on it?** (Once shipped:) see the README and
-> `abk init-claude`, which sets up assistant context inside *your own* project.
+> **Using abkit, not hacking on it?** See the README, and connect your agent to
+> `abk mcp`, which serves the abkit guides for the installed version to any MCP client.
 
 ## Working context lives in `.claude/rules/`
 
@@ -41,7 +41,7 @@ spec before writing code:
 | YAML/SQL config, the assignment macro, `method_config_id`, validation | [docs/specs/declarative-config.md](docs/specs/declarative-config.md) |
 | The results contract, decision logic, reporting, explore, BI | [docs/specs/data-contract-and-reporting.md](docs/specs/data-contract-and-reporting.md) |
 | The A/A FPR matrix (`abk validate`) | [docs/specs/aa-false-positive-matrix.md](docs/specs/aa-false-positive-matrix.md) |
-| CLI, explore cockpit, init-claude, Prefect, docs | [docs/specs/cli-and-dx.md](docs/specs/cli-and-dx.md) |
+| CLI, explore cockpit, the agent guides, Prefect, docs | [docs/specs/cli-and-dx.md](docs/specs/cli-and-dx.md) |
 | `abk dashboard` — the launcher discipline, the row shape, the job routes | [docs/specs/m11-implementation-plan.md](docs/specs/m11-implementation-plan.md) |
 | **The hosted backend + MCP — M17** (✅ shipped as `0.10.0`–`0.10.2`, an implementation record now; `abkit/control/`, `abk serve`, stdio `abk mcp`, planning as an API, the local exploratory path, writes + config proposals, the web; APP-1…APP-9) | [docs/specs/m17-implementation-plan.md](docs/specs/m17-implementation-plan.md) |
 | **The readout in the warehouse — M18** (✅ shipped as `0.11.0`, an implementation record now; `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`, the `readout` step, the readout's inputs in `_ab_experiments`; RO-1…RO-4) | [docs/specs/m18-implementation-plan.md](docs/specs/m18-implementation-plan.md) |
@@ -54,9 +54,9 @@ Reference material (legacy dashboard JSON, results chart, method catalogue):
 
 > The contributor condensation lives in `.claude/rules/` (see the routing
 > table above); `docs/specs/` stays canonical for design contracts. The
-> *user-facing* `init-claude` payload (`abkit/cli/assets/claude/`) + the docs
-> site now ship — keep all three (`docs/`, `.claude/rules/`, the packaged
-> init-claude assets) telling one story on every release, detectkit-style.
+> *user-facing* agent guides (`abkit/agent/`, served by `abk mcp`) + the docs
+> site ship — keep all three (`docs/`, `.claude/rules/`, the agent guides)
+> telling one story on every release, detectkit-style.
 
 ## Invariants (do not violate)
 
@@ -73,7 +73,7 @@ Reference material (legacy dashboard JSON, results chart, method catalogue):
   dashboard is reference only.
 - **Renderer stays framework-free** — baked payload + self-contained JS (so it can
   embed in a future app).
-- **Keep `init-claude` assets in sync on release** with `docs/` and `__version__`.
+- **Keep the agent guides (`abkit/agent/`) in sync on release** with `docs/` and `__version__`.
 
 ## Quick reference (planned)
 

@@ -8,8 +8,8 @@
 > works on, not with the project's history. This file must never claim unbuilt
 > code exists. Release status: the `## Status` line of
 > [CLAUDE.md](../../CLAUDE.md); the plan: [ROADMAP.md](../../ROADMAP.md).
-> Keep in sync with `docs/` and the packaged `init-claude` payload
-> (`abkit/cli/assets/claude/`) on every release.
+> Keep in sync with `docs/` and the agent guides `abk mcp` serves
+> (`abkit/agent/`) on every release.
 
 ## Where the facts live
 
@@ -20,6 +20,7 @@
 | [areas/decisions.md](areas/decisions.md) | `readout.py`, `abkit/{reporting,tuning,notify,validate,planning}/`, `web/src/` | M14 DEC-2…DEC-6 (pair verdicts, the rollup, every surface that reads them), M18 RO-1 (the readout snapshot in the warehouse), RO-4 (the M18 exit gate) |
 | [areas/surfaces.md](areas/surfaces.md) | `abkit/{reporting,tuning,notify,cli}/`, `web/` | M3 report/explore, M11 dashboard, UI-1/UI-2 editor, M12 notifications |
 | [areas/serve.md](areas/serve.md) | `abkit/{control,serve,mcp,local}/`, `web/src/{dashboard,platform}/`, the serve/mcp guides | M17 APP-1…APP-9 (control layer, MCP, `abk serve`, local path, writes, proposals, the web, the exit gate) |
+| [areas/agent.md](areas/agent.md) | `abkit/agent/`, `abkit/mcp/knowledge.py`, `abk mcp`'s command, `tests/agent/` | the agent guides over MCP (`list_guides`/`get_guide`/`query_guides`/`get_config_check`), the project-less start, `--print-config` — `abk init-claude`'s replacement |
 | [areas/history.md](areas/history.md) | `ROADMAP.md`, `CHANGELOG.md`, `docs/specs/m*-implementation-plan.md` | the milestone status narrative and what shipped when |
 | [areas/milestones.md](areas/milestones.md) | same as history | the per-milestone "Done" record that used to sit in CLAUDE.md |
 
@@ -99,6 +100,10 @@ abkit/
   mcp/                   # ✅ M17 APP-3: declarations (THE tool table, both doors),
                          #   server (the stdio door, FastMCP over control.reads),
                          #   errors; the SDK is the optional `serve` extra
+                         #   + knowledge (the guide tools, resources, prompts)
+  agent/                 # the agent guides `abk mcp` serves (init-claude's
+                         #   replacement): instructions.md, guides/, workflows/,
+                         #   the pure loader (list/get/search, token render)
   core/                  # ✅ M2: interval (N{s,m,h,d,w}), models (TableModel +
                          #   version_column LWW), period_planner (THE grid — one
                          #   enumeration for validator gates AND the anti-join);
@@ -335,4 +340,4 @@ identity param orphans the prior results series.
    in `internal_tables/` only.
 5. Greenfield storage — never copy the legacy `marts.*` schema.
 6. Renderer stays framework-free (baked payload + self-contained JS).
-7. Keep `init-claude` assets, `docs/`, and these rules in sync on release.
+7. Keep the agent guides (`abkit/agent/`), `docs/`, and these rules in sync on release.

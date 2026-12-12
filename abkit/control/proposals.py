@@ -118,12 +118,12 @@ def _text(value: Any) -> str:
             f"'yaml' is larger than {MAX_SOURCE_BYTES} bytes — an experiment file that "
             "large cannot be read back for review"
         )
-    _refuse_aliases(value)
+    refuse_yaml_aliases(value)
     return value if value.endswith("\n") else value + "\n"
 
 
-def _refuse_aliases(text: str) -> None:
-    """No YAML anchors/aliases in a proposal.
+def refuse_yaml_aliases(text: str) -> None:
+    """No YAML anchors/aliases in a proposal (or a remote config check).
 
     ``safe_load`` composes ``*alias`` chains cheaply, and validation then
     EXPANDS them (error reprs, copies): a 3 kB "billion laughs" document costs
@@ -134,7 +134,7 @@ def _refuse_aliases(text: str) -> None:
         for event in yaml.parse(text, Loader=yaml.SafeLoader):
             if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None):
                 raise InvalidRequestError(
-                    "YAML anchors and aliases (&name / *name) are not accepted in a proposal "
+                    "YAML anchors and aliases (&name / *name) are not accepted here "
                     "— write the values out"
                 )
     except yaml.YAMLError as exc:

@@ -21,7 +21,7 @@ these specs are agreed.
 | [declarative-config.md](declarative-config.md) | The YAML+SQL model (experiment / metric / method), Jinja built-ins, validation, `method_config_id` |
 | [data-contract-and-reporting.md](data-contract-and-reporting.md) | The clean **greenfield** results contract, the decision logic, reporting & explore |
 | [aa-false-positive-matrix.md](aa-false-positive-matrix.md) | `abk validate` — empirical FPR/power (incl. honest peeking FPR) and its UX |
-| [cli-and-dx.md](cli-and-dx.md) | The `abk` CLI, the explore cockpit, `init-claude`, developer docs |
+| [cli-and-dx.md](cli-and-dx.md) | The `abk` CLI, the explore cockpit, the agent guides, developer docs |
 | [branding-and-site.md](branding-and-site.md) | The docs/landing site (detectkit-analogous), own palette/logo/landing, themeable interfaces |
 | [quorum-review.md](quorum-review.md) | The adversarial-review must-fix gate (blocking before/during development) |
 | [../reference/legacy-method-catalogue.md](../reference/legacy-method-catalogue.md) | Full per-method extraction of the legacy engine (reference) |

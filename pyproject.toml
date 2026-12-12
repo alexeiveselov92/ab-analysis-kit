@@ -113,8 +113,9 @@ include = ["abkit*"]
 exclude = ["tests*", "docs*", "website*"]
 
 [tool.setuptools.package-data]
-# Claude Code context shipped by `abk init-claude` (CLAUDE block, rules, skills).
-"abkit.cli" = ["assets/**/*.md"]
+# The agent guides `abk mcp` serves (`list_guides` / `get_guide`): the short
+# instructions, the reference guides and the step-by-step workflows.
+"abkit.agent" = ["instructions.md", "guides/*.md", "workflows/*.md"]
 # The packaged assignment macro (cohort join / window filter / dedup), imported
 # by every metric SQL via {% import 'abkit_assignment.jinja' as ab %}.
 "abkit.loaders" = ["templates/*.jinja"]

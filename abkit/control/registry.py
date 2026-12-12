@@ -14,8 +14,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from abkit.control.errors import InvalidRequestError, NotFoundError
+from abkit.control.errors import InvalidRequestError, NotFoundError, NotReadyError
 from abkit.control.project import ProjectHandle
+
+#: What every project question answers on a server started outside a project.
+NO_PROJECT = (
+    "No abkit project is open on this server. The guides still work (list_guides). "
+    "Create a project with `abk init <name>`, then restart `abk mcp` inside it or "
+    "with --project <path>."
+)
 
 
 def _backend(handle: ProjectHandle) -> str | None:
@@ -46,8 +53,10 @@ def _tables_ready(handle: ProjectHandle) -> bool | None:
 class ProjectRegistry:
     """An ordered, name-unique set of project handles."""
 
-    def __init__(self, handles: Sequence[ProjectHandle]) -> None:
-        if not handles:
+    def __init__(self, handles: Sequence[ProjectHandle], *, allow_empty: bool = False) -> None:
+        # Empty only for a project-less `abk mcp`: the guides work, and every
+        # project question answers NO_PROJECT instead of a lookup error.
+        if not handles and not allow_empty:
             raise InvalidRequestError("no projects configured")
         by_name: dict[str, ProjectHandle] = {}
         for handle in handles:
@@ -70,6 +79,8 @@ class ProjectRegistry:
 
     def get(self, name: str | None) -> ProjectHandle:
         """The handle for *name*; with ``None`` or ``""``, the only project."""
+        if not self._by_name:
+            raise NotReadyError(NO_PROJECT)
         if not name:
             if len(self._by_name) == 1:
                 return next(iter(self._by_name.values()))
@@ -97,12 +108,15 @@ class ProjectRegistry:
             }
             for handle in self._by_name.values()
         ]
-        return {
+        out: dict[str, Any] = {
             "abkit_version": __version__,
             "count": len(rows),
             "default_project": rows[0]["name"] if len(rows) == 1 else None,
             "projects": rows,
         }
+        if not rows:
+            out["note"] = NO_PROJECT
+        return out
 
     def close(self) -> None:
         """Close every handle's pool and stop its jobs (best effort)."""
