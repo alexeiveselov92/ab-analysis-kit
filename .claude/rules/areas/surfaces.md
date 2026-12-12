@@ -426,6 +426,13 @@ paths:
   (`reads.query_metric_history`, also the MCP tool — each pair's LATEST look
   and its readout verdict, one entry per experiment measuring the metric) and
   `GET …/plan` (`plan_draft` from the form, `warehouse_cost`).
+- **The base resets are `:where(.p-app) …`, zero specificity, on purpose.**
+  `.p-app button{font:inherit}` (0,1,1) out-ranked every one-class component
+  rule (0,1,0), so each button-based chip, tag and small button rendered at
+  the body's 15px, and `.p-app a{color:inherit}` turned the Iris logo black.
+  A new reset goes inside `:where()` too. Compare a change against the mockup
+  screenshots side by side, never from the code alone — this and the fonts were
+  both invisible to every test.
 - **PWA + fonts**: `/manifest.webmanifest`, `/icon.svg` and `/fonts/<file>`
   (a fixed `web.FONT_FILES` list; the woff2 + `OFL.txt` are wheel package
   data) are web-door paths behind the web token (`web.STATIC_PATHS`). Without

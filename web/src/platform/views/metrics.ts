@@ -12,7 +12,7 @@ import { append, clear, h, hint, icon } from '../dom';
 import { type Tone, fmtDate, fmtEffect, fmtRange, isOver, isoMs, pairWord } from '../format';
 import { type Route, link, setQuery } from '../nav';
 import type { HistoryEntry, HistoryPair, MetricHistory, MetricSummary } from '../types';
-import { chip, failed, loading, tabs, tags as tagList } from '../ui';
+import { chip, failed, loading, tabs } from '../ui';
 
 type View = 'across' | 'time' | 'def';
 type Outcome = 'all' | 'better' | 'worse' | 'none' | 'open';
@@ -312,10 +312,9 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
                   h(
                     'td',
                     null,
-                    h('a', { href: link('e', l.entry.experiment), class: 'p-name' }, l.entry.experiment),
+                    h('a', { href: link('e', l.entry.experiment), class: 'p-name', title: [l.entry.description, l.entry.tags.length ? `tags: ${l.entry.tags.join(', ')}` : ''].filter(Boolean).join(' · ') || null }, l.entry.experiment),
                     h('span', { class: 'p-mono p-muted', style: 'font-size:13px' }, ` · ${l.pair.treatment}`),
                     l.entry.role !== 'main' ? h('span', { class: 'p-muted', style: 'font-size:13px' }, l.entry.role === 'guardrail' ? ' · safety' : ' · secondary') : null,
-                    tagList(l.entry.tags, (t) => { tagFilter = t; paintBody(); }),
                   ),
                   h('td', null, chip(l.word, l.tone)),
                   h(

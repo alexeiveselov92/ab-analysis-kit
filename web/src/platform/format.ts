@@ -282,15 +282,30 @@ export const isoMs = (iso: string | null | undefined): number | null => {
 };
 
 /** Day N of M, from the entry's resolved window. */
-export function progress(entry: Entry, now = Date.now()): { text: string; pct: number; over: boolean } {
+export interface Progress {
+  /** the full words, e.g. "ended 29 Jul 2024" */
+  text: string;
+  /** what a row has room for: "done", "day 3 of 14", "not started" */
+  short: string;
+  /** the dates behind `short`, for a tooltip */
+  title: string | null;
+  pct: number;
+  over: boolean;
+}
+
+export function progress(entry: Entry, now = Date.now()): Progress {
   const { start_ts: start, horizon_ts: end } = entry;
-  if (start === null || end === null || end <= start) return { text: '', pct: 0, over: false };
+  if (start === null || end === null || end <= start) return { text: '', short: '', title: null, pct: 0, over: false };
   const total = Math.max(1, Math.round((end - start) / DAY));
-  if (now < start) return { text: `starts ${fmtDate(start)}`, pct: 0, over: false };
+  const span = `${fmtDate(start)} → ${fmtDate(end)}`;
+  if (now < start)
+    return { text: `starts ${fmtDate(start)}`, short: 'not started', title: `starts ${fmtDate(start)}`, pct: 0, over: false };
   const day = Math.min(total, Math.floor((now - start) / DAY) + 1);
   const over = now >= end;
   return {
     text: over ? `ended ${fmtDate(end)}` : `day ${day} of ${total}`,
+    short: over ? 'done' : `day ${day} of ${total}`,
+    title: span,
     pct: Math.min(100, (100 * (now - start)) / (end - start)),
     over,
   };

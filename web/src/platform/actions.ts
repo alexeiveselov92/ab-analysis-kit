@@ -64,7 +64,7 @@ export function watchJob(
 
 /** A strip that follows a job: what runs, a Log toggle, Stop. */
 export function jobStrip(session: Session, jobId: string, title: string, onDone: (ok: boolean) => void): HTMLElement {
-  const status = h('span', { class: 'p-muted' }, 'starting…');
+  const status = h('span', { class: 'p-muted p-job-status' }, 'starting…');
   const log = h('pre', { class: 'p-log p-mono', hidden: true });
   const toggle = h(
     'button',

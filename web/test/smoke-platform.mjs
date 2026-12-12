@@ -290,7 +290,8 @@ test('the experiment page: verdict first, tabs below, Update now posts a run wit
   assert.equal(post.key, 'POST /projects/demo/experiments/exp/run');
   assert.equal(post.headers['X-Abk-Request'], '1');
   assert.equal(post.headers['Content-Type'], 'application/json');
-  await until(() => page.mount.textContent.includes('finished'));
+  // the job strip's own status word (the header also says a past experiment "finished")
+  await until(() => page.mount.querySelector('.p-job-status')?.textContent === 'finished');
 });
 
 test('a reader sees no write buttons, and a server without writes offers none', async () => {

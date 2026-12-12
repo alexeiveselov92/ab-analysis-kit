@@ -35,12 +35,33 @@ import type {
   Entry,
   ExperimentRow,
   JobRecord,
+  MetricSummary,
   SeriesReply,
   TestType,
 } from '../types';
+import type { Bucket, Tone } from '../format';
 import { busy, chip, failed, loading, menu, seg, tabs, tags as tagList, toast } from '../ui';
 
 type Tab = 'results' | 'checks' | 'setup' | 'history';
+
+/** The status beside the title: where the experiment stands, not the verdict. */
+const BUCKET_WORD: Record<Bucket, string> = {
+  decide: 'Ready to decide',
+  fix: 'Needs a fix',
+  running: 'Running',
+  soon: 'Upcoming',
+  done: 'Finished',
+};
+const BUCKET_TONE: Record<Bucket, Tone> = { decide: 'win', fix: 'lose', running: 'wait', soon: 'muted', done: 'flat' };
+const TONE_ICON: Record<Tone, string> = { win: 'okc', lose: 'alert', hold: 'alert', flat: 'minusc', wait: 'clock', muted: 'info' };
+
+/** A metric's own value: a share as a percent, anything else as a number. */
+function fmtValue(v: number | null | undefined, type: string | null): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  if (type === 'fraction') return `${(100 * v).toFixed(1)}%`;
+  const abs = Math.abs(v);
+  return v.toLocaleString('en-US', { maximumFractionDigits: abs >= 100 ? 0 : abs >= 1 ? 2 : 4 });
+}
 
 interface Check {
   state: 'ok' | 'bad' | 'warn';
@@ -76,6 +97,14 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   main.append(headHost, jobHost, cardHost, tabsHost, body);
 
   const row = (): ExperimentRow | undefined => session.rows.get(name);
+  let metricList: Promise<MetricSummary[]> | null = null;
+  const metricInfo = (m: string): Promise<MetricSummary | undefined> => {
+    metricList ??= session.api<{ metrics: MetricSummary[] }>(`${session.p}/metrics`).then(
+      (reply) => reply.metrics,
+      () => [],
+    );
+    return metricList.then((list) => list.find((x) => x.name === m));
+  };
   const over = isOver(entry.status, entry.horizon_ts);
   const testType = (m: string): TestType => entry.comparisons.find((c) => c.metric === m)?.test_type ?? null;
 
@@ -108,50 +137,62 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         ? { label: 'Delete experiment', danger: true, run: () => void busy(null, () => deleteExperiment(session, name, () => (window.location.hash = '#/'))) }
         : null,
     ].filter((item): item is NonNullable<typeof item> => item !== null);
+    const r = row();
+    const ent = entry as Entry;
+    // one muted line, like the mockup: question · dates · users · versions · owner · updated
+    const meta = [
+      ent.description,
+      `${fmtDate(ent.start_ts)} → ${fmtDate(ent.horizon_ts)}${prog.over ? ', finished' : prog.text ? `, ${prog.text}` : ''}`,
+      decl ? `${decl.control} + ${decl.treatments.length} new version${decl.treatments.length === 1 ? '' : 's'}` : null,
+      ent.owner ? `owner ${ent.owner}` : null,
+      r?.last_end_ts ? `data up to ${fmtWhen(r.last_end_ts)}` : null,
+      ent.status && ent.status !== 'running' ? ent.status : null,
+    ].filter((part): part is string => !!part);
     headHost.append(
-      h('div', { class: 'p-crumbs' }, h('a', { href: '#/' }, 'Experiments'), '›', h('span', null, name)),
+      h('a', { class: 'p-crumbs', href: '#/' }, '← Experiments'),
       h(
         'div',
-        { class: 'p-pagehead' },
+        { class: 'p-pagehead', style: 'align-items:flex-start' },
         h(
           'div',
           null,
-          h('h1', { class: 'p-h1', style: 'display:flex;gap:12px;align-items:center;flex-wrap:wrap' }, name),
-          entry?.description ? h('p', { class: 'p-lead' }, entry.description) : null,
+          h(
+            'div',
+            { style: 'display:flex;gap:12px;align-items:center;flex-wrap:wrap' },
+            h('h1', { class: 'p-h1 p-h1-xl' }, name),
+            r ? chip(BUCKET_WORD[j.bucket], BUCKET_TONE[j.bucket]) : null,
+          ),
         ),
         h(
           'div',
           { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' },
+          h('button', { type: 'button', class: 'p-btn p-hide-phone', onclick: () => copySummary(j) }, 'Copy summary'),
+          h('a', { class: 'p-btn', href: `/report/${encodeURIComponent(session.project)}/${encodeURIComponent(name)}`, target: '_blank', rel: 'noopener' }, 'Full report', icon('external', 14)),
           session.can('analyst')
             ? h(
                 'button',
                 {
                   type: 'button',
-                  class: 'p-btn',
+                  class: 'p-btn p-btn-primary',
                   title: 'Compute the newest results now (an `abk run`)',
                   onclick: (event: Event) =>
                     void busy(event.currentTarget as HTMLElement, async () => startJob(await runExperiment(session, name), 'Updating results')),
                 },
-                icon('refresh', 16),
                 'Update now',
               )
             : null,
-          h('a', { class: 'p-btn', href: `/report/${encodeURIComponent(session.project)}/${encodeURIComponent(name)}`, target: '_blank', rel: 'noopener' }, 'Full report', icon('external', 14)),
           menu(items),
         ),
       ),
+      // the meta line spans the page, under the title row
       h(
         'div',
-        { class: 'p-meta' },
-        entry?.owner ? h('span', null, `Owner ${entry.owner}`) : null,
-        entry ? h('span', null, `${fmtDate(entry.start_ts)} → ${fmtDate(entry.horizon_ts)}`) : null,
-        prog.text && !prog.over && !prog.text.startsWith('ended') ? h('span', null, prog.text) : null,
-        decl ? h('span', null, `${decl.variants.length} versions, control: ${decl.control}`) : null,
-        row()?.last_end_ts ? h('span', null, `Data up to ${fmtWhen(row()?.last_end_ts ?? null)}`) : null,
-        entry?.status && entry.status !== 'running' ? h('span', null, `Status: ${entry.status}`) : null,
+        { class: 'p-lead', style: 'margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center' },
+        h('span', null, meta.join(' · ')),
+        tagList(ent.tags, (tag) => (window.location.hash = `#/?tag=${encodeURIComponent(tag)}`)),
       ),
-      tagList(entry?.tags ?? [], (tag) => (window.location.hash = `#/?tag=${encodeURIComponent(tag)}`)) ?? '',
     );
+
   }
 
   function copySummary(j: Judgement): void {
@@ -189,9 +230,14 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         h(
           'div',
           { class: 'p-verdict-main' },
-          h('div', { class: 'p-muted', style: 'font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em' }, 'What to do'),
-          h('div', { class: `p-verdict-word p-fg-${j.tone} ${j.marker}` }, j.word, j.detail ? hint(j.detail) : null),
-          j.sentence ? h('p', { style: 'margin:6px 0 0' }, j.sentence) : null,
+          h(
+            'div',
+            { class: `p-verdict-word ${j.marker}` },
+            h('span', { class: `p-fg-${j.tone}`, style: 'display:inline-flex' }, icon(TONE_ICON[j.tone] ?? 'info', 26)),
+            j.word,
+            j.detail ? hint(j.detail) : null,
+          ),
+          j.sentence ? h('p', { class: 'p-verdict-text' }, j.sentence) : null,
           !r && !session.rows.error(name) ? h('p', { class: 'p-muted', style: 'margin:6px 0 0' }, 'Loading the latest result…') : null,
           session.rows.error(name) ? h('p', { class: 'p-error', style: 'margin-top:8px' }, session.rows.error(name) as string) : null,
         ),
@@ -199,7 +245,6 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
           ? h(
               'div',
               { class: 'p-arms', 'aria-label': 'Each version' },
-              h('div', { class: 'p-muted', style: 'font-size:13px;font-weight:600' }, `Each version on ${entry?.main_metric ?? 'the main metric'}`),
               ship.map((v) => {
                 const word = pairWord(v.verdict, over);
                 return h(
@@ -208,7 +253,11 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                   h('span', { class: 'p-mono' }, v.pair.t),
                   chip(word.word, word.tone),
                   h('span', { class: `p-mono p-fg-${word.tone}` }, fmtEffect(v.effect, testType(v.metric))),
-                  r?.leader === v.pair.t ? h('span', { class: 'p-muted p-hide-phone', style: 'font-size:13px' }, 'leader') : null,
+                  h(
+                    'span',
+                    { class: 'p-muted p-hide-phone', style: 'font-size:14px' },
+                    r?.leader === v.pair.t ? 'the leader' : '',
+                  ),
                 );
               }),
             )
@@ -339,15 +388,23 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       },
       'Metric',
     );
+    const subtitle = h('p', { class: 'p-sub' }, '');
+    const compNow = comps.find((c) => c.metric === metric);
+    const better = compNow?.desired_direction === 'decrease' ? 'Lower is better.' : 'Higher is better.';
+    subtitle.textContent = better;
+    void metricInfo(metric).then((info) => {
+      if (info?.description) subtitle.textContent = `${info.description}. ${better}`.replace('.. ', '. ');
+    });
     versions.append(
-      h('div', { class: 'p-card-head' }, h('h2', { class: 'p-h2', style: 'flex:1' }, 'Each version vs control'), metricSeg),
+      h('div', { class: 'p-card-head' }, h('div', { style: 'flex:1;min-width:200px' }, h('h2', { class: 'p-h2' }, 'Each version vs control'), subtitle), metricSeg),
     );
     const tableHost = h('div', null, loading());
     versions.appendChild(tableHost);
     const type = testType(metric);
     const comp = comps.find((c) => c.metric === metric);
-    void Promise.allSettled(d.treatments.map((t) => fetchSeries(metric, t))).then((settled) => {
+    void Promise.all([Promise.allSettled(d.treatments.map((t) => fetchSeries(metric, t))), metricInfo(metric)]).then(([settled, found]) => {
       if (!tableHost.isConnected) return;
+      const info = { type: found?.type ?? null };
       clear(tableHost);
       const latest = settled.map((s) => (s.status === 'fulfilled' ? s.value.points[s.value.points.length - 1] : undefined));
       const scale = sharedScale(latest.flatMap((p) => (p ? [p.left_bound, p.right_bound, p.effect] : [])));
@@ -367,23 +424,40 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                 'tr',
                 null,
                 h('th', null, 'Version'),
-                h('th', null, 'Change'),
-                h('th', { style: 'width:340px' }, 'Likely range ', hint(`Where the true change most likely is (a ${comp?.effective_alpha ? `${(100 * (1 - comp.effective_alpha)).toFixed(1)}%` : ''} confidence interval). If it crosses the dashed zero line, no difference is ruled out.`)),
-                comp?.role === 'main' ? h('th', null, 'Result') : null,
-                h('th', { class: 'p-hide-phone' }, 'Users ', hint('Users counted in the version, and in control, at the latest look.')),
+                h('th', { class: 'p-num p-hide-phone' }, 'Users'),
+                h('th', { class: 'p-num p-hide-phone' }, 'Value'),
+                h('th', { class: 'p-num' }, 'Change'),
+                h('th', { style: 'width:300px' }, 'Likely range ', hint(`Where the true change most likely is (a ${comp?.effective_alpha ? `${(100 * (1 - comp.effective_alpha)).toFixed(1)}%` : ''} confidence interval). If it crosses the dashed zero line, no difference is ruled out.`)),
+                comp?.role === 'main' ? h('th', null, 'Verdict') : null,
               ),
             ),
             h(
               'tbody',
               null,
+              (() => {
+                // the baseline row: control's own users and value
+                const first = latest.find((p) => p !== undefined);
+                return first
+                  ? h(
+                      'tr',
+                      { style: 'cursor:default' },
+                      h('td', null, h('span', { class: 'p-mono', style: 'font-weight:600' }, d.control)),
+                      h('td', { class: 'p-mono p-num p-hide-phone p-muted' }, fmtInt(first.size_1)),
+                      h('td', { class: 'p-mono p-num p-hide-phone' }, fmtValue(first.value_1, info.type)),
+                      h('td', { class: 'p-mono p-num p-muted' }, '—'),
+                      h('td', null, ''),
+                      comp?.role === 'main' ? h('td', { class: 'p-muted', style: 'font-size:14px' }, 'baseline') : null,
+                    )
+                  : null;
+              })(),
               d.treatments.map((t, i) => {
                 const s = settled[i];
                 const point = latest[i];
                 if (s.status === 'rejected') {
-                  return h('tr', null, h('td', null, h('span', { class: 'p-mono' }, t)), h('td', { colspan: 4, class: 'p-fg-lose' }, message(s.reason)));
+                  return h('tr', null, h('td', null, h('span', { class: 'p-mono' }, t)), h('td', { colspan: 5, class: 'p-fg-lose' }, message(s.reason)));
                 }
                 if (!point) {
-                  return h('tr', null, h('td', null, h('span', { class: 'p-mono' }, t)), h('td', { colspan: 4, class: 'p-muted' }, 'No results yet'));
+                  return h('tr', null, h('td', null, h('span', { class: 'p-mono' }, t)), h('td', { colspan: 5, class: 'p-muted' }, 'No results yet'));
                 }
                 const v = verdictFor(t);
                 const word = pairWord(v, over);
@@ -392,19 +466,15 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                   'tr',
                   { onclick: () => { arm = t; paintDaily(); daily.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } },
                   h('td', null, h('span', { class: 'p-mono', style: 'font-weight:600' }, t)),
-                  h('td', { class: `p-mono p-fg-${tone}`, style: 'font-weight:600' }, fmtEffect(point.effect, type)),
+                  h('td', { class: 'p-mono p-num p-hide-phone p-muted' }, fmtInt(point.size_2)),
+                  h('td', { class: 'p-mono p-num p-hide-phone' }, fmtValue(point.value_2, info.type)),
+                  h('td', { class: `p-mono p-num p-fg-${tone}` }, fmtEffect(point.effect, type)),
                   h(
                     'td',
-                    null,
-                    h(
-                      'div',
-                      { style: 'display:flex;align-items:center;gap:10px' },
-                      rangeBar(point.effect, point.left_bound, point.right_bound, scale, tone, 160, `${t}: ${fmtEffect(point.effect, type)}`),
-                      h('span', { class: 'p-muted', style: 'font-size:13px;white-space:nowrap' }, fmtRange(point.left_bound, point.right_bound, type)),
-                    ),
+                    { title: `likely ${fmtRange(point.left_bound, point.right_bound, type)}` },
+                    rangeBar(point.effect, point.left_bound, point.right_bound, scale, tone, 200, `${t}: ${fmtEffect(point.effect, type)}, likely ${fmtRange(point.left_bound, point.right_bound, type)}`),
                   ),
                   comp?.role === 'main' ? h('td', null, chip(word.word, word.tone)) : null,
-                  h('td', { class: 'p-mono p-hide-phone', style: 'font-size:13px' }, `${fmtInt(point.size_2)} / ${fmtInt(point.size_1)}`),
                 );
               }),
             ),
@@ -420,7 +490,12 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         h(
           'div',
           { class: 'p-card-head' },
-          h('h2', { class: 'p-h2', style: 'flex:1' }, 'Day by day', hint('Each point is the result with all data up to that day. Early points swing; a result is trustworthy once the line settles and the planned end is reached.')),
+          h(
+            'div',
+            { style: 'flex:1;min-width:200px' },
+            h('h2', { class: 'p-h2' }, 'Day by day'),
+            h('p', { class: 'p-sub' }, 'Each point uses all data up to that day. The band narrows as users arrive; once it stays clear of 0, the answer stops changing.'),
+          ),
           d.treatments.length > 1 ? seg(d.treatments.map((t) => ({ id: t, label: t })), arm, (id) => { arm = id; paintDaily(); }, 'Version') : null,
         ),
       );

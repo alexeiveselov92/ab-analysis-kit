@@ -7,7 +7,7 @@
 import { jobStrip } from '../actions';
 import type { Session } from '../api';
 import { clear, h, icon } from '../dom';
-import { fmtDate, fmtWhen, isoMs } from '../format';
+import { fmtDate, isoMs } from '../format';
 import { type Route, link } from '../nav';
 import type { AuditEvent, JobRecord, ProposalList } from '../types';
 import { failed, loading, tabs } from '../ui';
@@ -118,6 +118,11 @@ export function renderActivity(session: Session, route: Route, main: HTMLElement
     }
   }
 
+  /** the time of day inside a day group, "06:10" */
+  function clock(at: number | null): string {
+    return at ? new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—';
+  }
+
   function schedule(ms = 15000): void {
     if (timer !== null) window.clearTimeout(timer);
     timer = window.setTimeout(() => void load(), ms);
@@ -192,9 +197,10 @@ export function renderActivity(session: Session, route: Route, main: HTMLElement
     for (const [key, group] of groups) {
       const first = group[0].at;
       const today = new Date().toDateString();
-      const label = key === today ? 'Today' : key === new Date(Date.now() - 86_400_000).toDateString() ? 'Yesterday' : first ? fmtDate(first) : '—';
+      const day = first ? new Date(first).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '—';
+      const label = key === today ? `Today, ${day}` : key === new Date(Date.now() - 86_400_000).toDateString() ? `Yesterday, ${day}` : day;
       body.append(
-        h('h2', { class: 'p-muted', style: 'font-size:14px;font-weight:600;margin:16px 0 8px' }, label),
+        h('h2', { style: 'font-size:13px;font-weight:600;margin:20px 0 8px' }, label),
         h(
           'div',
           { class: 'p-card' },
@@ -205,15 +211,20 @@ export function renderActivity(session: Session, route: Route, main: HTMLElement
               h(
                 'li',
                 null,
-                h('span', { class: 'p-muted p-mono', style: 'min-width:52px;font-size:13px' }, fmtWhen(item.at)),
+                h('span', { class: 'p-muted p-mono', style: 'min-width:48px;font-size:14px', title: item.at ? new Date(item.at).toLocaleString() : null }, clock(item.at)),
+                h('span', { class: `p-dot p-dot-${item.problem ? 'bad' : item.kind}`, 'aria-hidden': 'true' }),
                 h(
                   'div',
                   { style: 'flex:1;min-width:0' },
-                  h('span', { class: item.problem ? 'p-fg-lose' : '', style: 'font-weight:600' }, item.title),
-                  item.experiment ? h('span', null, ' · ', h('a', { href: link('e', item.experiment) }, item.experiment)) : null,
-                  item.detail ? h('div', { class: 'p-muted', style: 'font-size:13px;overflow-wrap:anywhere' }, item.detail) : null,
+                  h(
+                    'div',
+                    { style: 'font-weight:600' },
+                    item.title,
+                    item.experiment ? h('span', null, ' · ', h('a', { href: link('e', item.experiment) }, item.experiment)) : null,
+                  ),
+                  item.detail ? h('div', { class: 'p-muted', style: 'font-size:14px;overflow-wrap:anywhere' }, item.detail) : null,
                 ),
-                h('span', { class: 'p-muted', style: 'font-size:14px' }, item.who ?? ''),
+                h('span', { class: 'p-muted', style: 'font-size:14px;white-space:nowrap' }, item.who ?? ''),
               ),
             ),
           ),

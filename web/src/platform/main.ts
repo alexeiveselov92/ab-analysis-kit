@@ -100,10 +100,18 @@ function shell(
   } else {
     project = h('span', { class: 'p-project p-mono' }, session.project);
   }
-  const who =
+  // who is signed in: initials in a dot, the identity and roles on hover
+  const whoTitle =
     me.identity === null
-      ? 'read only'
-      : `${me.identity}${me.roles.length ? ` · ${me.roles.join(', ')}` : ' · reader'}`;
+      ? 'No sign-in identity: this page can only read.'
+      : `${me.identity} · ${me.roles.length ? me.roles.join(', ') : 'reader'}`;
+  const initials =
+    me.identity === null
+      ? '–'
+      : (me.identity.split('@')[0].match(/[a-z0-9]+/gi) ?? ['?'])
+          .slice(0, 2)
+          .map((part) => part[0].toUpperCase())
+          .join('');
 
   const header = h(
     'header',
@@ -115,7 +123,7 @@ function shell(
       project,
       h('nav', { class: 'p-nav', 'aria-label': 'Places' }, PLACES.map((place) => navItem(place, false))),
       h('div', { class: 'p-spacer' }),
-      h('span', { class: 'p-who', title: me.identity === null ? 'No sign-in identity: this page can only read.' : null }, who),
+      h('span', { class: 'p-who p-hide-phone', title: whoTitle, 'aria-label': whoTitle, role: 'img' }, initials),
       themeButton,
       session.can('analyst') && session.proposals
         ? h('a', { href: '#/plan', class: 'p-btn p-btn-primary p-hide-phone' }, icon('plus', 16), 'New experiment')
@@ -204,6 +212,16 @@ async function boot(config: PlatformConfig, mount: HTMLElement): Promise<void> {
   const render = (): void => {
     const route = parseRoute(window.location.hash);
     frame.mark(route.place);
+    // each place reads at the width its mockup drew
+    const width =
+      route.place === 'plan'
+        ? 'p-w-plan'
+        : route.place === 'activity'
+          ? 'p-w-activity'
+          : route.place === 'experiments' && route.parts.length > 0
+            ? 'p-w-experiment'
+            : '';
+    frame.main.className = `p-main ${width}`.trim();
     if (current) current();
     current = null;
     clear(frame.main);

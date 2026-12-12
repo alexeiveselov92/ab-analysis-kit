@@ -39,10 +39,10 @@ type TabId = Bucket | 'all';
 type SortId = 'attention' | 'updated' | 'newest' | 'name';
 
 const SORTS: Array<{ id: SortId; label: string }> = [
-  { id: 'attention', label: 'Needs attention first' },
-  { id: 'updated', label: 'Recently updated' },
-  { id: 'newest', label: 'Newest first' },
-  { id: 'name', label: 'Name A–Z' },
+  { id: 'attention', label: 'Sort: needs attention' },
+  { id: 'updated', label: 'Sort: recently updated' },
+  { id: 'newest', label: 'Sort: newest' },
+  { id: 'name', label: 'Sort: name A–Z' },
 ];
 const ORDER: Record<Bucket, number> = {
   fix: 0,
@@ -120,7 +120,7 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
     ),
     h(
       'div',
-      { class: 'p-tools' },
+      { class: 'p-tools p-list-tools' },
       h(
         'label',
         {
@@ -159,37 +159,32 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
       ),
     ),
   );
-  const tabsHost = h('div', { style: 'margin-top:18px' });
+  const tabsHost = h('div', { class: 'p-status-tabs', style: 'margin-top:18px' });
   const search = h('input', {
     type: 'search',
     placeholder: 'Find by name, question, tag or owner',
     'aria-label': 'Find an experiment',
     value: state.text,
   }) as HTMLInputElement;
-  const tagHost = h('div', {
-    style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center',
-  });
+  const tagHost = h('div', { class: 'p-taghost' });
   const ownerSelect = h('select', {
-    class: 'p-input',
+    class: 'p-input p-select-compact',
     'aria-label': 'Owner',
   }) as HTMLSelectElement;
   const metricSelect = h('select', {
-    class: 'p-input',
+    class: 'p-input p-select-compact',
     'aria-label': 'Metric',
   }) as HTMLSelectElement;
   const sortSelect = h(
     'select',
-    { class: 'p-input', 'aria-label': 'Sort' },
+    { class: 'p-input p-select-compact', 'aria-label': 'Sort' },
     SORTS.map((s) => h('option', { value: s.id, selected: s.id === state.sort }, s.label)),
   ) as HTMLSelectElement;
   // On a phone the owner/metric/sort selects and the tags fold behind one
   // "Filters" button (with a count of what is set), so the list starts on the
   // first screen; on a desktop the wrapper is `display: contents`.
   const filterCount = h('span', { class: 'p-count' });
-  const filters = h('div', {
-    class: 'p-filters',
-    style: 'margin-top:14px;display:grid;gap:10px',
-  });
+  const filters = h('div', { class: 'p-filters', style: 'margin-top:16px' });
   const toggleFilters = h(
     'button',
     {
@@ -204,17 +199,17 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
     'Filters',
     filterCount,
   );
-  // the tags stay visible on a phone, as one row that scrolls sideways
+  // on a phone the tags sit behind Filters with the selects, as in the mockup
   tagHost.classList.add('p-tagrow');
   filters.append(
     h(
       'div',
-      { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' },
-      h('label', { class: 'p-search', style: 'flex:1 1 220px;max-width:420px' }, icon('search', 16), search),
+      { class: 'p-filter-row' },
+      h('label', { class: 'p-search p-filter-search' }, icon('search', 16), search),
       toggleFilters,
-      h('span', { class: 'p-filter-extra' }, ownerSelect, metricSelect, h('div', { class: 'p-spacer' }), sortSelect),
+      tagHost,
+      h('span', { class: 'p-filter-extra' }, ownerSelect, metricSelect, sortSelect),
     ),
-    tagHost,
   );
   const tableHost = h('div', { style: 'margin-top:14px' });
   main.append(head, tabsHost, filters, tableHost);
@@ -339,7 +334,7 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
       return;
     }
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    const shown = top.slice(0, 7).map(([tag]) => tag);
+    const shown = top.slice(0, 4).map(([tag]) => tag);
     if (state.tag && !shown.includes(state.tag)) shown.push(state.tag);
     tagHost.append(h('span', { class: 'p-muted', style: 'font-size:14px' }, 'Tags'));
     for (const tag of shown) {
@@ -351,7 +346,7 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
             type: 'button',
             class: 'p-chip',
             'aria-pressed': on ? 'true' : 'false',
-            title: on ? 'Show every tag again' : `Show only “${tag}”`,
+            title: on ? 'Show every tag again' : `Show only “${tag}” (${counts.get(tag)})`,
             onclick: () => {
               state.tag = on ? null : tag;
               state.page = 0;
@@ -360,14 +355,14 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
             },
           },
           tag,
-          on ? icon('x', 14) : h('span', { class: 'p-muted', style: 'font-size:12px' }, String(counts.get(tag))),
+          on ? icon('x', 14) : null,
         ),
       );
     }
     if (top.length > shown.length) {
       const more = h(
         'select',
-        { class: 'p-input', 'aria-label': 'More tags', style: 'height:34px' },
+        { class: 'p-input p-select-compact', 'aria-label': 'More tags', style: 'height:36px' },
         h('option', { value: '' }, `+${top.length - shown.length} more`),
         ...top.filter(([tag]) => !shown.includes(tag)).map(([tag, n]) => h('option', { value: tag }, `${tag} (${n})`)),
       ) as HTMLSelectElement;
@@ -466,7 +461,7 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
       );
       return;
     }
-    const card = h('div', { class: 'p-card' });
+    const card = h('div', { class: 'p-card p-list-card' });
     if (shown.length === 0) {
       card.appendChild(
         h(
@@ -512,7 +507,7 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
       h(
         'div',
         { class: 'p-foot' },
-        h('span', null, list.length ? `${from}–${to} of ${list.length}` : 'none'),
+        h('span', null, list.length ? `Showing ${from}–${to} of ${list.length}` : 'Nothing to show'),
         pending > 0 ? h('span', null, `· loading results for ${pending}…`) : null,
         h('div', { class: 'p-spacer' }),
         pages > 1 ? pager(-1, '‹ Previous', state.page === 0) : null,
@@ -581,9 +576,8 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
               },
               h(
                 'td',
-                { style: 'max-width:380px' },
-                h('a', { href, class: 'p-name' }, entry.name),
-                entry.description ? h('div', { class: 'p-desc', title: entry.description }, entry.description) : null,
+                { style: 'max-width:360px' },
+                h('a', { href, class: 'p-name', title: entry.description ?? null }, entry.name),
                 tagList(entry.tags, onTag),
               ),
               h(
@@ -612,30 +606,19 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
                     : h('span', { style: 'width:96px;display:inline-block' }),
                   h(
                     'span',
-                    { style: 'font-size:14px;white-space:nowrap' },
-                    h(
-                      'span',
-                      {
-                        class: `p-mono p-fg-${row && row.effect !== null ? effectTone(row) : 'muted'}`,
-                        style: 'font-weight:600',
-                      },
-                      row ? fmtEffect(row.effect, type) : '',
-                    ),
-                    // which version the number belongs to, when there are several
-                    j.arm &&
-                      row &&
-                      new Set(
-                        row.verdicts.filter((v) => (v.role ?? 'vs_control') === 'vs_control').map((v) => v.pair.t),
-                      ).size > 1
-                      ? h('span', { class: 'p-muted', style: 'font-size:13px' }, ` ${j.arm}`)
-                      : null,
+                    {
+                      class: `p-mono p-effect p-fg-${row && row.effect !== null ? effectTone(row) : 'muted'}`,
+                      // which version the number belongs to, when there are several
+                      title: j.arm ? `${j.arm} vs control` : null,
+                    },
+                    row ? fmtEffect(row.effect, type) || '—' : '',
                   ),
                 ),
               ),
               h(
                 'td',
                 null,
-                h('div', { style: 'font-size:13px', class: 'p-muted' }, prog.text),
+                h('div', { style: 'font-size:13px', class: 'p-muted', title: prog.title }, prog.short),
                 prog.text
                   ? h(
                       'div',
@@ -668,30 +651,38 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
   function cards(sessionArg: Session, shown: Array<{ entry: Entry; j: Judgement }>): HTMLElement {
     return h(
       'div',
-      { class: 'p-cards', style: 'padding:10px' },
+      { class: 'p-cards' },
       shown.map(({ entry, j }) => {
         const prog = progress(entry);
         const row = sessionArg.rows.get(entry.name);
         return h(
           'a',
           { class: 'p-mcard', href: link('e', entry.name) },
-          h('div', { class: 'p-name' }, entry.name),
-          h('div', { style: 'margin-top:4px' }, verdictChip(j)),
-          entry.description ? h('div', { class: 'p-desc', style: 'white-space:normal' }, entry.description) : null,
           h(
             'div',
-            { class: 'p-meta', style: 'margin-top:6px' },
-            row && row.effect !== null
-              ? h(
-                  'span',
-                  { class: `p-mono p-fg-${effectTone(row)}` },
-                  `${entry.main_metric ?? ''} ${fmtEffect(row.effect, mainTestType(entry))}`,
-                )
-              : null,
-            prog.text ? h('span', null, prog.text) : null,
-            entry.owner ? h('span', null, entry.owner) : null,
+            { class: 'p-mcard-top', style: 'display:flex;align-items:center;gap:6px 8px' },
+            h('span', { class: 'p-name', style: 'flex:1 1 auto' }, entry.name),
+            verdictChip(j),
           ),
-          tagList(entry.tags),
+          h(
+            'div',
+            { class: 'p-muted', style: 'margin-top:4px;font-size:14px' },
+            row && row.effect !== null
+              ? `${entry.main_metric ?? ''} ${fmtEffect(row.effect, mainTestType(entry))}`
+              : (entry.description ?? entry.main_metric ?? ''),
+          ),
+          prog.text
+            ? h(
+                'div',
+                { style: 'margin-top:8px;display:flex;align-items:center;gap:8px' },
+                h(
+                  'div',
+                  { class: `p-bar ${prog.over ? 'p-over' : ''}`, style: 'flex:1;margin-top:0;min-width:0' },
+                  h('div', { style: `width:${prog.pct.toFixed(0)}%` }),
+                ),
+                h('span', { class: 'p-muted', style: 'font-size:12px;white-space:nowrap' }, prog.short),
+              )
+            : null,
         );
       }),
     );
