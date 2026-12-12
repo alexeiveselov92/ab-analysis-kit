@@ -1,266 +1,412 @@
 // Plan — "how long would this test take?"
 //
-// Four questions a person planning can answer (the metric, how many versions,
-// how long, the smallest change worth catching), and one answer: how many days
-// at this project's traffic. The numbers are `plan_draft`'s — `abk plan` for an
-// experiment that does not exist yet — and the draft it returns is the YAML a
-// new experiment starts from.
+// The questions a person planning can answer (the metric, how many versions,
+// the smallest change worth catching, a name, when it starts, how long it may
+// run) and one answer that follows every change: how many days at this
+// project's traffic, with the trade-off drawn as a curve. The numbers are
+// `plan_draft`'s — `abk plan` for an experiment that does not exist yet — and
+// the reply carries the run time at every slider stop (`curve`), so moving the
+// slider asks the server nothing. The draft it returns is the YAML a new
+// experiment starts from.
 
 import { editConfig } from '../actions';
 import type { Session } from '../api';
-import { append, clear, h, hint, message } from '../dom';
+import { append, clear, h, hint, message, s } from '../dom';
 import { fmtInt } from '../format';
 import type { Route } from '../nav';
-import type { MetricSummary, PlanReply } from '../types';
+import type { MetricSummary, PlanComparison, PlanCurvePoint, PlanReply } from '../types';
 import { failed, labelWithHint, loading, seg, toast } from '../ui';
 
 const num = (v: number | string | null | undefined): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : v === 'inf' ? Number.POSITIVE_INFINITY : null;
 
+/** The slider's stops before the first reply; the server's `PLAN_CURVE` after. */
+const FIRST_STOPS = [0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.1, 0.12, 0.15, 0.2, 0.25, 0.3];
+
 export function renderPlan(session: Session, route: Route, main: HTMLElement): () => void {
   const form = {
     metric: route.query.get('metric') ?? '',
+    name: '',
     arms: 2,
-    days: 14,
-    mde: 5, // percent
+    mde: 0.05,
+    limit: 28, // the longest it may run, days; also the history window read
     traffic: '' as string,
     start: route.query.get('start') ?? new Date().toISOString().slice(0, 10),
   };
   main.append(
     h('h1', { class: 'p-h1' }, 'Plan an experiment'),
-    h('p', { class: 'p-lead' }, 'Answer four questions and see how long the test needs to run. Nothing is created until you say so.'),
+    h('p', { class: 'p-lead' }, 'Describe the test and see right away how long it has to run. Nothing is created until you say so.'),
   );
   const grid = h('div', { class: 'p-plan', style: 'margin-top:22px' });
-  const left = h('div', { class: 'p-card p-card-body' }, loading());
+  const left = h('div', { class: 'p-card p-card-body p-plan-form' }, loading());
   const right = h('aside', { class: 'p-plan-aside' });
+  // On a phone the answer sits under the form; this bar keeps it in view
+  // while the slider moves (shown by CSS only there).
+  const bar = h('div', { class: 'p-plan-bar', 'aria-hidden': 'true' });
   grid.append(left, right);
-  main.append(grid);
+  main.append(grid, bar);
   let metrics: MetricSummary[] = [];
   let result: PlanReply | null = null;
   let error: unknown = null;
   let running = false;
-  let asked = false;
+  let seq = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
+
+  const comparison = (): PlanComparison | null => result?.comparisons[0] ?? null;
+  const stops = (): number[] => {
+    const curve = comparison()?.curve;
+    return curve && curve.length ? curve.map((p) => p.mde) : FIRST_STOPS;
+  };
+  const point = (mde: number): PlanCurvePoint | null =>
+    comparison()?.curve?.find((p) => Math.abs(p.mde - mde) < 1e-9) ?? null;
+
+  // ── the form ──────────────────────────────────────────────────────────────
+  const mdeOut = h('span', { class: 'p-mono p-plan-mde' });
+  const mdeConcrete = h('div', { class: 'p-muted p-plan-concrete' });
+  const today = h('div', { class: 'p-muted p-plan-concrete' });
+
+  function paintMde(): void {
+    const comp = comparison();
+    const relative = !comp || comp.test_type !== 'absolute';
+    mdeOut.textContent = relative ? pct(form.mde) : fmtLevel(form.mde, comp?.baseline?.kind);
+    const base = comp?.baseline?.value;
+    if (typeof base === 'number' && Number.isFinite(base) && comp?.metric === form.metric) {
+      const target = relative ? base * (1 + form.mde) : base + form.mde;
+      mdeConcrete.textContent = `${fmtLevel(base, comp.baseline?.kind)} now → ${fmtLevel(target, comp.baseline?.kind)} in the new version`;
+    } else {
+      mdeConcrete.textContent = 'Relative to control: +5% turns 20% into 21%.';
+    }
+  }
+
+  function paintToday(): void {
+    const comp = comparison();
+    const base = comp?.baseline?.value;
+    today.textContent =
+      typeof base === 'number' && Number.isFinite(base) && comp?.metric === form.metric
+        ? `Today: ${fmtLevel(base, comp.baseline?.kind)}, over the ${form.limit} days before ${shortDate(form.start)}`
+        : '';
+  }
 
   function paintForm(): void {
     clear(left);
     const metricSelect = h(
       'select',
-      { class: 'p-input', id: 'p-plan-metric' },
+      { class: 'p-input', id: 'p-plan-metric', 'aria-label': 'Metric' },
       metrics.map((m) => h('option', { value: m.name, selected: m.name === form.metric }, `${m.name}${m.description ? ` — ${m.description}` : ''}`)),
     ) as HTMLSelectElement;
     metricSelect.addEventListener('change', () => {
       form.metric = metricSelect.value;
-      changed();
+      paintToday();
+      paintMde();
+      ask();
     });
-    const days = h('input', { type: 'range', min: 7, max: 56, step: 1, value: form.days, class: 'p-range', 'aria-label': 'How long, days' }) as HTMLInputElement;
-    const daysOut = h('b', null, `${form.days} days`);
-    days.addEventListener('input', () => {
-      form.days = Number(days.value);
-      daysOut.textContent = `${form.days} days`;
-      changed();
+    const list = stops();
+    const slider = h('input', {
+      type: 'range',
+      min: 0,
+      max: list.length - 1,
+      step: 1,
+      value: nearest(list, form.mde),
+      class: 'p-range',
+      'aria-label': 'Smallest change worth catching',
+    }) as HTMLInputElement;
+    slider.addEventListener('input', () => {
+      form.mde = stops()[Number(slider.value)] ?? form.mde;
+      paintMde();
+      paintResult();
     });
-    const mde = h('input', { type: 'range', min: 1, max: 20, step: 0.5, value: form.mde, class: 'p-range', 'aria-label': 'Smallest change worth catching, percent' }) as HTMLInputElement;
-    const mdeOut = h('b', null, `${form.mde}%`);
-    mde.addEventListener('input', () => {
-      form.mde = Number(mde.value);
-      mdeOut.textContent = `${form.mde}%`;
-      changed();
+    const nameInput = h('input', { class: 'p-input p-mono', placeholder: 'paywall_copy', value: form.name, 'aria-label': 'Name', spellcheck: 'false' }) as HTMLInputElement;
+    nameInput.addEventListener('input', () => {
+      form.name = nameInput.value.trim();
+    });
+    const start = h('input', { type: 'date', class: 'p-input', value: form.start, 'aria-label': 'Start' }) as HTMLInputElement;
+    start.addEventListener('change', () => {
+      form.start = start.value;
+      ask();
+    });
+    const limit = h('input', { type: 'number', min: 7, max: 366, class: 'p-input', value: form.limit, 'aria-label': 'Longest it can run, days' }) as HTMLInputElement;
+    limit.addEventListener('input', () => {
+      const v = Math.round(Number(limit.value));
+      if (v >= 7 && v <= 366) {
+        form.limit = v;
+        ask();
+      }
     });
     const traffic = h('input', { type: 'number', min: 1, class: 'p-input', placeholder: 'from the metric’s history', value: form.traffic, 'aria-label': 'Users per day' }) as HTMLInputElement;
     traffic.addEventListener('input', () => {
       form.traffic = traffic.value.trim();
-      changed();
+      traffic.classList.remove('p-invalid');
+      ask();
     });
-    const start = h('input', { type: 'date', class: 'p-input', value: form.start, 'aria-label': 'Start date' }) as HTMLInputElement;
-    start.addEventListener('change', () => {
-      form.start = start.value;
-      changed();
-    });
-    const estimate = h('button', { type: 'button', class: 'p-btn p-btn-primary', onclick: () => void run() }, 'Estimate');
+    paintMde();
+    paintToday();
     left.append(
-      h('div', { class: 'p-field' }, labelWithHint('What should change?', 'The main metric: the one number that decides whether the new version ships.'), metricSelect),
+      h('div', { class: 'p-field' }, labelWithHint('Metric', 'The main metric: the one number that decides whether the new version ships.'), metricSelect, today),
       h(
         'div',
         { class: 'p-field' },
-        labelWithHint('How many versions, control included?', 'Every extra version splits the traffic further and needs more time.'),
-        h('div', null, seg([2, 3, 4].map((n) => ({ id: String(n), label: n === 2 ? 'A / B' : String(n) })), String(form.arms), (id) => { form.arms = Number(id); paintForm(); changed(); }, 'Versions')),
+        labelWithHint('Versions', 'Control included. Every extra version splits the traffic further and needs more time.'),
+        h('div', null, seg([2, 3, 4].map((n) => ({ id: String(n), label: n === 2 ? 'A / B' : `${n} versions` })), String(form.arms), (id) => { form.arms = Number(id); paintForm(); ask(); }, 'Versions')),
       ),
       h(
         'div',
         { class: 'p-field' },
-        h('span', { class: 'p-label', style: 'justify-content:space-between' }, h('span', null, 'Smallest change worth catching ', hint('Relative to control. Smaller changes need many more users: half the change needs about four times the traffic.')), mdeOut),
-        mde,
+        h('span', { class: 'p-label' }, 'Smallest change worth catching:', mdeOut, hint('A smaller change needs more users and more days to tell apart from noise: half the change needs about four times the users.')),
+        slider,
+        h('div', { class: 'p-range-ends' }, h('span', null, `${pct(list[0] ?? 0)} · slow`), h('span', null, `${pct(list[list.length - 1] ?? 0)} · fast`)),
+        mdeConcrete,
       ),
-      h('div', { class: 'p-field' }, h('span', { class: 'p-label', style: 'justify-content:space-between' }, h('span', null, 'How long can it run?'), daysOut), days),
-      h('div', { class: 'p-field' }, labelWithHint('When does it start?', 'Today’s level of the metric is read from the same number of days just before this date.'), start),
-      h('div', { class: 'p-field' }, labelWithHint('Users per day, all versions together', 'Leave empty to take it from the metric’s recent history.'), traffic),
-      h('div', { style: 'display:flex;gap:10px;align-items:center' }, estimate, h('span', { class: 'p-muted', style: 'font-size:14px' }, 'Reads the metric’s recent history from the warehouse.')),
+      h(
+        'div',
+        { class: 'p-plan-row' },
+        h('div', { class: 'p-field' }, labelWithHint('Name', 'The experiment’s name in the config. You can change it in the editor too.'), nameInput),
+        h('div', { class: 'p-field' }, labelWithHint('Start', 'Today’s level and traffic are read from the days just before this date.'), start),
+        h('div', { class: 'p-field' }, labelWithHint('Longest it can run', 'In days. Also how much history is read for today’s level and traffic.'), limit),
+      ),
+      h(
+        'details',
+        { class: 'p-plan-more' },
+        h('summary', null, 'Traffic'),
+        h('div', { class: 'p-field', style: 'margin:12px 0 0' }, labelWithHint('Users per day, all versions together', 'Leave empty to take it from the metric’s history. Enter it when the test reaches only part of the traffic.'), traffic),
+      ),
     );
   }
 
-  let stale = false;
-  function changed(): void {
-    stale = asked;
-    paintResult();
+  // ── asking the server ─────────────────────────────────────────────────────
+  /** Re-plan after an input that changes the numbers (debounced). */
+  function ask(): void {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => void run(), 350);
   }
 
-  async function run(): Promise<void> {
-    if (!form.metric || running) return;
+  async function run(name?: string): Promise<PlanReply | null> {
+    if (!form.metric || disposed) return null;
+    const mine = ++seq;
     running = true;
-    asked = true;
-    stale = false;
     error = null;
     paintResult();
     const query: Record<string, string> = {
       metric: form.metric,
       arms: String(form.arms),
-      days: String(form.days),
-      mde: String(form.mde / 100),
+      days: String(form.limit),
+      mde: String(form.mde),
     };
+    if (name) query.name = name;
     if (form.traffic) query.traffic = form.traffic;
     if (form.start) query.start = form.start;
     try {
-      result = await session.api<PlanReply>(`${session.p}/plan`, { query });
+      const reply = await session.api<PlanReply>(`${session.p}/plan`, { query });
+      if (mine !== seq || disposed) return null;
+      const hadCurve = !!comparison()?.curve?.length;
+      result = reply;
+      // The first reply replaces the slider's stops with the server's own.
+      if (!hadCurve) paintForm();
+      else {
+        paintMde();
+        paintToday();
+      }
+      return reply;
     } catch (err) {
+      if (mine !== seq || disposed) return null;
       error = err;
       result = null;
+      return null;
     } finally {
-      running = false;
-      paintResult();
+      if (mine === seq && !disposed) {
+        running = false;
+        paintResult();
+      }
     }
   }
 
+  // ── the answer ────────────────────────────────────────────────────────────
   function paintResult(): void {
     clear(right);
+    clear(bar);
     const card = h('div', { class: 'p-card p-card-body' });
     right.appendChild(card);
-    if (running) {
-      card.appendChild(loading('Estimating…'));
+    if (running && !result) {
+      card.appendChild(loading(`Reading ${form.metric}’s last ${form.limit} days…`));
       return;
     }
     if (error) {
-      // The commonest refusal is not a fault: the metric has no recent data
-      // to size from (a new metric, or a warehouse that lags). Say what to do.
-      const text = message(error);
-      if (text.includes('traffic_per_day') && !form.traffic) {
-        card.append(
-          h('div', { class: 'p-label' }, 'No recent traffic found'),
-          h('p', { style: 'margin:6px 0 0' }, `There is no data for ${form.metric} in the ${form.days} days before ${form.start}, so the traffic cannot be read from history. Enter how many users a day you expect, then press Estimate.`),
-        );
-        const input = left.querySelector<HTMLInputElement>('input[type="number"]');
-        input?.classList.add('p-invalid');
-        input?.focus();
-        return;
-      }
-      if (text.includes('no baseline') || text.includes('history read')) {
-        card.append(
-          h('div', { class: 'p-label' }, 'No recent data for this metric'),
-          h(
-            'p',
-            { style: 'margin:6px 0 0' },
-            `The estimate needs today’s level of ${form.metric}, read from its last ${form.days} days of data — and there is none. Pick a metric that is collected now, or plan it with \`abk plan --baseline\`.`,
-          ),
-          h('details', { style: 'margin-top:8px;font-size:13px' }, h('summary', { class: 'p-muted' }, 'What the server said'), h('div', { class: 'p-muted' }, text)),
-        );
-        return;
-      }
-      card.appendChild(failed(error));
+      paintError(card);
       return;
     }
-    if (!result) {
-      card.append(
-        h('div', { class: 'p-muted', style: 'font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em' }, 'Run time'),
-        h('p', null, 'Pick the metric and press Estimate.'),
-      );
+    const comp = comparison();
+    if (!result || !comp) {
+      card.appendChild(h('p', { class: 'p-muted' }, metrics.length ? 'Pick a metric.' : 'Loading the metrics…'));
       return;
     }
-    const comp = result.comparisons[0];
-    if (!comp) {
-      card.appendChild(h('p', null, 'The plan came back empty.'));
-      return;
-    }
+    if (running) card.classList.add('p-stale');
     if (comp.refused) {
-      card.append(h('div', { class: 'p-error' }, comp.refused));
+      card.append(h('div', { class: 'p-label' }, 'This metric cannot be planned here'), h('p', { class: 'p-muted', style: 'margin:6px 0 0' }, comp.refused));
       return;
     }
-    const days = num(comp.runtime?.days_to_required_n);
-    const perArm = num(comp.required_n_control);
-    const total = num(comp.required_n_total);
+    const at = point(form.mde);
+    const days = num(at?.days ?? null);
+    const perArm = num(at?.required_n_control ?? null);
     const rate = num(comp.runtime?.rate_control_per_day);
     const reachable = days !== null && Number.isFinite(days);
-    const fits = comp.fits_horizon;
+    const fits = reachable ? (days as number) <= form.limit : null;
+    const dailyTotal = rate === null ? null : rate * form.arms;
+    append(bar, [
+      h('span', { class: 'p-muted' }, `Catch ${pct(form.mde)}:`),
+      h('b', null, reachable ? runTimeWords(days as number) : days === null ? 'not known' : 'out of reach'),
+      fits === false ? h('span', { class: 'p-note p-note-warn' }, `over ${form.limit} days`) : null,
+    ]);
     append(card, [
-      stale ? h('div', { class: 'p-muted', style: 'font-size:13px;margin-bottom:8px' }, 'Inputs changed — press Estimate to update.') : null,
       h('div', { class: 'p-muted', style: 'font-size:14px' }, reachable ? 'Run it for about' : 'Run time'),
       h(
         'div',
         { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' },
         h('span', { class: 'p-big' }, reachable ? runTimeWords(days as number) : days === null ? 'Not known' : 'Out of reach'),
-        reachable && fits !== false ? h('span', { class: 'p-muted' }, `until ${untilDate(form.start, days as number)}`) : null,
+        reachable ? h('span', { class: 'p-muted' }, `until ${untilDate(form.start, days as number)}`) : null,
       ),
-      h(
-        'p',
-        { class: fits === false ? 'p-note p-note-warn' : 'p-muted', style: 'margin:8px 0 0' },
-        reachable
-          ? fits === false
-            ? `Longer than the ${form.days} days you have.`
-            : `Fits in the ${form.days} days you have.`
-          : days === null
-            ? 'There is no traffic estimate — enter users per day.'
-            : 'At this baseline the change cannot be detected.',
-      ),
-      h(
-        'dl',
-        { class: 'p-dl', style: 'margin-top:14px;border-top:1px solid var(--p-line)' },
-        h('div', null, h('dt', null, 'Users per version'), h('dd', { class: 'p-mono' }, fmtInt(perArm))),
-        h('div', null, h('dt', null, 'Users in total'), h('dd', { class: 'p-mono' }, fmtInt(total))),
-        h('div', null, h('dt', null, 'Users per day per version'), h('dd', { class: 'p-mono' }, rate === null ? '—' : fmtInt(rate))),
-        h(
-          'div',
-          null,
-          h('dt', null, 'Today’s level ', hint(comp.baseline ? `From ${comp.baseline.source}.` : 'No baseline was found.')),
-          h(
-            'dd',
-            { class: 'p-mono' },
-            comp.baseline?.value === null || comp.baseline?.value === undefined
-              ? '—'
-              : comp.baseline.kind === 'fraction'
-                ? `${+(comp.baseline.value * 100).toPrecision(3)}%`
-                : String(+comp.baseline.value.toPrecision(4)),
+      fits === false ? h('p', { class: 'p-note p-note-warn', style: 'margin:8px 0 0' }, `Longer than the ${form.limit} days it can run.`) : null,
+      !reachable
+        ? h(
+            'p',
+            { class: 'p-muted', style: 'margin:8px 0 0' },
+            days === null ? 'There is no traffic estimate: enter users per day under Traffic.' : 'At today’s level a change this small cannot be told apart from noise.',
+          )
+        : h(
+            'p',
+            { class: 'p-muted', style: 'margin:6px 0 0;font-size:14px' },
+            h('span', { class: 'p-mono' }, fmtInt(perArm)),
+            ' users per version',
+            dailyTotal === null ? null : [' · about ', h('span', { class: 'p-mono' }, fmtInt(dailyTotal)), ` a day reach ${comp.metric}`],
+            hint(techNote(result, comp)),
           ),
-        ),
-      ),
     ]);
-    const tips: HTMLElement[] = [];
-    if (fits === false || !reachable) {
-      tips.push(
-        h('button', { type: 'button', class: 'p-btn p-btn-sm', onclick: () => { form.mde = Math.min(20, form.mde * 1.5); paintForm(); void run(); } }, `Catch ${+(Math.min(20, form.mde * 1.5)).toFixed(1)}% instead`),
-      );
-      if (form.arms > 2) {
-        tips.push(h('button', { type: 'button', class: 'p-btn p-btn-sm', onclick: () => { form.arms -= 1; paintForm(); void run(); } }, `Test ${form.arms - 1} versions`));
-      }
-      if (reachable && (days as number) <= 56) {
-        tips.push(h('button', { type: 'button', class: 'p-btn p-btn-sm', onclick: () => { form.days = Math.ceil(days as number); paintForm(); void run(); } }, `Plan ${Math.ceil(days as number)} days`));
-      }
+    const curve = comp.curve ?? [];
+    if (rate !== null && curve.some((p) => typeof p.days === 'number')) card.appendChild(tradeoffChart(curve, form.mde, form.limit, (mde) => pick(mde)));
+    const tips = tipButtons(curve, reachable ? (days as number) : null);
+    if (tips.length) card.appendChild(h('div', { class: 'p-plan-tips' }, tips));
+    const notes = [...comp.notes, ...result.warnings, ...(result.draft?.notes ?? [])];
+    if (notes.length) card.append(h('details', { class: 'p-plan-details' }, h('summary', { class: 'p-muted' }, 'How this is worked out'), h('ul', null, notes.map((n) => h('li', null, n)))));
+    if (result.draft) card.appendChild(actions());
+  }
+
+  function pick(mde: number): void {
+    form.mde = mde;
+    const slider = left.querySelector<HTMLInputElement>('input[type="range"]');
+    if (slider) slider.value = String(nearest(stops(), mde));
+    paintMde();
+    paintResult();
+  }
+
+  /** At most three ways to shorten (or confirm) the test, each one click. */
+  function tipButtons(curve: PlanCurvePoint[], days: number | null): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    const list = curve.filter((p) => typeof p.days === 'number');
+    const fitting = list.find((p) => (p.days as number) <= form.limit);
+    if (days !== null && days > form.limit && fitting) {
+      out.push(tip(`Fits ${form.limit} days: catch ${pct(fitting.mde)}`, () => pick(fitting.mde)));
+    } else {
+      const bigger = list.find((p) => p.mde > form.mde + 1e-9);
+      if (bigger) out.push(tip(`Catch ${pct(bigger.mde)} → ${runTimeWords(bigger.days as number)}`, () => pick(bigger.mde)));
     }
-    if (tips.length) card.append(h('div', { class: 'p-label', style: 'margin-top:14px' }, 'To make it shorter'), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:6px' }, tips));
-    const notes = [...comp.notes, ...result.warnings];
-    if (notes.length) card.append(h('details', { style: 'margin-top:14px;font-size:14px' }, h('summary', { class: 'p-muted' }, 'Details'), h('ul', null, notes.map((n) => h('li', null, n)))));
-    if (session.proposals && result.draft) {
-      const yaml = result.draft.yaml;
-      card.append(
+    if (form.arms > 2) out.push(tip(`Test ${form.arms - 1} versions instead`, () => { form.arms -= 1; paintForm(); void run(); }));
+    if (days !== null && days > form.limit && days <= 366) {
+      const need = Math.ceil(days);
+      out.push(tip(`Let it run ${need} days`, () => { form.limit = need; paintForm(); void run(); }));
+    }
+    return out;
+  }
+
+  function actions(): HTMLElement {
+    const copy = h(
+      'button',
+      {
+        type: 'button',
+        class: 'p-btn',
+        title: 'Copy the config file',
+        onclick: () => void withName().then((r) => r?.draft && navigator.clipboard?.writeText(r.draft.yaml).then(() => toast('Config copied.'))),
+      },
+      'Copy config',
+    );
+    const box = h('div', { class: 'p-plan-actions' });
+    if (session.proposals) {
+      const create = h(
+        'button',
+        {
+          type: 'button',
+          class: 'p-btn p-btn-primary',
+          onclick: () =>
+            void withName().then((r) => {
+              if (!r?.draft) return;
+              editConfig(session, {
+                initial: r.draft.yaml,
+                onSaved: (saved) => {
+                  if (saved.name) window.location.hash = `#/e/${encodeURIComponent(saved.name)}`;
+                },
+              });
+            }),
+        },
+        'Create this experiment',
+      );
+      box.append(
+        h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, create, copy),
         h(
-          'div',
-          { style: 'display:flex;gap:10px;margin-top:16px;flex-wrap:wrap' },
-          h('button', { type: 'button', class: 'p-btn p-btn-primary', onclick: () => editConfig(session, { initial: yaml, onSaved: (reply) => { if (reply.name) window.location.hash = `#/e/${encodeURIComponent(reply.name)}`; } }) }, 'Create this experiment'),
-          h('button', { type: 'button', class: 'p-btn', onclick: () => void navigator.clipboard?.writeText(yaml).then(() => toast('YAML copied.')) }, 'Copy YAML'),
+          'p',
+          { class: 'p-muted', style: 'margin:8px 0 0;font-size:13px' },
+          session.me.config_writes === 'pr'
+            ? 'Opens the config in the editor. Saving it opens a pull request for review.'
+            : 'Opens the config in the editor. Nothing starts until it is saved and its assignment query is set.',
         ),
       );
+    } else {
+      box.append(copy, h('p', { class: 'p-muted', style: 'margin:8px 0 0;font-size:13px' }, 'This server does not take config changes: copy the config into the project.'));
     }
+    return box;
+  }
+
+  /** The reply with the form's name in its draft (one more request if it changed). */
+  async function withName(): Promise<PlanReply | null> {
+    const name = form.name || 'draft';
+    if (result && result.experiment === name) return result;
+    return run(name);
+  }
+
+  function paintError(card: HTMLElement): void {
+    // The commonest refusal is not a fault: the metric has no recent data
+    // to size from (a new metric, or a warehouse that lags). Say what to do.
+    const text = message(error);
+    if (text.includes('traffic_per_day') && !form.traffic) {
+      card.append(
+        h('div', { class: 'p-label' }, 'No recent traffic found'),
+        h('p', { style: 'margin:6px 0 0' }, `There is no data for ${form.metric} in the ${form.limit} days before ${shortDate(form.start)}, so the traffic cannot be read from history. Enter how many users a day you expect under Traffic.`),
+      );
+      const details = left.querySelector<HTMLDetailsElement>('details.p-plan-more');
+      if (details) details.open = true;
+      const input = left.querySelector<HTMLInputElement>('input[aria-label="Users per day"]');
+      input?.classList.add('p-invalid');
+      return;
+    }
+    const cap = /history window is longer than this server's (\d+)-day limit/.exec(text);
+    if (cap) {
+      card.append(
+        h('div', { class: 'p-label' }, 'Too long for this server'),
+        h('p', { style: 'margin:6px 0 0' }, `This server reads at most ${cap[1]} days of history to plan a test. Set “Longest it can run” to ${cap[1]} days or less, or catch a bigger change.`),
+      );
+      return;
+    }
+    if (text.includes('no baseline') || text.includes('history read')) {
+      card.append(
+        h('div', { class: 'p-label' }, 'No recent data for this metric'),
+        h('p', { style: 'margin:6px 0 0' }, `The estimate needs today’s level of ${form.metric}, read from its last ${form.limit} days before ${shortDate(form.start)} — and there is none. Pick a metric that is collected now, or move the start date.`),
+        h('details', { style: 'margin-top:8px;font-size:13px' }, h('summary', { class: 'p-muted' }, 'What the server said'), h('div', { class: 'p-muted' }, text)),
+      );
+      return;
+    }
+    card.appendChild(failed(error, () => void run()));
   }
 
   session.api<{ metrics: MetricSummary[] }>(`${session.p}/metrics`).then(
     (reply) => {
+      if (disposed) return;
       metrics = reply.metrics;
       if (!form.metric || !metrics.some((m) => m.name === form.metric)) {
         const mains = session.board.experiments.map((e) => e.main_metric).filter((m): m is string => !!m);
@@ -269,14 +415,129 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
         form.metric = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? metrics[0]?.name ?? '';
       }
       paintForm();
-      paintResult();
+      void run();
     },
     (err: unknown) => {
       clear(left);
       left.appendChild(failed(err));
     },
   );
-  return () => undefined;
+  paintResult();
+  return () => {
+    disposed = true;
+    if (timer) clearTimeout(timer);
+  };
+}
+
+/**
+ * Days against the smallest change, one point per slider stop (even spacing,
+ * so the slider and the curve line up). The chosen stop is marked, the limit
+ * is a dashed line, and a click picks the nearest stop.
+ */
+function tradeoffChart(curve: PlanCurvePoint[], chosen: number, limit: number, onPick: (mde: number) => void): SVGElement {
+  const W = 400;
+  const H = 170;
+  const left = 8;
+  const right = 8;
+  const top = 18;
+  const bottom = 26;
+  const plotH = H - top - bottom;
+  const n = curve.length;
+  const X = (i: number): number => left + (n <= 1 ? 0 : (i * (W - left - right)) / (n - 1));
+  const at = curve.findIndex((p) => Math.abs(p.mde - chosen) < 1e-9);
+  const chosenPoint = at >= 0 ? curve[at] : undefined;
+  const chosenDays = typeof chosenPoint?.days === 'number' ? chosenPoint.days : limit;
+  const ymax = Math.max(7, limit * 1.5, chosenDays * 1.6);
+  const Y = (d: number): number => top + plotH - (d / ymax) * plotH;
+  const pts = curve
+    .map((p, i) => (typeof p.days === 'number' ? `${X(i).toFixed(1)},${Y(p.days).toFixed(1)}` : null))
+    .filter((p): p is string => p !== null)
+    .join(' ');
+  const svg = s('svg', {
+    viewBox: `0 0 ${W} ${H}`,
+    width: '100%',
+    class: 'p-plan-chart',
+    role: 'img',
+    'aria-label': 'Days needed for each smallest change; your choice is marked',
+  });
+  const clip = `p-plan-clip-${Math.random().toString(36).slice(2, 8)}`;
+  svg.append(
+    s('defs', {}, s('clipPath', { id: clip }, s('rect', { x: 0, y: top - 8, width: W, height: plotH + 8 }))),
+    s('line', { x1: left, y1: top + plotH, x2: W - right, y2: top + plotH, stroke: 'var(--p-line)' }),
+  );
+  if (limit < ymax) {
+    svg.append(
+      s('line', { x1: left, y1: Y(limit), x2: W - right, y2: Y(limit), stroke: 'var(--p-muted)', 'stroke-dasharray': '4 4', 'stroke-width': 1 }),
+      s('text', { x: W - right, y: Y(limit) - 5, 'text-anchor': 'end', fill: 'var(--p-muted)', 'font-size': 12 }, `can run ${limit} days`),
+    );
+  }
+  svg.append(s('polyline', { points: pts, fill: 'none', stroke: 'var(--p-accent)', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'clip-path': `url(#${clip})` }));
+  // Each stop answers on hover: the analyst's way to read the curve.
+  curve.forEach((p, i) => {
+    if (typeof p.days !== 'number') return;
+    svg.append(s('circle', { cx: X(i), cy: Math.max(top - 6, Y(p.days)), r: 9, fill: 'transparent' }, s('title', {}, `${pct(p.mde)} → ${runTimeWords(p.days)}`)));
+  });
+  if (chosenPoint && typeof chosenPoint.days === 'number') {
+    const cy = Math.max(top - 6, Y(chosenPoint.days));
+    svg.append(
+      s('line', { x1: X(at), y1: cy, x2: X(at), y2: top + plotH, stroke: 'var(--p-accent)', 'stroke-dasharray': '3 3' }),
+      s('circle', { cx: X(at), cy, r: 6, fill: 'var(--p-accent)' }),
+    );
+  }
+  const first = curve[0];
+  const last = curve[n - 1];
+  if (first && last) {
+    svg.append(
+      s('text', { x: left, y: H - 6, fill: 'var(--p-muted)', 'font-size': 12, class: 'p-mono' }, pct(first.mde)),
+      s('text', { x: W / 2, y: H - 6, 'text-anchor': 'middle', fill: 'var(--p-muted)', 'font-size': 12 }, 'smaller change → longer test'),
+      s('text', { x: W - right, y: H - 6, 'text-anchor': 'end', fill: 'var(--p-muted)', 'font-size': 12, class: 'p-mono' }, pct(last.mde)),
+    );
+  }
+  svg.addEventListener('click', (event) => {
+    const box = svg.getBoundingClientRect();
+    if (!box.width) return;
+    const x = ((event.clientX - box.left) / box.width) * W;
+    const i = Math.max(0, Math.min(n - 1, Math.round(((x - left) / (W - left - right)) * (n - 1))));
+    const p = curve[i];
+    if (p) onPick(p.mde);
+  });
+  return svg;
+}
+
+function tip(label: string, onclick: () => void): HTMLElement {
+  return h('button', { type: 'button', class: 'p-btn p-btn-sm p-pill', onclick }, label);
+}
+
+/** What stands behind the number, for the analyst behind the ⓘ. */
+function techNote(reply: PlanReply, comp: PlanComparison): string {
+  const power = typeof reply.power === 'number' ? Math.round(reply.power * 100) : 80;
+  const alpha = reply.alpha?.main ?? reply.alpha?.raw ?? null;
+  const parts = [
+    `Power ${power}%: if the change is real and at least this big, the test catches it ${Math.round(power / 10)} times out of 10.`,
+    alpha !== null ? `Significance ${+(alpha * 100).toPrecision(3)}%${reply.variants.length > 2 ? `, split over ${reply.variants.length - 1} comparisons` : ''}.` : '',
+    comp.baseline ? `Today’s level from ${comp.baseline.source}.` : '',
+    comp.runtime?.rate_source ? `Traffic: ${comp.runtime.rate_source}.` : '',
+  ];
+  return parts.filter(Boolean).join(' ');
+}
+
+function nearest(list: number[], value: number): number {
+  let best = 0;
+  list.forEach((v, i) => {
+    if (Math.abs(v - value) < Math.abs((list[best] ?? 0) - value)) best = i;
+  });
+  return best;
+}
+
+function pct(v: number): string {
+  return `${+(v * 100).toPrecision(3)}%`;
+}
+
+/** A metric's level as a person reads it: a share in %, a mean as a number. */
+function fmtLevel(v: number, kind: string | undefined): string {
+  if (kind === 'fraction') return `${+(v * 100).toPrecision(3)}%`;
+  const abs = Math.abs(v);
+  return abs >= 1000 ? fmtInt(v) : String(+v.toPrecision(abs >= 10 ? 4 : 3));
 }
 
 /** A run time a person reads at a glance: days, then weeks, months, years. */
@@ -293,5 +554,10 @@ function runTimeWords(days: number): string {
 function untilDate(start: string, days: number): string {
   const t = Date.parse(`${start}T00:00:00Z`);
   const base = Number.isFinite(t) ? t : Date.now();
-  return new Date(base + Math.ceil(days) * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return new Date(base + Math.ceil(days) * 86_400_000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+function shortDate(start: string): string {
+  const t = Date.parse(`${start}T00:00:00Z`);
+  return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : start;
 }

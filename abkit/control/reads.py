@@ -475,10 +475,22 @@ def plan_experiment(handle: ProjectHandle, name: str, **options: Any) -> dict[st
     return to_jsonable(result.to_dict())
 
 
-def plan_draft(handle: ProjectHandle, draft: dict[str, Any], **options: Any) -> dict[str, Any]:
-    """Plan an experiment that does not exist yet (m17 APP-2)."""
+def plan_draft(
+    handle: ProjectHandle,
+    draft: dict[str, Any],
+    *,
+    curve: Sequence[float] = (),
+    **options: Any,
+) -> dict[str, Any]:
+    """Plan an experiment that does not exist yet (m17 APP-2).
+
+    ``curve`` (the web's plan page) adds each comparison's run time at those
+    targets as ``curve`` — :func:`abkit.planning.plan.tradeoff_curve`, the same
+    solve at other targets over the history this call already read.
+    """
     from abkit.planning import PlanOptions
     from abkit.planning import plan_draft as plan
+    from abkit.planning.plan import tradeoff_curve
 
     parsed = _draft(draft)
     with handle.require_pool().checkout(wait=handle.pool_wait) as slot, _planning_refusals():
@@ -491,7 +503,11 @@ def plan_draft(handle: ProjectHandle, draft: dict[str, Any], **options: Any) -> 
             options=PlanOptions(**options),
             limits=_limits(handle),
         )
-    return to_jsonable(result.to_dict())
+    out = result.to_dict()
+    if curve:
+        for line, comparison in zip(result.plan.comparisons, out["comparisons"], strict=True):
+            comparison["curve"] = tradeoff_curve(line, curve)
+    return to_jsonable(out)
 
 
 def plan_metric_candidates(

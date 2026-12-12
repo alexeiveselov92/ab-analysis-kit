@@ -371,6 +371,58 @@ def _binding_required_n(plan: ComparisonPlan) -> float | None:
     return max(known) if known else None
 
 
+def tradeoff_curve(plan: ComparisonPlan, mdes: Sequence[float]) -> list[dict[str, Any]]:
+    """Run time against the smallest change worth catching, for one plan line.
+
+    The web's plan page draws this curve and moves its slider along it, so a
+    person sees the trade-off instead of one number per request. Each point is
+    the SAME solve the line itself made (``size_comparison`` on the line's
+    baseline, alpha, power and every declared contrast's ratio — the binding
+    one wins, as in ``required_n_control``) at another target; only the target
+    differs, so the history is read once. ``days`` divides by the line's own
+    arrival rate and is ``None`` without one. An unreachable target is ``"inf"``.
+    """
+    if plan.refused or plan.baseline is None or plan.result is None:
+        return []
+    if plan.test_type is None or plan.alpha is None or plan.power is None:
+        return []
+    rate = None if plan.runtime is None else plan.runtime.rate_control_per_day
+    ratios = [plan.plan_ratio, *(c.plan_ratio for c in plan.contrasts)]
+    points: list[dict[str, Any]] = []
+    for mde in mdes:
+        needs = [
+            size_comparison(
+                plan.baseline,
+                test_type=plan.test_type,
+                alpha=plan.alpha,
+                power=plan.power,
+                target_mde=mde,
+                plan_ratio=ratio,
+            ).required_n
+            for ratio in ratios
+        ]
+        known = [float(v) for v in needs if v is not None]
+        if not known:
+            continue
+        needed = max(known)
+        finite = math.isfinite(needed)
+        if not finite:
+            days: Any = "inf"
+        elif rate is not None and rate > 0:
+            days = _json_num(needed / rate)
+        else:
+            days = None
+        points.append(
+            {
+                "mde": _json_num(mde),
+                "required_n_control": _json_num(needed),
+                "required_n_total": _json_num(needed * (1.0 + sum(ratios)) if finite else needed),
+                "days": days,
+            }
+        )
+    return points
+
+
 def _sizing_dict(result: SizingResult) -> dict[str, Any]:
     return {
         "required_n": _json_num(result.required_n),

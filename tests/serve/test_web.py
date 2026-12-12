@@ -746,14 +746,22 @@ def test_the_plan_route_drafts_without_creating_anything(world):
     before = sorted(
         p.name for p in (registry.get("demo").project_root / "experiments").rglob("*.yml")
     )
-    reply = get(client, f"{P}/plan", metric=main, arms="3", days="21", mde="0.05", traffic="5000")
+    reply = get(
+        client, f"{P}/plan", metric=main, name="paywall_copy", arms="3", days="21", mde="0.05",
+        traffic="5000",
+    )  # fmt: skip
     assert reply.status_code == 200, reply.text
     plan = reply.json()
     assert plan["variants"] == ["control", "b", "c"]
     (comparison,) = plan["comparisons"]
     assert comparison["metric"] == main
     assert comparison["target_mde"] == pytest.approx(0.05)
+    # The web asks for the slider's curve; this fixture's warehouse cannot
+    # render the history, so the line is refused and its curve is empty
+    # (tests/planning/test_tradeoff_curve.py covers the numbers).
+    assert comparison["refused"] and comparison["curve"] == []
     assert "draft" in plan and main in plan["draft"]["yaml"]
+    assert plan["experiment"] == "paywall_copy" and "name: paywall_copy" in plan["draft"]["yaml"]
     after = sorted(
         p.name for p in (registry.get("demo").project_root / "experiments").rglob("*.yml")
     )

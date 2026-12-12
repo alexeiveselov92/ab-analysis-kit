@@ -586,3 +586,65 @@ def test_baseline_override_rejects_corr_on_a_fraction():
     fields = parse_baseline_overrides(("signup:prop=0.2,n=5000,corr=0.6",))["signup"]
     with pytest.raises(ValueError, match="sample metric"):
         moments_from_override(FRACTION, fields)
+
+
+def test_the_tradeoff_curve_is_the_plan_lines_own_solve_at_other_targets():
+    """The web plan page's slider curve (``plan.tradeoff_curve``).
+
+    At the line's own target a point must equal the line's binding answer (the
+    max over every declared contrast's ratio, as ``required_n_control``), the
+    run time divides by the line's rate, a bigger change never takes longer,
+    and an infeasible target is ``"inf"`` rather than a crash.
+    """
+    from abkit.planning.plan import tradeoff_curve
+    from abkit.planning.sizing import ComparisonPlan, ContrastSizing, RuntimePlan
+
+    moments = BaselineMoments(FRACTION, 0.2, 10_000, 10_000, source="test")
+
+    def solve(mde: float, ratio: float) -> float:
+        return size_comparison(
+            moments, test_type="relative", alpha=0.05, power=0.8, target_mde=mde, plan_ratio=ratio
+        ).required_n
+
+    line = ComparisonPlan(
+        metric="m",
+        method_name="z-test",
+        role="main",
+        kind=FRACTION,
+        test_type="relative",
+        alpha=0.05,
+        power=0.8,
+        baseline=moments,
+        target_mde=0.05,
+        plan_ratio=1.0,
+        result=size_comparison(
+            moments, test_type="relative", alpha=0.05, power=0.8, target_mde=0.05, plan_ratio=1.0
+        ),
+        runtime=RuntimePlan(250.0, "given", None, None),
+        contrasts=(
+            ContrastSizing(
+                ("control", "c"),
+                0.5,
+                size_comparison(
+                    moments,
+                    test_type="relative",
+                    alpha=0.05,
+                    power=0.8,
+                    target_mde=0.05,
+                    plan_ratio=0.5,
+                ),
+            ),
+        ),
+    )
+    curve = tradeoff_curve(line, [0.02, 0.05, 0.1, 5.0])
+    at = curve[1]
+    needed = max(solve(0.05, 1.0), solve(0.05, 0.5))
+    assert needed == solve(0.05, 0.5) != solve(0.05, 1.0)  # the uneven contrast binds
+    assert at["required_n_control"] == pytest.approx(needed)
+    assert at["required_n_total"] == pytest.approx(needed * 2.5)
+    assert at["days"] == pytest.approx(needed / 250.0)
+    days = [p["days"] for p in curve[:3]]
+    assert days == sorted(days, reverse=True)
+    assert curve[3]["days"] == "inf" and curve[3]["required_n_control"] == "inf"
+    refused = ComparisonPlan(metric="m", method_name="z-test", role="main", refused="no baseline")
+    assert tradeoff_curve(refused, [0.05]) == []
