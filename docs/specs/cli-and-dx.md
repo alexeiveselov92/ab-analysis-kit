@@ -433,8 +433,38 @@ that says who a test is about. The contract:
   `RuntimePlan.arrival` carries it; the JSON gains `runtime.inflow`.
 - **Refuse, never substitute**: an unknown audience is refused (never the population), a
   failing audience SQL is a refusal naming it, `all` is not an audience name, a
-  `traffic_share` that would change nothing (no audience, or beside `--arrival-rate`) is
+  `traffic_share` that would change nothing (no audience and no stated traffic) is
   refused, `--audience` without `--from-history` is refused.
+- **The plan's three parts, each with its own source** (the forecast follow-up, same
+  release). The owner's case: a test on people a campaign will bring, who are not in the
+  history yet or too few. The design is deliberately GENERIC — "a purchase" is one
+  reason among a market launch, a mailing or a season:
+  - *whose numbers* — the audience, over the window `[until − N, until)`;
+    `history_until` (`--history-until`) moves its end off the start
+    (`plan._history_anchor`: a `_WindowEnd` grid anchor at the day's local midnight,
+    so the reader's window code is unchanged); never a future day;
+  - *how many people come* — the history curve, OR a `TrafficForecast`
+    (`config/experiment_config.py`): `per_day` (a steady flow, the old
+    `--arrival-rate` path) or `total` + `days` (a batch: `ArrivalCurve.batch`, a curve
+    that STOPS after K days, so a short supply answers `inf`, never a long number), with
+    an optional `note`;
+  - *the share who see it* — `traffic_share`, which now scales ANY stated traffic
+    (forecast or `arrival_rate`), not only a measured inflow.
+  A batch answers in PEOPLE: `people_needed = required_n / per_person` (control units per
+  person who comes: control share × reach × coverage, accumulated by `scaled`) and
+  `people_short`; each `curve` point carries `people_needed` too, so the web's slider
+  says "enough" or "N more" without asking again. **Coverage applies to every traffic
+  when an audience is named** — a forecast counts people who come, the metric counts the
+  ones with rows — so `plan_experiment` always reads the inflow (inside the refusal
+  wrapper). The experiment's `forecast:` is a PRE-LAUNCH default: consulted only by a
+  history read without an explicit traffic option, and a draft writes it into the YAML.
+  The run time of a metric measured after entry (day-7 retention) excludes those days;
+  a batch plan says so in a note. Surfaces: `abk plan --forecast-total/--forecast-days/
+  --forecast-note/--history-until`; MCP `plan_experiment` `forecast`/`history_until` and
+  the draft's fields; `/api/v1` `forecast_*`/`history_until` (experiment) and
+  `total`/`over`/`note`/`until` (the plan form); on the web "Numbers from" (days before
+  the start / another period) and "How many people will come?" (as in history /
+  forecast, in total or per day, a reason) with "Of them N% will see the change".
 - **Surfaces**: `abk plan --audience/--traffic-share`; `abk audience list|check`; MCP
   `list_audiences`, `get_audience` (SQL only with `--expose-sql`), `query_audience_inflow`
   (`warehouse_cost`); `/api/v1/…/audiences[/{a}[/inflow]]` and `audience`/`share` on the

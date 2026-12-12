@@ -14,6 +14,8 @@ Surface: ``init``, ``run``, ``unlock``, ``clean`` (M2) + ``explore`` (M3) +
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import click
 
 from abkit import __version__
@@ -430,8 +432,33 @@ def validate(
     "--traffic-share",
     type=float,
     default=None,
-    help="With --audience: the share (0, 1] of the audience the change reaches; scales "
-    "its measured inflow",
+    help="The share (0, 1] of the traffic the change reaches: of an audience's measured "
+    "inflow, of a forecast, or of --arrival-rate",
+)
+@click.option(
+    "--history-until",
+    type=click.DateTime(formats=["%Y-%m-%d"]),
+    default=None,
+    help="With --from-history: end the history window on this day instead of at the "
+    "start (the numbers of a past campaign or season), YYYY-MM-DD",
+)
+@click.option(
+    "--forecast-total",
+    type=float,
+    default=None,
+    help="People expected in total when history is not the answer (a campaign, a new "
+    "market); with --forecast-days. The plan says whether they are enough",
+)
+@click.option(
+    "--forecast-days",
+    type=int,
+    default=None,
+    help="Over how many days --forecast-total arrives",
+)
+@click.option(
+    "--forecast-note",
+    default=None,
+    help="Why the forecast (a campaign, a market, a season) — printed beside the runtime",
 )
 @click.option(
     "--arrival-rate",
@@ -460,6 +487,10 @@ def plan(
     from_history: str | None,
     audience: str | None,
     traffic_share: float | None,
+    history_until: datetime | None,
+    forecast_total: float | None,
+    forecast_days: int | None,
+    forecast_note: str | None,
     arrival_rate: float | None,
     profile: str | None,
     as_json: bool,
@@ -488,6 +519,10 @@ def plan(
         as_json=as_json,
         audience=audience,
         traffic_share=traffic_share,
+        history_until=None if history_until is None else history_until.date(),
+        forecast_total=forecast_total,
+        forecast_days=forecast_days,
+        forecast_note=forecast_note,
     )
 
 

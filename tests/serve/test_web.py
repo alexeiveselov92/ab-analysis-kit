@@ -767,3 +767,17 @@ def test_the_plan_route_drafts_without_creating_anything(world):
     )
     assert after == before
     assert get(client, f"{P}/plan", metric=main, arms="9").status_code == 400
+    # "How many people will come?": a forecast rides into the draft's YAML,
+    # and a share is taken beside it (it scales any traffic now)
+    forecast = get(
+        client, f"{P}/plan", metric=main, total="20000", over="5", note="paid campaign",
+        share="0.6", until="2026-01-10",
+    )  # fmt: skip
+    assert forecast.status_code == 200, forecast.text
+    yaml_text = forecast.json()["draft"]["yaml"]
+    assert "forecast:" in yaml_text and "total: 20000" in yaml_text and "days: 5" in yaml_text
+    assert "paid campaign" in yaml_text
+    bad = get(client, f"{P}/plan", metric=main, total="20000")  # no "over"
+    assert bad.status_code == 400 and "needs days" in bad.text
+    future = get(client, f"{P}/plan", metric=main, until="2999-01-01")
+    assert future.status_code == 400 and "in the future" in future.text

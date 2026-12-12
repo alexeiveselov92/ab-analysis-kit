@@ -55,12 +55,35 @@ paths:
   internal error: the inflow read runs outside `moments()`'s per-metric catch,
   so `plan_experiment` wraps it (`PlanningError`, redacted unless the door
   exposes errors). The name `all` is reserved for the population.
-- **A share that would change nothing is refused**, at three places:
-  `validate_options` (beside `--arrival-rate`), `plan_draft` (beside an
-  `arrival_rate` option) and `plan_experiment` (no audience — the rate is the
-  experiment's own cohort). A draft without an
-  audience applies the share to the population traffic itself and passes
-  `traffic_share=None` on, or the planner would refuse its own caller.
+- **A share scales ANY stated traffic** (forecast follow-up): an audience's
+  curve, a `TrafficForecast`, or `arrival_rate`. It is refused only where it
+  would change nothing — `plan_experiment` with no audience and no stated
+  traffic ("planned on neither"). A draft whose traffic is the POPULATION
+  history applies the share itself and passes `traffic_share=None` on
+  (`share_applied`), or the planner would refuse its own caller; with a
+  forecast or a typed rate it passes the share through.
+- **The plan's three parts come from three places**: whose numbers (the
+  audience over `[until − N, until)` — `history_until` moves the window end via
+  a `_WindowEnd` grid anchor, so the reader's window code is untouched), how
+  many people come (the curve, or a `TrafficForecast` — `per_day` reuses
+  `resolve_arrival_rate`, `total`+`days` is `ArrivalCurve.batch`, a curve that
+  STOPS, so a short supply is `inf`, never a long number) and the share.
+  `ArrivalCurve.per_person` (control units per person who comes, multiplied
+  through `scaled`) turns required-N into `people_needed`; `supply` is the
+  batch's people, unscaled. `tradeoff_curve` adds `people_needed` per stop.
+- **Coverage scales every traffic when an audience is named**, the forecast
+  and a typed rate included (both count people who come; required-N counts
+  those with metric rows). So `plan_experiment` ALWAYS reads the audience's
+  inflow (inside the redacting refusal wrapper) — `coverage()` needs its
+  total. Mutation-probed: removing the rate/forecast scaling turns the steady
+  forecast test red.
+- **`plan_metric_candidates` reads the draft's `history_until` too** — the
+  review found the ranking read the days before the START while the plan beside
+  it read the other period, with nothing saying so.
+- **`forecast:` on an experiment is a pre-launch default**, like `audience:`
+  metadata (no hash, no catalog column). It is consulted only when the plan
+  reads history (`from_history`) and no `arrival_rate`/forecast option was
+  given, so a running experiment's measured cohort never loses to it.
 - **`audience:` on an experiment is metadata**: no `method_config_id`, no m9
   state identity, no catalog column (the `owner` precedent). It is consulted
   only by a history read; level 2 refuses an unknown name (it loads the library
@@ -74,7 +97,11 @@ paths:
   and `test_audience_plan.py` checks it against an independent Python oracle
   over the same rows. The in-memory fake cannot execute SQL, so it could not
   have caught a wrong join or a wrong window.
-- **The web picker sends `audience` or `share`, never both**, and `share` only
-  without a typed traffic; the audience list is a convenience (a failed
-  `/audiences` read empties it, Plan still plans on everyone). The Audiences
+- **The web sends `share` whenever it is below 100%**, beside an audience, a
+  forecast (`total`+`over` or `traffic`, with `note`) or neither; `until` only
+  under "Another period". Its default `until` is the UTC date, which is right
+  for the form's draft (timezone UTC); an experiment's own zone is checked by
+  `_history_anchor` (the window must have CLOSED at local midnight there). The
+  audience list is a convenience (a failed `/audiences` read empties it, Plan
+  still plans on everyone). The Audiences
   view sits under Metrics (a toggle, `#/audiences`), so the nav marks Metrics.

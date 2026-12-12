@@ -51,6 +51,34 @@ and the traffic are read for.
   rough estimate beside the share of them the change reaches — and Metrics
   gains an Audiences view: the people entering each day, the experiments
   planned on it, its definition, "Plan on this audience".
+- **The traffic forecast and another period** — for people who are not in the
+  history yet or are too few (a campaign that brings new users, a launch in a
+  new market, a mailing, a season). A plan now takes its three parts from
+  separate places: whose numbers (an audience over `--history-until DAY`'s
+  window — the N days before that day, e.g. a past campaign — instead of
+  before the start), how many people will come (as in history, or a forecast:
+  `--arrival-rate` per day, or `--forecast-total N --forecast-days K` with an
+  optional `--forecast-note`), and the share who see the change. A total
+  answers **"enough people?"**: the plan prints how many must come and how many
+  more are needed (`people_needed`/`people_short` in the JSON, `people_needed`
+  on every `curve` point). The experiment's new optional `forecast:` field saves
+  it (planning metadata: no hash, no table column), a draft writes it, and
+  later pre-launch plans reuse it. MCP `plan_experiment` takes `forecast` and
+  `history_until` (the draft takes both as fields); `/api/v1` takes
+  `forecast_*`/`history_until` and, on the plan form, `total`/`over`/`note`/
+  `until`. The web's Plan page asks "Numbers from" (the days before the start,
+  or another period) and "How many people will come?" (as in history, or a
+  forecast in total or per day, with a reason), then "Of them N% will see the
+  change", and answers "Not enough — about N more" with one-click tips.
+
+### Changed
+
+- **`--traffic-share` scales any stated traffic**: a forecast or
+  `--arrival-rate`, not only an audience's inflow (it used to be refused beside
+  `--arrival-rate`). It is still refused where it would change nothing — no
+  audience and no stated traffic. With an audience, a forecast or a typed rate
+  is also scaled to the part of the audience the metric has rows for, as the
+  measured inflow already was.
 
 ## [0.12.0] - 2026-12-12
 

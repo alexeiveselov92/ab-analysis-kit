@@ -191,6 +191,19 @@ metadata only (no `method_config_id`, no state identity, no catalog column); lev
 refuses a name the library lacks. Contract: [cli-and-dx.md](cli-and-dx.md) "Audiences for
 planning".
 
+An experiment may also carry the traffic agreed before launch, for when history is not
+the answer (a campaign, a new market, a season):
+
+```yaml
+forecast:                       # planning only — no hash, no catalog column
+  total: 20000                  # people who will come …
+  days: 5                       # … over these days (or `per_day: 2500`, a steady flow)
+  note: paid campaign, PL       # optional: why
+```
+
+`per_day` XOR `total` + `days` (1–366). Consulted only by a pre-launch history read
+(`abk plan --from-history`) given no traffic option; a draft writes it into the YAML.
+
 ## 4. The packaged assignment macro (must-fix: no leaked boilerplate)
 
 The legacy system factored cohort/window/dedup into `exp_users_macros.jinja`. abkit

@@ -551,7 +551,11 @@ abk plan [--select <exp>]... [--metric <m>] [--mde PCT] [--power P] [--alpha A] 
 | `--baseline` | — | Baseline moments override for a greenfield metric (repeatable, see below) |
 | `--from-history` | — | Derive baselines from the N whole days before the start (e.g. `14d`) — population-wide; loses to `--baseline`, wins over persisted rows |
 | `--audience` | the experiment's `audience:` | With `--from-history`: read the history for an audience from `audiences/` — its level, spread and day-by-day inflow; `all` forces the population read. An unknown name is refused |
-| `--traffic-share` | — | With an audience: the share `(0, 1]` of it the change reaches; scales its inflow. Refused without an audience and beside `--arrival-rate` |
+| `--traffic-share` | — | The share `(0, 1]` of the traffic the change reaches: of an audience's inflow, a forecast or `--arrival-rate`. Refused where it would change nothing (no audience and no stated traffic) |
+| `--history-until` | — | Read the history from the N days BEFORE this day (`YYYY-MM-DD`) instead of before the start — e.g. a past campaign. Needs `--from-history`; not a future day |
+| `--forecast-total` | — | A forecast: this many people will come, over `--forecast-days`. The plan answers whether they are enough and how many more are needed. Not beside `--arrival-rate` |
+| `--forecast-days` | — | Over how many days the `--forecast-total` people come (1–366) |
+| `--forecast-note` | — | Why the forecast (a campaign, a market launch) — printed beside the traffic |
 | `--arrival-rate` | derived from the cohort source (persisted copy or a live re-render) | Total units/day across arms, for the runtime (days-to-N) + always-valid ASN estimates (must be > 0) |
 | `--profile` | `default_profile` | Connection profile to use |
 | `--json` | off | One JSON document on stdout (`plans`, `failed`, `warnings`, `refused`) instead of the tree — the shape the MCP plan tools return |

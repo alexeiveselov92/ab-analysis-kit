@@ -31,11 +31,13 @@ import click
 from abkit.cli._output import echo_done, echo_error, echo_tree
 from abkit.cli.commands._context import load_project_context
 from abkit.config import select_experiments
+from abkit.config.experiment_config import TrafficForecast
 from abkit.core.period_planner import as_local_datetime
 from abkit.planning.plan import (
     ExperimentPlan,
     PlanningError,
     PlanOptions,
+    _binding_required_n,
     _plan_ratio,
     build_runtime,
     contrast_powered,
@@ -55,6 +57,17 @@ from abkit.planning.sizing import (
     is_powered,
 )
 from abkit.stats.correction import READ_TIME_CORRECTIONS
+
+
+def _first_error(exc: ValueError) -> str:
+    """A model refusal in one sentence, not pydantic's dump of the input."""
+    errors = getattr(exc, "errors", None)
+    if callable(errors):
+        found = errors()
+        if found:
+            return str(found[0].get("msg", exc)).removeprefix("Value error, ")
+    return str(exc)
+
 
 #: The library's own functions under the names this module's callers import.
 _build_runtime = build_runtime
@@ -92,6 +105,10 @@ def run_plan(
     as_json: bool = False,
     audience: str | None = None,
     traffic_share: float | None = None,
+    history_until: date | None = None,
+    forecast_total: float | None = None,
+    forecast_days: int | None = None,
+    forecast_note: str | None = None,
 ) -> None:
     context = load_project_context(require_profiles=True)
     if not as_json:
@@ -108,6 +125,18 @@ def run_plan(
         )
     except PlanningError as exc:
         raise _click_error(exc) from exc
+    forecast = None
+    if forecast_total is not None or forecast_days is not None or forecast_note is not None:
+        if forecast_total is None:
+            raise click.BadParameter(
+                "--forecast-days/--forecast-note describe --forecast-total: pass it too "
+                "(a steady flow is --arrival-rate)",
+                param_hint="--forecast-total",
+            )
+        try:
+            forecast = TrafficForecast(total=forecast_total, days=forecast_days, note=forecast_note)
+        except ValueError as exc:
+            raise click.BadParameter(_first_error(exc), param_hint="--forecast-total") from exc
     options = PlanOptions(
         metric=metric,
         mde=mde,
@@ -118,6 +147,8 @@ def run_plan(
         arrival_rate=arrival_rate,
         audience=audience,
         traffic_share=traffic_share,
+        forecast=forecast,
+        history_until=history_until,
     )
     try:
         validate_options(options)
@@ -365,6 +396,7 @@ def _plan_lines(plan: ComparisonPlan) -> list[str]:
     lines.extend(_contrast_lines(plan))
     if plan.runtime is not None:
         lines.extend(_runtime_lines(plan.runtime))
+        lines.extend(_supply_lines(plan))
     for note in plan.notes:
         lines.append(f"  ⚠ {note}")
     return lines
@@ -485,6 +517,22 @@ def _runtime_lines(rt) -> list[str]:
     elif rt.asn_note is not None:
         lines.append(f"  sequential ASN: n/a — {rt.asn_note}")
     return lines
+
+
+def _supply_lines(plan: ComparisonPlan) -> list[str]:
+    """A batch forecast's answer: are the people it brings enough?"""
+    arrival = plan.runtime.arrival if plan.runtime is not None else None
+    if arrival is None or arrival.supply is None:
+        return []
+    people = arrival.people_for(_binding_required_n(plan))
+    if people is None:
+        return []
+    short = people - arrival.supply
+    verdict = "enough" if short <= 0 else f"NOT enough — about {math.ceil(short):,} more needed"
+    return [
+        f"  people: {math.ceil(people):,} must come, the forecast brings "
+        f"{arrival.supply:,.0f} — {verdict}"
+    ]
 
 
 def _fmt_instant(value: date | datetime) -> str:

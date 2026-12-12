@@ -519,6 +519,48 @@ class NotifyConfig(BaseModel):
     )
 
 
+class TrafficForecast(BaseModel):
+    """How many people a plan expects, when history is not the answer.
+
+    A campaign, a launch in a new market, a mailing, a season: anything that
+    brings a different number of people than the period the baseline is read
+    from. Either a steady ``per_day`` or a batch — ``total`` people over
+    ``days`` — counted as people ENTERING (the audience, when the plan has
+    one); the share the change reaches is a separate plan input. Planning
+    metadata only: it reaches no hash and no catalog column.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    per_day: float | None = Field(default=None, gt=0, description="People a day, steady")
+    total: float | None = Field(default=None, gt=0, description="People in total (a batch)")
+    days: int | None = Field(
+        default=None, ge=1, le=366, description="Over how many days `total` arrives"
+    )
+    note: str | None = Field(
+        default=None, max_length=200, description="Why: a campaign, a market, a season…"
+    )
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> TrafficForecast:
+        if (self.per_day is None) == (self.total is None):
+            raise ValueError("a forecast is either per_day or total (with days), not both")
+        if self.total is not None and self.days is None:
+            raise ValueError("a total forecast needs days: over how many days they come")
+        if self.per_day is not None and self.days is not None:
+            raise ValueError("days belongs to a total forecast; per_day lasts the whole test")
+        return self
+
+    def describe(self) -> str:
+        """The forecast in words, for a plan line."""
+        shape = (
+            f"{self.per_day:,.0f} a day"
+            if self.per_day is not None
+            else f"{self.total:,.0f} over {self.days} day{'s' if self.days != 1 else ''}"
+        )
+        return f"forecast: {shape}" + (f" ({self.note})" if self.note else "")
+
+
 class ExperimentConfig(BaseModel):
     """The experiment — see the module docstring and declarative-config.md §2."""
 
@@ -537,6 +579,13 @@ class ExperimentConfig(BaseModel):
         description=(
             "Who the change reaches — an audience from audiences/. Planning reads the "
             "baseline and the daily inflow for exactly these people"
+        ),
+    )
+    forecast: TrafficForecast | None = Field(
+        default=None,
+        description=(
+            "How many people the plan expects when history is not the answer "
+            "(a campaign, a new market, a season) — per_day, or total over days"
         ),
     )
     status: ExperimentStatus = Field(default="running")

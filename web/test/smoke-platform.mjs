@@ -422,7 +422,7 @@ test('Plan answers at once, and the slider moves along the server’s curve with
   await until(() => [...page.dom.window.document.querySelectorAll('textarea')].some((t) => t.value.includes('name: paywall_copy')));
 });
 
-test('Plan asks who the change reaches: an audience, or everyone (rough) × a share', async () => {
+test('Plan asks whose numbers, how many people come and how many see it', async () => {
   const reply = (call) => ({
     experiment: 'draft',
     power: 0.8,
@@ -442,19 +442,77 @@ test('Plan asks who the change reaches: an audience, or everyone (rough) × a sh
   await until(() => page.mount.querySelector('.p-big'));
   const plans = () => page.calls.filter((c) => c.key === 'GET /projects/demo/plan');
   assert.equal(plans()[0].query.audience, 'paywall_viewers');
-  assert.equal(plans()[0].query.share, undefined, 'an audience is already the reached people');
+  assert.equal(plans()[0].query.share, undefined, 'everyone who comes sees it by default');
   assert.equal(page.mount.querySelector('.p-aud-rough'), null);
-  assert.match(page.mount.textContent, /users per version · Saw the paywall/);
+  assert.match(page.mount.textContent, /who see it, per version · numbers of Saw the paywall/);
+  const share = page.mount.querySelector('input[aria-label^="Share who will see"]');
+  share.value = '30';
+  share.dispatchEvent(new page.dom.window.Event('input'));
+  await until(() => plans().length === 2);
+  assert.equal(plans()[1].query.share, '0.3', 'a share scales whatever traffic the plan stands on');
   const everyone = [...page.mount.querySelectorAll('.p-aud-opt')].find((b) => b.textContent.includes('All users of the metric'));
   everyone.click();
-  await until(() => plans().length === 2);
-  assert.equal(plans()[1].query.audience, undefined);
-  assert.equal(plans()[1].query.share, '0.3');
+  await until(() => plans().length === 3);
+  assert.equal(plans()[2].query.audience, undefined);
+  assert.equal(plans()[2].query.share, '0.3');
   assert.match(page.mount.querySelector('.p-aud-rough').textContent, /Rough estimate/);
-  await until(() => page.mount.textContent.includes('everyone the metric sees × 30%'));
   // let the debounce window pass: one pick is one plan, never a second
   await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.equal(plans().length, 2);
+  assert.equal(plans().length, 3);
+});
+
+test('Plan takes a forecast and another period, and says when the people are not enough', async () => {
+  const reply = (call) => {
+    const batch = call.query.total !== undefined;
+    return {
+      experiment: 'draft',
+      power: 0.8,
+      variants: ['control', 'b'],
+      comparisons: [{
+        metric: 'revenue', refused: null, test_type: 'relative', required_n_control: 6000, required_n_total: 12000, fits_horizon: !batch,
+        people_needed: batch ? 30000 : null, people_short: batch ? 10000 : null,
+        runtime: { days_to_required_n: batch ? 'inf' : 9.2, rate_control_per_day: 650, inflow: batch ? { cumulative_control: [], tail_rate_control: 0, supply: 20000, source: 'forecast' } : null },
+        baseline: { kind: 'sample', value: 3.2, source: 'history' }, notes: [],
+        curve: [
+          { mde: 0.05, required_n_control: 6000, required_n_total: 12000, days: batch ? 'inf' : 9.2, people_needed: batch ? 30000 : undefined },
+          { mde: 0.08, required_n_control: 2400, required_n_total: 4800, days: 4, people_needed: batch ? 12000 : undefined },
+        ],
+      }],
+      warnings: [],
+      draft: { yaml: 'name: draft\n', notes: [] },
+    };
+  };
+  const page = await booted({
+    routes: {
+      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: null }] },
+      'GET /projects/demo/audiences': { count: 0, problems: [], audiences: [] },
+      'GET /projects/demo/plan': reply,
+    },
+  });
+  await navigate(page, '#/plan');
+  await until(() => page.mount.querySelector('.p-big'));
+  const plans = () => page.calls.filter((c) => c.key === 'GET /projects/demo/plan');
+  const pressed = (label) => [...page.mount.querySelectorAll('.p-seg button')].find((b) => b.textContent === label);
+  pressed('Another period').click();
+  await until(() => plans().some((c) => c.query.until));
+  assert.match(plans().at(-1).query.until, /^\d{4}-\d{2}-\d{2}$/);
+  pressed('Forecast').click();
+  const total = page.mount.querySelector('input[aria-label="People in total"]');
+  assert.ok(total, 'a forecast asks how many people in total');
+  total.value = '20000';
+  total.dispatchEvent(new page.dom.window.Event('input'));
+  await until(() => plans().some((c) => c.query.total === '20000'));
+  const asked = plans().find((c) => c.query.total === '20000');
+  assert.equal(asked.query.over, '7');
+  assert.equal(asked.query.traffic, undefined);
+  await until(() => page.mount.textContent.includes('Not enough'));
+  assert.match(page.mount.textContent, /needs 30,000 people to come; the forecast brings 20,000\. About 10,000 more are needed/);
+  const bring = [...page.mount.querySelectorAll('.p-plan-tips button')].find((b) => b.textContent.startsWith('Bring'));
+  assert.equal(bring.textContent, 'Bring 30,000 instead');
+  const bigger = [...page.mount.querySelectorAll('.p-plan-tips button')].find((b) => b.textContent.startsWith('Catch'));
+  assert.equal(bigger.textContent, 'Catch 8% → enough');
+  bigger.click();
+  await until(() => page.mount.textContent.includes('Enough people. Run it for about'));
 });
 
 test('Audiences: the library, a day-by-day inflow, and a way into Plan', async () => {
