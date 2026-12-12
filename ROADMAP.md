@@ -187,7 +187,7 @@ The implementation record + decisions are in
 - **Named future deferral** (no version promise): `alpha_spending`/group-sequential
   (see the hardening tiers below + the v2 list).
 
-## The polish track — M7–M18 → `0.2.0` … `0.13.0` (approved 2026-07-18)
+## The polish track — M7–M18 → `0.2.0` … `0.14.0` (approved 2026-07-18)
 
 The post-`0.1.x` plan, **approved 2026-07-18**: the code-verified pain audit
 ([docs/research/2026-07-data-flow-audit/REPORT.md](docs/research/2026-07-data-flow-audit/REPORT.md)
@@ -202,7 +202,7 @@ first cut, `0.10.0`, released the read-only doors and the local path; the second
 `0.10.1`, the writes, `local` proposals and the web; the third, `0.10.2`, `pr`-mode
 proposals and the exit gate — M17 is closed);
 **Extended 2026-12-07 (maintainer):** M18 (the readout in the warehouse) is
-added after M17 as `0.11.0` (released 2026-12-11); M15 follows as `0.12.0` and M16 as `0.13.0`. The milestone NAMES are kept,
+added after M17 as `0.11.0` (released 2026-12-11). **2026-12-12:** an interstitial — the hosted web redesign and the agent guides over MCP (`abk init-claude` removed) — shipped as `0.12.0`, so M15 follows as `0.13.0` and M16 as `0.14.0`. The milestone NAMES are kept,
 because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
 polished library, 2.0 = the finished product; both come later. The plan itself
 passed a 3-critic adversarial review (11 findings, incl. 1 blocker — folded in
@@ -1168,8 +1168,8 @@ must be persisted by abkit; a consumer must never re-derive a statistic in SQL.
 It goes **after M17** (closed with `0.10.2`; adding scope to its exit gate, a
 different door, would have held that cut back) and **before M15/M16** (the
 consumer needs this now and needs neither new methods nor owned
-randomization). M15 and M16 move one minor each (`0.12.0`, `0.13.0`); their
-names stay, as M17's did. ~4–5 sessions; design session first.
+randomization). M15 and M16 move one minor each (`0.12.0`, `0.13.0`) — and one
+more after the `0.12.0` interstitial (`0.13.0`, `0.14.0`); their names stay, as M17's did. ~4–5 sessions; design session first.
 
 **Already there (no work):** per-look `_ab_results` (effect, interval, p,
 two-tier alpha, MDE, `is_horizon`, SRM flag) — enough for an effect-over-time
@@ -1256,7 +1256,7 @@ semantics, not a flag on this one.
 - **Outside abkit:** the consumer's warehouse view over the `_ab_*` tables, and
   upgrading the deployed abkit to a version that writes them.
 
-### Interstitial — the hosted web redesign ✅ BUILT (added 2026-12-11)
+### Interstitial — the hosted web redesign + the agent guides over MCP ✅ RELEASED as `0.12.0` (added 2026-12-11)
 
 The owner saw the APP-8 page on a demo stand and rejected it as a product.
 Mockups in Claude Design (on detectkit's redesign, in abkit's Iris palette),
@@ -1270,7 +1270,16 @@ in the same design (the cockpit's `Backend` hosted knobs are dead code until
 then); segment breakdowns and notification settings in the web; the Plan
 page's flow, which the owner found "not obvious" and accepted for now.
 
-### M15 — new methods (bucket C, statistics) → `0.12.0` 📐 contour
+The Plan page was then reworked (#146: the run time answers as you type, a
+days-vs-change curve, the change shown on the metric itself, one-click tips),
+and detectkit's RFC 0005 was ported (#147): the guides `abk init-claude` copied
+into a repository live in `abkit/agent/` and are served by `abk mcp` —
+`list_guides`, `get_guide`, `query_guides`, `get_config_check`, resources and
+prompts, a project-less start, `--print-config` — and `abk init-claude` is a
+hidden stub that exits 2. The site deploy now fires on `docs/**` edits too.
+Released together as `0.12.0`.
+
+### M15 — new methods (bucket C, statistics) → `0.13.0` 📐 contour
 Student-t (Welch–Satterthwaite), BCa bootstrap, Mann-Whitney, cross-fitted
 CUPED/CUPAC, cluster-robust SE — each through the plugin checklist
 (`BaseMethod` + `ParamSpec` + dual entry + identity test + A/A through the
@@ -1293,7 +1302,7 @@ effect). Neither is a solution; an honest answer for a non-converged sizing
 solve (the feasible floor, or an explicit "below the minimum" result) is a
 number change under change control — and lifting the pin depends on it.
 
-### M16 — owned randomization (opt-in) → `0.13.0` 📐 contour
+### M16 — owned randomization (opt-in) → `0.14.0` 📐 contour
 abkit today only *reads* assignments. An optional deterministic hash-split
 module (`unit_id`+salt → arm) for teams without their own assignment system:
 cohort generation written through the existing exposures path, the SRM gate as

@@ -280,7 +280,7 @@ against HEAD). Record:
 [m13-implementation-plan.md](../../../docs/specs/m13-implementation-plan.md).
 **Released as `0.8.0`** — tagged and published to PyPI.
 
-**Next — M15 → `0.12.0` and M16 → `0.13.0`** (M17 closed as `0.10.0`–`0.10.2`, M18 as `0.11.0`; track approved 2026-07-18; reordered 2026-11-29 — M17, the hosted backend + MCP after detectkit's RFC 0001, goes first, input in [ROADMAP.md](../../../ROADMAP.md) §M17). The `0.6.x` **PLAN-1/PLAN-2** interstitial is
+**Next — M15 → `0.13.0` and M16 → `0.14.0`** (M17 closed as `0.10.0`–`0.10.2`, M18 as `0.11.0`, the web + agent-guides interstitial as `0.12.0`; track approved 2026-07-18; reordered 2026-11-29 — M17, the hosted backend + MCP after detectkit's RFC 0001, goes first, input in [ROADMAP.md](../../../ROADMAP.md) §M17). The `0.6.x` **PLAN-1/PLAN-2** interstitial is
 closed (released as `0.6.1`/`0.6.2`); the second `0.6.x` interstitial —
 **UI-1/UI-2/PERF-1**, added 2026-08-02 — is closed too: **UI-1** (CRUD
 YAML editing in `abk dashboard`, `abkit/tuning/config_files.py` — validate both
