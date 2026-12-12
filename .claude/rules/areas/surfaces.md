@@ -426,6 +426,9 @@ paths:
   (`reads.query_metric_history`, also the MCP tool — each pair's LATEST look
   and its readout verdict, one entry per experiment measuring the metric) and
   `GET …/plan` (`plan_draft` from the form, `warehouse_cost`).
-- **PWA**: `/manifest.webmanifest` and `/icon.svg` are web-door paths behind
-  the web token (`web.STATIC_PATHS`); the shell sets `data-theme` from
+- **PWA + fonts**: `/manifest.webmanifest`, `/icon.svg` and `/fonts/<file>`
+  (a fixed `web.FONT_FILES` list; the woff2 + `OFL.txt` are wheel package
+  data) are web-door paths behind the web token (`web.STATIC_PATHS`). Without
+  the bundled fonts `system-ui` falls back to DejaVu on Linux — the first
+  build shipped that and it read as a different design; the shell sets `data-theme` from
   `localStorage` or the system before the bundle runs, so dark never flashes.

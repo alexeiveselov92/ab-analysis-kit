@@ -41,7 +41,24 @@ ROOT_PATH = "/"
 REPORT_PREFIX = "/report/"
 MANIFEST_PATH = "/manifest.webmanifest"
 ICON_PATH = "/icon.svg"
-STATIC_PATHS = frozenset({MANIFEST_PATH, ICON_PATH})
+#: The brand fonts (Schibsted Grotesk, JetBrains Mono — SIL OFL 1.1, the
+#: licence beside them), served from the wheel: a page behind the sign-in proxy
+#: may not reach a font CDN, and without them every system falls back to its
+#: own sans (DejaVu on Linux), which is not the designed page. A fixed list,
+#: so a path never reaches the filesystem.
+FONT_FILES = frozenset(
+    {
+        "schibsted-grotesk-400.woff2",
+        "schibsted-grotesk-500.woff2",
+        "schibsted-grotesk-600.woff2",
+        "schibsted-grotesk-700.woff2",
+        "jetbrains-mono-400.woff2",
+        "jetbrains-mono-500.woff2",
+        "jetbrains-mono-600.woff2",
+    }
+)
+FONT_PREFIX = "/fonts/"
+STATIC_PATHS = frozenset({MANIFEST_PATH, ICON_PATH, *(FONT_PREFIX + name for name in FONT_FILES)})
 
 #: The Diverge mark on the Iris tile (docs/design): the home-screen icon.
 ICON_SVG = (
@@ -153,11 +170,11 @@ async def _send_page(send: Any, status: int, html: str, *, retry_after: str | No
     await send({"type": "http.response.body", "body": body})
 
 
-async def _send_static(send: Any, body: bytes, content_type: bytes) -> None:
+async def _send_static(send: Any, body: bytes, content_type: bytes, max_age: int = 3600) -> None:
     headers = [
         (b"content-type", content_type),
         (b"content-length", str(len(body)).encode()),
-        (b"cache-control", b"public, max-age=3600"),
+        (b"cache-control", f"public, max-age={max_age}".encode()),
         (b"x-content-type-options", b"nosniff"),
     ]
     await send({"type": "http.response.start", "status": 200, "headers": headers})
@@ -206,6 +223,12 @@ class WebPages:
             return
         if path == ICON_PATH:
             await _send_static(send, ICON_SVG.encode("utf-8"), b"image/svg+xml")
+            return
+        if path.startswith(FONT_PREFIX) and path[len(FONT_PREFIX) :] in FONT_FILES:
+            body = (
+                files("abkit.serve") / "assets" / "fonts" / path[len(FONT_PREFIX) :]
+            ).read_bytes()
+            await _send_static(send, body, b"font/woff2", max_age=86400)
             return
         if path == ROOT_PATH:
             if self._shell is None:
@@ -294,6 +317,8 @@ class WebPages:
 
 
 __all__ = [
+    "FONT_FILES",
+    "FONT_PREFIX",
     "ICON_PATH",
     "MANIFEST_PATH",
     "REPORT_PREFIX",

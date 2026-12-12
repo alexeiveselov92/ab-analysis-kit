@@ -127,7 +127,7 @@ exclude = ["tests*", "docs*", "website*"]
 "abkit.tuning" = ["assets/*.js"]
 # The hosted web's client (`abk serve`, m17 APP-8): the dashboard renderer in its
 # platform mode, a fourth bundle named in the wheel namelist gate like the rest.
-"abkit.serve" = ["assets/*.js"]
+"abkit.serve" = ["assets/*.js", "assets/fonts/*.woff2", "assets/fonts/OFL.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

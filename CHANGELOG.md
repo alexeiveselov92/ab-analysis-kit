@@ -26,7 +26,9 @@ number change).
   requests). An experiment opens on its own page with the verdict first, in
   plain words, then Results / Checks / Setup / History tabs. Light and dark
   themes, a phone layout and an installable app (`/manifest.webmanifest`,
-  `/icon.svg`). Filters and tabs live in the URL. Verdicts are unchanged: the
+  `/icon.svg`). The brand fonts (Schibsted Grotesk, JetBrains Mono; SIL OFL)
+  ship in the wheel and are served from `/fonts/`, so the page looks the same
+  behind a proxy that cannot reach a font CDN. Filters and tabs live in the URL. Verdicts are unchanged: the
   page shows the server's readout and computes nothing.
 - **`owner:`** — an optional experiment field (a name or handle) the web
   filters by. Metadata only: it reaches no hash and no table.

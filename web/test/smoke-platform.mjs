@@ -399,7 +399,7 @@ test('Plan asks the server with the change as a fraction, and only when asked', 
   const plan = page.calls.find((c) => c.key === 'GET /projects/demo/plan');
   assert.equal(plan.query.mde, '0.05');
   assert.equal(plan.query.metric, 'revenue');
-  assert.match(page.mount.querySelector('.p-big').textContent, /About 10 days/);
+  assert.match(page.mount.querySelector('.p-big').textContent, /^10 days$/);
   assert.ok(buttons(page.mount).includes('Create this experiment'));
 });
 

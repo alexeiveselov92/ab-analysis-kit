@@ -28,16 +28,23 @@ html[data-theme=dark]{
   --p-hold:#e58ab0;--p-hold-soft:#3a2130;--p-shadow:0 8px 30px rgba(0,0,0,.45);
   color-scheme:dark;
 }
+@font-face{font-family:'Schibsted Grotesk';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/schibsted-grotesk-400.woff2) format('woff2');}
+@font-face{font-family:'Schibsted Grotesk';font-style:normal;font-weight:500;font-display:swap;src:url(fonts/schibsted-grotesk-500.woff2) format('woff2');}
+@font-face{font-family:'Schibsted Grotesk';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/schibsted-grotesk-600.woff2) format('woff2');}
+@font-face{font-family:'Schibsted Grotesk';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/schibsted-grotesk-700.woff2) format('woff2');}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/jetbrains-mono-400.woff2) format('woff2');}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:500;font-display:swap;src:url(fonts/jetbrains-mono-500.woff2) format('woff2');}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/jetbrains-mono-600.woff2) format('woff2');}
 html,body{background:var(--p-bg);color:var(--p-text);}
 .p-app{min-height:100vh;background:var(--p-bg);color:var(--p-text);
-  font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;
+  font-family:'Schibsted Grotesk',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;}
 .p-app *{box-sizing:border-box;}
 .p-app a{color:inherit;text-decoration:none;}
 .p-app a:hover{text-decoration:underline;}
 .p-app button{font:inherit;color:inherit;cursor:pointer;}
 .p-app input,.p-app select,.p-app textarea{font:inherit;color:var(--p-text);}
-.p-mono{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace;}
+.p-mono{font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;}
 .p-muted{color:var(--p-muted);}
 .p-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;}
 .p-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
@@ -160,7 +167,7 @@ button.p-tag:hover{color:var(--p-text);}
 .p-search input{border:0;outline:0;background:transparent;width:100%;}
 .p-range{width:100%;accent-color:var(--p-accent);}
 textarea.p-code{width:100%;min-height:340px;border:1px solid var(--p-line);border-radius:8px;background:var(--p-bg);padding:12px;
-  font-family:ui-monospace,'JetBrains Mono',Menlo,Consolas,monospace;font-size:13px;line-height:1.5;resize:vertical;}
+  font-family:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;resize:vertical;}
 
 /* ── hints, menus, dialogs, toasts ── */
 .p-hint-wrap{position:relative;display:inline-flex;vertical-align:middle;}
@@ -193,7 +200,7 @@ textarea.p-code{width:100%;min-height:340px;border:1px solid var(--p-line);borde
 /* ── the experiment page ── */
 .p-verdict-card{padding:20px 24px;display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;}
 .p-verdict-main{flex:1 1 380px;min-width:0;}
-.p-verdict-word{font-size:26px;font-weight:700;line-height:1.2;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.p-verdict-word{font-size:24px;font-weight:700;line-height:1.2;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .p-arms{flex:1 1 300px;display:flex;flex-direction:column;gap:8px;}
 .p-arm{display:flex;align-items:center;gap:10px;font-size:14px;}
 .p-arm .p-mono{min-width:90px;}
@@ -213,7 +220,9 @@ textarea.p-code{width:100%;min-height:340px;border:1px solid var(--p-line);borde
 /* ── plan place ── */
 .p-plan{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:24px;align-items:start;}
 .p-plan-aside{position:sticky;top:84px;}
-.p-big{font-size:32px;font-weight:700;line-height:1.15;}
+.p-big{font-size:40px;font-weight:700;line-height:1.15;color:var(--p-text);}
+.p-note{font-size:14px;border-radius:8px;padding:6px 10px;display:inline-block;}
+.p-note-warn{background:var(--p-wait-soft);color:var(--p-wait);}
 
 /* ── phone ── */
 @media (max-width:860px){

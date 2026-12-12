@@ -9,11 +9,13 @@ identity is the web identity header, and the audit must say ``via web``.
 from __future__ import annotations
 
 import dataclasses
+import re
 import sys
 import threading
 import time
 import warnings
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -31,7 +33,7 @@ from abkit.serve import api_v1  # noqa: E402
 from abkit.serve.app import build_app  # noqa: E402
 from abkit.serve.projects import enable_writes, open_projects  # noqa: E402
 from abkit.serve.settings import ServeSettings  # noqa: E402
-from abkit.serve.web import platform_js  # noqa: E402
+from abkit.serve.web import FONT_FILES, platform_js  # noqa: E402
 from tests.serve.test_writes import STUB, audit_rows, wait_done  # noqa: E402
 
 runner = CliRunner()
@@ -692,6 +694,7 @@ def test_the_pwa_files_are_behind_the_web_token(world):
     for path, kind in (
         ("/manifest.webmanifest", "application/manifest+json"),
         ("/icon.svg", "image/svg+xml"),
+        ("/fonts/schibsted-grotesk-400.woff2", "font/woff2"),
     ):
         assert client.get(path).status_code == 401
         reply = client.get(path, headers=headers())
@@ -700,6 +703,13 @@ def test_the_pwa_files_are_behind_the_web_token(world):
     manifest = client.get("/manifest.webmanifest", headers=headers()).json()
     assert manifest["display"] == "standalone"
     assert manifest["start_url"] == "/"
+    # every font the page's CSS names is in the wheel, and only those are served
+    css = (Path(__file__).parents[2] / "web" / "src" / "platform" / "style.ts").read_text()
+    named = set(re.findall(r"url\(fonts/([\w.-]+)\)", css))
+    assert named and named == set(FONT_FILES)
+    for name in FONT_FILES:
+        assert client.get(f"/fonts/{name}", headers=headers()).content[:4] == b"wOF2"
+    assert client.get("/fonts/../web.py", headers=headers()).status_code == 404
 
 
 def test_a_metrics_history_is_every_experiments_latest_look_on_it(world):

@@ -191,15 +191,16 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const fits = comp.fits_horizon;
     append(card, [
       stale ? h('div', { class: 'p-muted', style: 'font-size:13px;margin-bottom:8px' }, 'Inputs changed — press Estimate to update.') : null,
-      h('div', { class: 'p-muted', style: 'font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em' }, 'Run time'),
+      h('div', { class: 'p-muted', style: 'font-size:14px' }, reachable ? 'Run it for about' : 'Run time'),
       h(
         'div',
-        { class: `p-big ${fits === false ? 'p-fg-lose' : ''}` },
-        reachable ? `About ${Math.max(1, Math.ceil(days as number))} day${Math.ceil(days as number) === 1 ? '' : 's'}` : days === null ? 'Not known' : 'Out of reach',
+        { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' },
+        h('span', { class: 'p-big' }, reachable ? runTimeWords(days as number) : days === null ? 'Not known' : 'Out of reach'),
+        reachable && fits !== false ? h('span', { class: 'p-muted' }, `until ${untilDate(form.start, days as number)}`) : null,
       ),
       h(
         'p',
-        { class: 'p-muted', style: 'margin:6px 0 0' },
+        { class: fits === false ? 'p-note p-note-warn' : 'p-muted', style: 'margin:8px 0 0' },
         reachable
           ? fits === false
             ? `Longer than the ${form.days} days you have.`
@@ -276,4 +277,21 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     },
   );
   return () => undefined;
+}
+
+/** A run time a person reads at a glance: days, then weeks, months, years. */
+function runTimeWords(days: number): string {
+  const d = Math.max(1, Math.ceil(days));
+  if (d <= 31) return `${d} day${d === 1 ? '' : 's'}`;
+  if (d <= 90) return `${Math.round(d / 7)} weeks`;
+  if (d <= 365) return `${Math.round(d / 30.4)} months`;
+  const years = d / 365;
+  return years >= 10 ? 'over 10 years' : `${years.toFixed(1).replace(/\.0$/, '')} years`;
+}
+
+/** The day the test would end, from the start date in the form. */
+function untilDate(start: string, days: number): string {
+  const t = Date.parse(`${start}T00:00:00Z`);
+  const base = Number.isFinite(t) ? t : Date.now();
+  return new Date(base + Math.ceil(days) * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
