@@ -46,6 +46,39 @@ number change).
   slider stop from 0.5% to 30%, the same solve the plan made at another target
   over the history it already read (`planning.plan.tradeoff_curve`). No number
   moves.
+- **The abkit guides over MCP, for any agent.** `abk mcp` (and `abk serve`'s
+  `/mcp`) serves the agent guides of the installed version: `list_guides`,
+  `get_guide(topic, section)` and `query_guides(query)` over 9 reference guides
+  (overview, cli, project, experiments, metrics, methods, plan, validate,
+  explore) and 8 workflows (setup-project, new-metric, new-experiment, plan,
+  validate, explore, explore-locally, feedback), plus `get_config_check(yaml,
+  kind)` — a level-1 check of an experiment or metric YAML that writes nothing
+  (YAML anchors refused, as for a proposal). The guides are also MCP resources
+  (`abkit://guides/<topic>`) and the workflows prompts, and the server's
+  instructions are the guides' own short summary. The texts are
+  vendor-neutral: Claude Code, Codex, Cursor, VS Code, Gemini CLI or any other
+  client reads the same words, and an upgrade reaches the agent with no re-run.
+  The same move detectkit made (its RFC 0005).
+- **`abk mcp` starts outside a project**: the guides and the config check work,
+  every project tool answers how to create a project and restart inside it, and
+  the local file tools refuse until `--files-root` is set. So an agent can help
+  set the first project up.
+- **`abk mcp --print-config`** prints the `mcpServers` entry that starts the
+  server, with the absolute path to the `abk` you run and the project it would
+  open from here. Needs no extra.
+- A docs page, [Connect your AI agent](docs/getting-started/ai-agents.md): the
+  entry for each client, a first check, what to ask, and which old
+  `init-claude` files are safe to delete.
+
+### Removed
+
+- **`abk init-claude`.** It copied the guides into the user's repository as
+  Claude Code files (a `CLAUDE.md` block, `.claude/rules/ab-analysis-kit/`,
+  eight `.claude/skills/abk-*`): the copy froze at the version that wrote it and
+  only one vendor's agent read it. The name stays, hidden: it accepts its old
+  options, prints where to go (`abk mcp`, `--print-config`, the files safe to
+  delete) and exits `2`, writing nothing. Files it wrote earlier are left alone.
+  `abkit/cli/assets/claude/` is gone; the texts live in `abkit/agent/`.
 
 ### Changed
 
@@ -53,6 +86,9 @@ number change).
   `description`, and per comparison `is_guardrail` and `test_type`, so the web
   formats an effect without a second read. The localhost `abk dashboard` page
   is unchanged.
+- The `workflow/feedback` guide's attribution marker on an assistant-filed
+  issue reads "Filed via an AI agent with the abkit guides" (it named
+  `abk init-claude`).
 
 ## [0.11.0] - 2026-12-11
 

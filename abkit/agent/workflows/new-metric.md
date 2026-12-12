@@ -1,11 +1,6 @@
 ---
-name: abk-new-metric
-description: >-
-  Scaffold a new reusable abkit metric as a validated YAML file under metrics/.
-  Use when the user wants to add or create an abkit metric, define a conversion /
-  revenue / ratio measure for experiments, or set up a metric SQL query. Produces
-  a metrics/<name>.yml plus one-row-per-unit SQL that joins the assignment cohort
-  macro, passes config-lint, and is ready to reference from an experiment.
+summary: >-
+  Create a validated metric YAML plus its one-row-per-unit SQL under metrics/.
 ---
 
 # Create a new abkit metric
@@ -14,7 +9,7 @@ Scaffold one metric YAML that **validates and is ready to run**. A metric is the
 reusable library item — experiments reference it by `name`; it is not run on its
 own. Work through the steps in order. Do not invent SQL, table names, or column
 names — gather them from the user. For field detail read
-`.claude/rules/ab-analysis-kit/metrics.md`; this skill is the procedure, that
+{{guide:metrics}}; this workflow is the procedure, that
 file is the reference.
 
 ## Step 0 — Confirm you're in an abkit project
@@ -27,7 +22,7 @@ use. Metrics live under `metrics/` (one YAML per metric); shared SQL can go unde
 
 If `profiles.yml` is still the `abk init` placeholder (or a run fails with
 `internal_database must be set` / `Connection refused`), the database connection
-comes first — use the **`abk-setup-project`** skill, then come back here. You can
+comes first — use {{workflow:setup-project}}, then come back here. You can
 still author and config-lint a metric with no database.
 
 ## Step 1 — Name and file path
@@ -44,7 +39,7 @@ still author and config-lint a metric with no database.
 ## Step 2 — Pick the metric `type` and column roles
 
 The `type` tells the loader how to read the numbers; `columns` maps result
-columns to stats roles. Pick with the user (see `metrics.md` for detail):
+columns to stats roles. Pick with the user (see {{guide:metrics}} for detail):
 
 | `type`     | Required roles             | Optional roles         | Use for |
 |------------|----------------------------|------------------------|---------|
@@ -202,12 +197,12 @@ run re-derives it), and the two-tier alphas are unchanged either way.
 Report the created file path and the config-lint result. A metric earns its value
 inside an experiment, so offer the next steps:
 
-- **Use it in an experiment** → the **`abk-new-experiment`** skill wires it into
+- **Use it in an experiment** → {{workflow:new-experiment}} wires it into
   a comparison with a method (t-test / z-test / CUPED / ratio-delta / bootstrap).
 - **Size it before launch** → **`abk plan`** (required-N / achievable-MDE / power
   at the effective alpha).
-- **Tune the method on the real series** → the **`abk-explore`** skill (live
-  cockpit); check it is calibrated with the **`abk-validate`** skill (A/A matrix).
+- **Tune the method on the real series** → {{workflow:explore}} (live
+  cockpit); check it is calibrated with {{workflow:validate}} (A/A matrix).
 
 Remember: never trust an effect before checking SRM, and the daily series is
 peeking-prone unless the experiment opts into `sequential: {enabled: true}`.

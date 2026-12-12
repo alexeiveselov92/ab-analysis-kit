@@ -1,13 +1,6 @@
 ---
-name: abk-feedback
-description: >-
-  Report an abkit bug, request a feature, or send feedback to the maintainers as
-  a GitHub issue on the upstream repo (alexeiveselov92/ab-analysis-kit). Use when
-  an `abk` command errors or behaves unexpectedly and it looks like an abkit
-  defect (not the user's config), when the user wishes abkit did something it
-  doesn't, or when they ask to report/file an issue, send feedback, or contact
-  the maintainers. Auto-collects diagnostic context, redacts all secrets, and
-  never submits without explicit confirmation.
+summary: >-
+  Report an abkit bug or feature request upstream as a GitHub issue, secrets redacted, never sent unconfirmed.
 ---
 
 # Send feedback to the abkit maintainers
@@ -18,8 +11,8 @@ maintainers need and **leaking no secrets**. You are filing a *public* issue on
 the user's behalf: never submit anything without showing the exact text and
 getting an explicit "yes".
 
-This skill is the procedure; the reference for ruling out config problems lives
-under `.claude/rules/ab-analysis-kit/`.
+This workflow is the procedure; the reference for ruling out config problems is in
+the guides (`list_guides`).
 
 ## Step 0 — Decide whether this belongs upstream
 
@@ -37,7 +30,7 @@ reported as abkit bugs. Only genuine abkit behavior goes upstream.
 Before calling something a bug, confirm it isn't a configuration or usage
 problem. Run the config lint — `abk run --steps validate` (this is the L1+L2
 config validator; it is **not** `abk validate`, which is the A/A matrix). Then
-read the matching `.claude/rules/ab-analysis-kit/` file and check the usual
+read the matching guide (`list_guides`) and check the usual
 gotchas:
 
 - every metric SQL is **one row per unit**, imports the cohort macro
@@ -123,7 +116,7 @@ End the body with an attribution marker so maintainers can see it came through
 the assistant funnel and on which version:
 
 ```
-_Filed via the abk init-claude assistant (abkit <version>)._
+_Filed via an AI agent with the abkit guides (abkit <version>)._
 ```
 
 ## Step 6 — Preview and confirm (no silent submits)
@@ -148,7 +141,7 @@ label (`--label bug` / `--label enhancement`) **and** `--label "via:assistant"`.
 Labels must already exist on the repo, so if `gh` reports an unknown label,
 **retry without the failing label(s)** — never fail the report over a missing
 label. (Attribution also lives in the Step 5 body marker, so maintainers can
-filter with `in:body "Filed via the abk init-claude assistant"` even before the
+filter with `in:body "Filed via an AI agent with the abkit guides"` even before the
 `via:assistant` label exists.) Return the issue URL to the user.
 
 **Fallback — no `gh`, or not authenticated.** Build a prefilled "new issue" URL

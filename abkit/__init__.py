@@ -3,7 +3,7 @@
 ``abkit.stats`` (the pure numpy-first statistical core) is available and
 re-exported lazily below; the declarative config, DB layer, pipeline and the
 full CLI arrive per ``ROADMAP.md``. ``__version__`` is the single source of
-truth for the CLI and the ``abk init-claude`` version stamp.
+truth for the CLI and the agent guides ``abk mcp`` serves.
 """
 
 from __future__ import annotations

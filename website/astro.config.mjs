@@ -43,6 +43,7 @@ export default defineConfig({
           items: [
             { label: 'Installation', link: '/getting-started/installation/' },
             { label: 'Quickstart', link: '/getting-started/quickstart/' },
+            { label: 'Connect your AI agent', link: '/getting-started/ai-agents/' },
           ],
         },
         {

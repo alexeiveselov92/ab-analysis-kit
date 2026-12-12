@@ -1,13 +1,6 @@
 ---
-name: abk-plan
-description: >-
-  Size an A/B experiment before launch with `abk plan`: required sample size,
-  achievable minimum detectable effect (MDE), and achieved power at the effective
-  two-tier alpha. Use when the user asks how many users / how big a sample they
-  need, how long to run an experiment, whether it is powered, what effect they can
-  detect at the current size, or to compute power / MDE for a planned or running
-  test. Read-only — never runs the pipeline or writes results. For a greenfield
-  experiment with no data yet, supply baseline moments with `--baseline`.
+summary: >-
+  Size an experiment before launch: required sample, achievable MDE, power, how long to run.
 ---
 
 # Size an experiment before launch (`abk plan`)
@@ -20,13 +13,13 @@ no lock, no `_ab_*` writes, no compute. It reads the latest persisted baseline
 moments from `_ab_results`, or takes them from a `--baseline` override for an
 experiment that has not run yet.
 
-This skill is the procedure; for field detail read
-`.claude/rules/ab-analysis-kit/plan.md`.
+This workflow is the procedure; for field detail read
+{{guide:plan}}.
 
 ## Step 0 — Confirm the experiment and its baseline source
 
 A project root contains `abkit_project.yml`. The experiment must already be a
-defined `experiments/<name>.yml` (if not, use the **`abk-new-experiment`** skill
+defined `experiments/<name>.yml` (if not, use {{workflow:new-experiment}}
 first). Then decide where baseline moments come from — this is the one real choice:
 
 - **The experiment (or a similar one) has already run** → moments come from the
@@ -37,7 +30,7 @@ first). Then decide where baseline moments come from — this is the one real ch
 
 `abk plan` needs a connection (to read `_ab_results` and confirm the table), but it
 only ever reads. If `profiles.yml` is still the `abk init` placeholder, do the
-**`abk-setup-project`** skill first.
+{{workflow:setup-project}} first.
 
 ## Step 1 — Run the planner
 
@@ -145,7 +138,7 @@ accepted only on a comparison whose method actually applies a covariate.
 - **Comfortably powered?** The design is sound to launch. Remind the user that reading
   the daily series early is peeking — if they want to stop early, enable
   `sequential: {enabled: true}` (opt-in, off by default), and validate calibration
-  with the **`abk-validate`** skill before trusting verdicts.
+  with {{workflow:validate}} before trusting verdicts.
 - **Multi-arm note:** for >2 variants EVERY declared vs-control contrast is
   sized (each at its own allocation ratio, with its own powered flag) — relay the
   BINDING one, not just the headline, and relay the note that

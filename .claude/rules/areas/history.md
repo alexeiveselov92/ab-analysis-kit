@@ -55,8 +55,8 @@ paths:
 > Design contracts for what is being *built next* (M15, then M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
 > this file must never claim unbuilt code exists.
-> Keep in sync with `docs/` and the packaged `init-claude` payload
-> (`abkit/cli/assets/claude/`) on every release.
+> Keep in sync with `docs/` and the agent guides `abk mcp` serves
+> (`abkit/agent/`) on every release.
 
 ## M5–M10 as built (specs are canonical)
 

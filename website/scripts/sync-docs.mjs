@@ -26,6 +26,7 @@ const PAGES = [
   { src: 'docs/README.md', dest: 'overview.md', title: 'Overview' },
   { src: 'docs/getting-started/installation.md', dest: 'getting-started/installation.md' },
   { src: 'docs/getting-started/quickstart.md', dest: 'getting-started/quickstart.md' },
+  { src: 'docs/getting-started/ai-agents.md', dest: 'getting-started/ai-agents.md' },
   { src: 'docs/guides/configuration.md', dest: 'guides/configuration.md' },
   { src: 'docs/guides/experiments.md', dest: 'guides/experiments.md' },
   { src: 'docs/guides/metrics.md', dest: 'guides/metrics.md' },

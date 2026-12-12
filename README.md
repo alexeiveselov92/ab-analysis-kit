@@ -80,7 +80,7 @@ actually calibrated.
 > (`0.6.4`)). The statistical core, the
 > declarative config / DB / pipeline layer, the explore cockpit +
 > self-contained reports, `abk validate` (numpy-vectorized — minutes → sub-seconds),
-> opt-in sequential analysis + `abk plan`, and the DX layer (`abk init-claude`, docs site,
+> opt-in sequential analysis + `abk plan`, and the DX layer (`abk mcp` for AI agents, docs site,
 > Prefect scaffolding) are all shipped. Docs: [abkit.pipelab.dev](https://abkit.pipelab.dev).
 
 ## Install
@@ -126,8 +126,10 @@ config (`abk run --steps validate`) with no database at all. See the
   method's **real** α (including the honest cumulative-peeking FPR), not the nominal.
 - **BI-agnostic** — results land in one clean table; connect Grafana, Lightdash,
   Metabase, or Superset. Orchestrate with **Prefect**.
-- **AI-native** — `abk init-claude` sets up assistant context + skills so an
-  assistant can scaffold and tune experiments with (or for) you.
+- **AI-native** — connect any MCP agent to `abk mcp`: it reads the abkit guides
+  for the version you run, plus your experiments and verdicts, and can scaffold,
+  size and tune experiments with (or for) you. See
+  [Connect your AI agent](https://abkit.pipelab.dev/getting-started/ai-agents/).
 
 ## Design at a glance
 
@@ -137,7 +139,7 @@ experiment (YAML)  ──▶ load exposures ──▶ SRM gate ──▶ compute
 ```
 
 abkit is the sibling of detectkit: same DNA (CLI-first, db-agnostic, numpy-first,
-self-contained reports, a chart-first cockpit, `init-claude`), with the anomaly
+self-contained reports, a chart-first cockpit, agent guides over MCP), with the anomaly
 `detect` stage replaced by a statistical `compute` stage and the primary entity
 flipped from *metric* to *experiment*.
 

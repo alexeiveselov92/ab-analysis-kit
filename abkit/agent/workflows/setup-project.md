@@ -1,12 +1,6 @@
 ---
-name: abk-setup-project
-description: >-
-  Configure an abkit project's database connection in profiles.yml so `abk run`
-  works end to end. Use for first-time setup, right after `abk init`, when the
-  user asks to connect abkit to their database or set up profiles.yml, or when a
-  run fails with "internal_database must be set", "data_database must be set",
-  "Profiles file not found", "default_profile '<x>' not found", or "Connection
-  refused". Interactive and database-type-aware.
+summary: >-
+  Connect a project to its warehouse in profiles.yml so `abk run` works end to end.
 ---
 
 # Set up an abkit project (database connection)
@@ -15,10 +9,10 @@ Turn the placeholder `profiles.yml` that `abk init` writes into a **runnable**
 connection, branching on the database backend, verify it, then prove the whole
 pipeline by running the scaffolded example. Do not invent hosts, ports or
 databases — gather them from the user. For field detail read
-`.claude/rules/ab-analysis-kit/project.md`; this skill is the procedure, that
+{{guide:project}}; this workflow is the procedure, that
 file is the reference.
 
-## What this skill does (read first)
+## What this workflow does (read first)
 
 `abk init` ships more than a stub: a `profiles.yml` whose `dev` profile is a
 **placeholder** (`host: localhost`, empty password, `internal_database:
@@ -192,6 +186,6 @@ self-contained HTML readout. The CLI exits **non-zero** on any failure.
 - [ ] `abk run --select example_signup_test` writes rows to
       `abkit_internal._ab_results`.
 
-Then point the user at the **`abk-new-metric`** skill to scaffold their first
-real metric, the **`abk-new-experiment`** skill to define an experiment over it,
+Then point the user at {{workflow:new-metric}} to scaffold their first
+real metric, {{workflow:new-experiment}} to define an experiment over it,
 and **`abk plan`** to size it before launch.

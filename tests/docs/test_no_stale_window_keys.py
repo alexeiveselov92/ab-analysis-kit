@@ -37,7 +37,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SURFACES = (
     "docs/guides",
     "docs/getting-started",
-    "abkit/cli/assets/claude",
+    "abkit/agent",
 )
 _SCAFFOLD = "abkit/cli/commands/init.py"
 

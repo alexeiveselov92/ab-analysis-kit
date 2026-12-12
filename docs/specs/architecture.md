@@ -67,7 +67,6 @@ abkit/
     _output.py                 # ⟲ echo_tree / StageLogRenderer (verbatim)
     commands/
       init.py                  # ⟲ scaffolder (abkit_project.yml, profiles.yml, experiments/, metrics/, sql/)
-      init_claude.py           # ⟲ managed CLAUDE.md block + .claude/rules + skills
       run.py                   # project-root discovery + selector + per-experiment driver; --report
       explore.py               # ⟲(tune) localhost cockpit: live method_params recompute + .history write-back
       validate.py              # ⟲(autotune) A/A false-positive + power matrix → _ab_aa_runs
@@ -75,7 +74,7 @@ abkit/
       clean.py                 # ⟲ prune _ab_results by method_config_id drift; orphaned experiments
       unlock.py                # ⟲ clear stale locks (verbatim)
       test_report.py           # ⟲(test_alert) mock readout through channels
-    assets/claude/             # packaged init-claude payload (CLAUDE.section.md, rules/, skills/)
+  agent/                     # the agent guides `abk mcp` serves (instructions, guides/, workflows/) — replaced init-claude
   core/
     interval.py                # ⟲ duration parser ("14d"/"1d"/seconds) — horizon + cadence
     models.py                  # ⟲ TableModel / ColumnDefinition (db-agnostic DDL + version_column LWW)

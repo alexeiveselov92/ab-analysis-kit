@@ -1,11 +1,6 @@
 ---
-name: abk-new-experiment
-description: >-
-  Scaffold a new abkit experiment as a validated YAML file under experiments/.
-  Use when the user wants to add or create an A/B experiment, analyze a test or
-  rollout, set up an experiment analysis, or compare variants on one or more
-  metrics. Produces an experiments/<name>.yml that references existing metrics,
-  passes config validation, and is ready to run with `abk run`.
+summary: >-
+  Create a validated experiment YAML under experiments/ over existing metrics.
 ---
 
 # Create a new abkit experiment
@@ -15,9 +10,9 @@ experiment is the PRIMARY entity: it names a read-only assignment source, its
 variants + expected split, the cumulative window + cadence, and a list of
 comparisons binding reusable **metrics** to statistical **methods**. Work the
 steps in order. Do not invent metric names — reference existing metrics or
-scaffold them first. When you need field detail read the matching file under
-`.claude/rules/ab-analysis-kit/` (`experiments.md`, `methods.md`, `metrics.md`,
-`project.md`); this skill is the procedure, those are the reference.
+scaffold them first. When you need field detail read the matching guide
+({{guide:experiments}}, {{guide:methods}}, {{guide:metrics}},
+{{guide:project}}); this workflow is the procedure, those are the reference.
 
 ## Step 0 — Confirm you're in a configured abkit project
 
@@ -27,7 +22,7 @@ first. Experiments go in `experiments/<name>.yml`.
 
 If `profiles.yml` is still the `abk init` placeholder (or a run fails with
 `internal_database must be set` / `Connection refused`), the database connection
-comes first — use the **`abk-setup-project`** skill, then come back here. The
+comes first — use {{workflow:setup-project}}, then come back here. The
 config-lint in Step 8 needs no database, but running the experiment does.
 
 ## Step 1 — Name and uniqueness
@@ -69,7 +64,7 @@ Every comparison references a metric **by name** — never inline a query here.
 List the metrics the user wants to judge the experiment on. For each:
 
 - **Exists already** (`metrics/<metric>.yml`) → reference its name.
-- **Does not exist** → stop and scaffold it with the **`abk-new-metric`** skill
+- **Does not exist** → stop and scaffold it with {{workflow:new-metric}}
   (it produces a one-row-per-unit SQL joined to the cohort macro), then return.
 
 Do not fabricate a metric name that has no file — config-lint will reject the
@@ -92,7 +87,7 @@ Build the `comparisons:` list — one entry per (metric × method):
 
 ## Step 5 — Choose the method + params
 
-Per comparison, pick a registered method (see `methods.md` for the decision
+Per comparison, pick a registered method (see {{guide:methods}} for the decision
 table). Common choices:
 
 | Metric shape | Method | Notes |
@@ -209,9 +204,9 @@ abk run --select <name> --report         # + a self-contained HTML readout
 
 The CLI exits **non-zero** on failure. After a run, offer the follow-ups:
 
-- **Is the method calibrated on this data?** → the **`abk-validate`** skill (the
+- **Is the method calibrated on this data?** → {{workflow:validate}} (the
   A/A false-positive + power matrix; lights the explore calibration chip).
-- **Tune the method live** → the **`abk-explore`** skill (interactive cockpit,
+- **Tune the method live** → {{workflow:explore}} (interactive cockpit,
   Apply back into the YAML).
 - **Check SRM first, always** — a red `SRM FAILED` line means the assignment is
   broken and no effect is trustworthy until it's fixed.

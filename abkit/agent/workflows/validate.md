@@ -1,15 +1,6 @@
 ---
-name: abk-validate
-description: >-
-  Check whether an abkit compute method is actually calibrated on the
-  experiment's own data by running placebo A/A splits — does its false-positive
-  rate really equal α? Use when the user asks "is this method trustworthy on my
-  data", "run an A/A", worries about false positives, peeking / optional
-  stopping, whether a verdict can be believed, or before shipping a metric that
-  a p-value looks too good on. Runs `abk validate`, reads the FPR (single-look
-  AND peeking) / power / coverage matrix, acts on the recommendation and the
-  budget bands, persists `_ab_aa_runs`, and lights the explore calibration chip.
-  This is A/A CALIBRATION, not a config lint.
+summary: >-
+  Check a method is calibrated on the experiment's own data with placebo A/A splits.
 ---
 
 # Validate a method's calibration (A/A false-positive matrix)
@@ -28,14 +19,14 @@ single most important thing to catch before an analyst trusts a verdict.
 > Different purpose, different lock, different stage names — never conflate them.
 > If the user wants "check my YAML is valid", that's `--steps validate`, not this.
 
-Work the steps in order. This skill is the procedure; for field detail read
-`.claude/rules/ab-analysis-kit/validate.md` (the mechanism, the `_ab_aa_runs`
+Work the steps in order. This workflow is the procedure; for field detail read
+{{guide:validate}} (the mechanism, the `_ab_aa_runs`
 schema, the sequential/composed columns, budget-band resolution).
 
 ## Step 0 — Preconditions
 
 - A project root has `abkit_project.yml`; `profiles.yml` must point at the real
-  warehouse (if it's still the `abk init` placeholder, use **`abk-setup-project`**
+  warehouse (if it's still the `abk init` placeholder, use {{workflow:setup-project}}
   first).
 - **In the (default) no-copy mode no prior `abk run` is required** — validate
   re-renders and validates the live assignment source itself (the same

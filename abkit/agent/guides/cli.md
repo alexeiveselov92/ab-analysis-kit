@@ -1,3 +1,8 @@
+---
+summary: >-
+  Every `abk` command: its flags, what it reads and writes, and common fixes.
+---
+
 # ab-analysis-kit — CLI (`abk`)
 
 Run every command from a project directory (the one containing
@@ -10,20 +15,19 @@ task = one `abk` invocation), so a broken run fails the job instead of exiting 0
 | Command | Purpose |
 |---|---|
 | `abk init <name>` | Scaffold a project directory + a runnable example experiment |
-| `abk init-claude` | (Re)install this AI context: managed `CLAUDE.md` block + `.claude/rules/ab-analysis-kit/` + `.claude/skills/` |
 | `abk run --select <exp>` | Run the load → compute → readout pipeline for an experiment |
-| `abk explore --select <exp>` | Serve the interactive cockpit — tune the method live, write it back (see `explore.md`) |
+| `abk explore --select <exp>` | Serve the interactive cockpit — tune the method live, write it back (see {{guide:explore}}) |
 | `abk dashboard` | Serve the project-level cockpit: one row per experiment, buttons that spawn `abk` commands, and YAML create/edit/delete |
 | `abk ui` | Alias for `abk dashboard` — the same command object, so the options can never drift |
-| `abk validate --select <exp>` | The A/A false-positive + power matrix — is a method calibrated on this data? (see `validate.md`) |
-| `abk plan --select <exp>` | Read-only pre-launch sizing: required-N / achievable-MDE / power (see `plan.md`) |
-| `abk mcp` | Serve this project to an agent over MCP (stdio, read-only; needs the `serve` extra) |
+| `abk validate --select <exp>` | The A/A false-positive + power matrix — is a method calibrated on this data? (see {{guide:validate}}) |
+| `abk plan --select <exp>` | Read-only pre-launch sizing: required-N / achievable-MDE / power (see {{guide:plan}}) |
+| `abk mcp` | Serve this project, and these guides, to any agent over MCP (stdio, read-only; starts without a project too; needs the `serve` extra) |
 | `abk serve` | Host projects behind a gateway: `/mcp` + `/api/v1` + the web (`/`, the dashboard as a hosted page), read-only by default (`--enable-writes` adds role-checked, audited run/validate/unlock/clean jobs; `--config-writes local` applies experiment-YAML changes in place, `--config-writes pr` opens them as GitHub pull requests; `--checkout-refresh` keeps the git checkout current), one token per door (`ABK_SERVE_MCP_TOKEN`, `ABK_SERVE_WEB_TOKEN`) |
 | `abk export` | Write one cutoff's per-unit file + `.abk.json` sidecar for local exploration with `abkit.local` (read-only, no lock) |
 | `abk unlock --select <exp>` | Clear a stuck pipeline / validate lock |
 | `abk clean --select <exp>` | Prune internal rows that no longer match the config |
 | `abk verify-incremental --select <exp>` | Reconcile the incremental read path against full recompute across the whole computed series — the gate for `compute.incremental_reads`; read-only, no lock, non-zero exit on any divergence |
-| `abk test-report <exp>` | Send a **mock** WIN readout through the configured notification channels — a connectivity smoke test (no lock, no warehouse read); `--channel <name>` (repeatable) / `--profile`; non-zero exit if any channel fails. See `project.md` `notification_channels` |
+| `abk test-report <exp>` | Send a **mock** WIN readout through the configured notification channels — a connectivity smoke test (no lock, no warehouse read); `--channel <name>` (repeatable) / `--profile`; non-zero exit if any channel fails. See {{guide:project}} `notification_channels` |
 | `abk --version` | Show the installed abkit version |
 
 ## The two-level selector model (read this first)
@@ -63,16 +67,6 @@ experiment (`example_signup_test` + two metrics + an assignment SQL) so
 `--db-type` (default `clickhouse`) picks which `profiles.yml` + seed SQL to emit.
 Every scaffolded file round-trips through the real config validator before init
 reports success. Refuses to overwrite an existing directory.
-
-## `abk init-claude`
-
-```bash
-abk init-claude [-d DIR]
-```
-
-Idempotently (re)writes the managed `CLAUDE.md` block, `.claude/rules/ab-analysis-kit/`,
-and the `.claude/skills/`. Version-stamped — **re-run it after upgrading abkit**
-to refresh this context.
 
 ## `abk run`
 
@@ -203,7 +197,7 @@ main metric). `--no-serve` writes a static snapshot to
 `reports/<exp>__explore.html` instead of serving; `--no-open` prints the URL
 without launching a browser. Takes no pipeline lock (it only edits a config file);
 re-run `abk run` afterward to recompute under the new config. Full reference:
-`explore.md`.
+{{guide:explore}}.
 
 ## `abk dashboard` (alias: `abk ui`)
 
@@ -324,22 +318,27 @@ calibration chip.
 
 This is **NOT a config lint** (that is `abk run --steps validate`) and it has its
 OWN out-of-band lock (`process_type='validate'`), separate from the pipeline lock.
-Exits non-zero on any cell/harness failure. Full reference: `validate.md`.
+Exits non-zero on any cell/harness failure. Full reference: {{guide:validate}}.
 
 ## `abk mcp` — give an agent read access
 
 `abk mcp` serves this project to an MCP client over stdio, **read-only**:
 experiments, verdicts (`get_readout`), the cumulative series (`query_series`),
 A/A calibration, the metric library, and planning (`plan_experiment`,
-`plan_draft`, `plan_metric_candidates`). It needs `pip install
-'ab-analysis-kit[serve]'`. Register it once:
+`plan_draft`, `plan_metric_candidates`). It also serves these guides
+(`list_guides`, `get_guide`, `query_guides`) and a YAML check
+(`get_config_check`) for the installed version, and those work with no project
+open — outside a project the server still starts, and the project tools answer
+how to open one. It needs `pip install 'ab-analysis-kit[serve]'`. Register it
+once with your client, for example:
 
 ```bash
 claude mcp add abkit -- abk mcp
 ```
 
-or in `.mcp.json`: `{"mcpServers": {"abkit": {"command": "abk", "args": ["mcp"]}}}`
-(add `"--project", "<abs path>"` when the client does not start in the project).
+or print the entry any other client takes (absolute paths, the project it would
+open from here): `abk mcp --print-config`. Add `--project <abs path>` when the
+client does not start in the project.
 A verdict is a ship decision only for a `vs_control` pair; planning numbers are
 per CONTROL arm unless a field says total. Nothing it serves writes — runs,
 validation and edits stay with the CLI.
@@ -367,8 +366,8 @@ instead; `compare_file(..., covariate_file=<pre-period result>)` joins a CUPED
 pre-period. Through `abk mcp` the same computation is `get_file_info`,
 `query_file_comparison` and `query_file_segments`, confined to `--files-root`. A
 local result reports `settings_verified: None`; only the server's
-`get_settings_check` can verify a signature. Use the **`abk-explore-locally`**
-skill. Full guide: the docs' "Exploring locally".
+`get_settings_check` can verify a signature. Follow {{workflow:explore-locally}}.
+Full guide: the docs' "Exploring locally".
 
 ## `abk plan`
 
@@ -395,7 +394,7 @@ are refused** (`SKIPPED` — no versioned power formula, never invented math); C
 is sized on the RAW persisted variance as a flagged conservative upper bound. A
 by-design refusal exits zero; a genuine harness failure exits non-zero. Runtime /
 ASN (days-to-N from an arrival rate) is the pre-launch timing companion to this
-sizing core. Full reference: `plan.md`.
+sizing core. Full reference: {{guide:plan}}.
 
 ## `abk unlock`
 

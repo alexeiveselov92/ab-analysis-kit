@@ -13,8 +13,8 @@
   `astro.config.mjs`, `package.json`, `src/pages/`, `src/components/`,
   `src/styles/`, `src/scripts/`, `public/`.
 - **One story, separately-authored bodies (as built).** Domain truth lives in three
-  bodies authored for three audiences — the packaged assistant assets shipped by
-  `abk init-claude`, the user-facing `docs/` tree, and the contributor
+  bodies authored for three audiences — the agent guides served by
+  `abk mcp`, the user-facing `docs/` tree, and the contributor
   `.claude/rules` + `docs/specs` — kept consistent by **human review**, **not** machine
   cross-generation (a CI drift gate, `test_docs_single_source.py`, lands in WP9). The
   single mechanical sync is `docs/` →

@@ -7,7 +7,7 @@ driver is required until a command actually needs one. Failures exit NON-ZERO
 from the detectkit donor's swallow-and-return-0 behaviour).
 
 Surface: ``init``, ``run``, ``unlock``, ``clean`` (M2) + ``explore`` (M3) +
-``validate`` (M4) + ``plan`` (M5) + ``init-claude`` / ``test-report`` (M6) +
+``validate`` (M4) + ``plan`` (M5) + ``test-report`` (M6) +
 ``verify-incremental`` (M9) + ``dashboard`` (M11, aliased ``ui`` since UI-2) +
 ``mcp`` / ``serve`` / ``export`` (M17).
 """
@@ -17,6 +17,21 @@ from __future__ import annotations
 import click
 
 from abkit import __version__
+
+# `abk init-claude` was removed: agents read the abkit guides live from `abk mcp`.
+# The name stays, hidden, so an old script gets this pointer and a usage-error
+# exit instead of "No such command".
+INIT_CLAUDE_REMOVED = (
+    "abk init-claude was removed. Agents now read the abkit guides live from "
+    "`abk mcp`, in any MCP client and always for the installed version:\n"
+    "  claude mcp add abkit -- abk mcp      (Claude Code)\n"
+    "  abk mcp --print-config               (the entry for any other client)\n"
+    "Files it wrote earlier are yours and stay where they are. Once `abk mcp` is "
+    "connected you can delete .claude/rules/ab-analysis-kit/, the .claude/skills/abk-* "
+    "folders and the block between the BEGIN ab-analysis-kit / END ab-analysis-kit "
+    "markers in CLAUDE.md.\n"
+    "See https://abkit.pipelab.dev/getting-started/ai-agents/"
+)
 
 
 @click.group()
@@ -61,23 +76,16 @@ def init(project_name: str, target_dir: str, db_type: str) -> None:
     run_init(project_name, target_dir, db_type=db_type)
 
 
-@cli.command(name="init-claude")
-@click.option(
-    "--target-dir",
-    "-d",
-    default=".",
-    help="Directory to install the Claude context into (default: current directory)",
+@cli.command(
+    name="init-claude",
+    hidden=True,
+    context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
 )
-def init_claude(target_dir: str) -> None:
-    """Install AI-assistant context for operating this abkit project.
-
-    Writes (idempotently) a managed block into CLAUDE.md, the reference rules
-    under .claude/rules/ab-analysis-kit/, and the abk-* skills under
-    .claude/skills/. Re-run after upgrading abkit to refresh the context.
-    """
-    from abkit.cli.commands.init_claude import run_init_claude
-
-    run_init_claude(target_dir)
+@click.pass_context
+def init_claude(ctx: click.Context) -> None:
+    """Removed: connect your agent to ``abk mcp`` instead."""
+    click.echo(INIT_CLAUDE_REMOVED, err=True)
+    ctx.exit(2)
 
 
 @cli.command()
@@ -627,6 +635,12 @@ def clean(
         "required with several projects; never / or the home directory)"
     ),
 )
+@click.option(
+    "--print-config",
+    is_flag=True,
+    default=False,
+    help="Print the mcpServers entry that starts this server (absolute paths) and exit",
+)
 def mcp(
     projects: tuple[str, ...],
     select: tuple[str, ...],
@@ -634,15 +648,21 @@ def mcp(
     profile: str | None,
     expose_sql: bool,
     files_root: str | None,
+    print_config: bool,
 ) -> None:
-    """Serve abkit projects to an agent over MCP (stdio, read-only).
+    """Serve abkit projects, and the abkit guides, to any agent over MCP (stdio, read-only).
 
     Register it with your agent as a stdio server running `abk mcp` (add
-    `--project <path>` to serve a project other than the cwd's). It needs the
-    serve extra: pip install 'ab-analysis-kit[serve]'.
+    `--project <path>` to serve a project other than the cwd's); `abk mcp
+    --print-config` prints the entry. Outside a project it still starts: the
+    guides work and the project tools say how to open one. It needs the serve
+    extra: pip install 'ab-analysis-kit[serve]'.
     """
-    from abkit.cli.commands.mcp import run_mcp
+    from abkit.cli.commands.mcp import print_mcp_config, run_mcp
 
+    if print_config:
+        print_mcp_config(projects, select, exclude, profile, expose_sql, files_root)
+        return
     run_mcp(projects, select, exclude, profile, expose_sql, files_root)
 
 

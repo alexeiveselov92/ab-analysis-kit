@@ -292,11 +292,12 @@ jobs:
         # then keep this non-blocking so the numeric hot paths aren't rushed.
         continue-on-error: true
 
-      - name: Wheel ships the committed bundles + init-claude assets
+      - name: Wheel ships the committed bundles + agent guides
         # the real packaging gate (WP3 review finding): the source-tree tests
-        # cannot catch a wheel that silently drops package-data. WP9 extends it
-        # to the `abk init-claude` payload — the highest-risk packaging miss,
-        # since a bad wheel cannot be re-uploaded under the same version.
+        # cannot catch a wheel that silently drops package-data. It covers the
+        # agent guides `abk mcp` serves (they replaced the `abk init-claude`
+        # payload) — the highest-risk packaging miss, since a bad wheel cannot
+        # be re-uploaded under the same version.
         run: |
           pip wheel --no-deps -w /tmp/wheelhouse .
           python - <<'EOF'
@@ -315,18 +316,15 @@ jobs:
               "abkit/serve/assets/platform.js",
           ):
               assert bundle in names, f"wheel is missing {bundle}"
-          # every `abk init-claude` asset (CLAUDE.section + rules + skills). Derived
-          # from the source tree so a NEW or removed asset is caught automatically
-          # (package-data ships `assets/**/*.md`; the whole claude tree is Markdown).
-          claude_assets = sorted(
-              p.as_posix() for p in pathlib.Path("abkit/cli/assets/claude").rglob("*.md")
-          )
-          assert claude_assets, "no init-claude assets in the source tree — check the path"
-          missing = [p for p in claude_assets if p not in names]
-          assert not missing, f"wheel is missing init-claude assets: {missing}"
+          # every agent guide (instructions + guides + workflows). Derived from
+          # the source tree so a NEW or removed guide is caught automatically.
+          guides = sorted(p.as_posix() for p in pathlib.Path("abkit/agent").rglob("*.md"))
+          assert guides, "no agent guides in the source tree — check the path"
+          missing = [p for p in guides if p not in names]
+          assert not missing, f"wheel is missing agent guides: {missing}"
           print(
               f"wheel contains the report + explore + dashboard + platform bundles and "
-              f"all {len(claude_assets)} init-claude assets"
+              f"all {len(guides)} agent guides"
           )
           EOF
 
@@ -376,16 +374,18 @@ jobs:
           echo "$pkgver" | grep -qvxF '0.0.1.dev0' || { echo "version is still the placeholder"; exit 1; }
           echo "$ver" | grep -qF "$pkgver" || { echo "abk --version ($ver) != package version ($pkgver)"; exit 1; }
 
-          # 2) init-claude materializes the managed CLAUDE.md block + the 9
-          #    operator rules + the 8 skills FROM THE INSTALLED WHEEL (this is the
-          #    importlib.resources read the source tests cannot cover)
-          work=$(mktemp -d)
-          /tmp/smoke/bin/abk init-claude -d "$work"
-          grep -q 'BEGIN ab-analysis-kit' "$work/CLAUDE.md" \
-            || { echo "managed CLAUDE.md block missing"; exit 1; }
-          rules=$(find "$work/.claude/rules/ab-analysis-kit" -name '*.md' | wc -l)
-          [ "$rules" -eq 9 ] || { echo "expected 9 operator rules, found $rules"; exit 1; }
-          skills=$(find "$work/.claude/skills" -name 'SKILL.md' | wc -l)
-          [ "$skills" -eq 8 ] || { echo "expected 8 skills, found $skills"; exit 1; }
+          # 2) the agent guides `abk mcp` serves load FROM THE INSTALLED WHEEL —
+          #    9 guides + 8 workflows (the importlib.resources read the source
+          #    tests cannot cover) — and `abk mcp --print-config` answers without
+          #    the serve extra
+          /tmp/smoke/bin/python - <<'PY'
+          from abkit import agent
+          kinds = [g.kind for g in agent.load_guides().values()]
+          assert kinds.count("guide") == 9, kinds
+          assert kinds.count("workflow") == 8, kinds
+          assert "list_guides" in agent.instructions()
+          PY
+          (cd "$(mktemp -d)" && /tmp/smoke/bin/abk mcp --print-config | grep -q '"mcpServers"') \
+            || { echo "abk mcp --print-config failed"; exit 1; }
 
-          echo "pip install DoD smoke passed: version + init-claude assets resolve from the installed wheel"
+          echo "pip install DoD smoke passed: version + agent guides resolve from the installed wheel"

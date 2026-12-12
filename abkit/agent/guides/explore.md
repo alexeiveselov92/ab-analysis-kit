@@ -1,3 +1,8 @@
+---
+summary: >-
+  The `abk explore` cockpit: tune a method on the real series, the calibration chip, Apply.
+---
+
 # abkit — the explore cockpit (`abk explore`)
 
 The interactive, chart-first **cockpit** for tuning an experiment's compute
@@ -153,6 +158,4 @@ serve normally to tune.
   not trustworthy — the flag rides on the windshield; fix the assignment first.
 - **One experiment at a time.** For the project-wide view — one row per
   experiment, with a button that launches this cockpit — use `abk dashboard`
-  (`cli.md`). It tunes nothing itself.
-
-> Installed by `abk init-claude`; tracks the installed abkit version.
+  ({{guide:cli}}). It tunes nothing itself.

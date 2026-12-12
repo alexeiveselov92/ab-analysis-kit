@@ -1,3 +1,8 @@
+---
+summary: >-
+  The A/A false-positive and power matrix (`abk validate`): what it measures and how to read it.
+---
+
 # The A/A false-positive matrix (`abk validate`)
 
 `abk validate` answers one question: **is this method actually calibrated on *this*
@@ -245,5 +250,3 @@ A/A is the expensive corner**. So:
   null at any size). The chip's lookup is `(metric, method_config_id, alpha)` and
   knows nothing about the pair, so a green row written by `0.8.0` keeps lighting
   it on numbers measured for a design abkit no longer runs. Nothing warns you.
-
-> Installed by `abk init-claude`. Re-run it after upgrading abkit to refresh this file.

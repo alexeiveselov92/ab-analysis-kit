@@ -1,9 +1,14 @@
+---
+summary: >-
+  An experiment YAML: arms and split, control, window and cadence, comparisons, alpha and correction, guardrails.
+---
+
 # abkit — Experiment configuration (`experiments/*.yml`)
 
 One YAML file per experiment. The **experiment is the primary entity**: it names
 its read-only assignment source, its variants and expected split, the cumulative
 window, the cadence, and a list of `comparisons` that bind reusable **metrics**
-(see `metrics.md`) to statistical **methods** (see `methods.md`). The experiment
+(see {{guide:metrics}}) to statistical **methods** (see {{guide:methods}}). The experiment
 is identified by its `name` field — globally unique across the project, **one
 namespace shared with metrics** (the name is the DB key, not the filename).
 
@@ -185,7 +190,7 @@ Each entry binds one library metric to one method. Rules the validator enforces:
   for regression only; `guardrail_policy` decides whether a regressed guardrail
   blocks a WIN.
 - Each metric may be bound **at most once** per experiment (no duplicates).
-- `method` is `{name, params}` — see `methods.md` for the 12 registered methods and
+- `method` is `{name, params}` — see {{guide:methods}} for the 12 registered methods and
   their params. `method_config_id` is a hash of the method name + its non-default
   **identity** params; `alpha` is post-correction, experiment-level, and never part
   of the identity. **Editing an identity param orphans the prior results series**

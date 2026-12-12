@@ -1,17 +1,6 @@
 ---
-name: abk-explore
-description: >-
-  Interactively tune an experiment's compute method in the browser cockpit: run
-  `abk run` to persist results, open `abk explore --select <exp>`, and guide the
-  user to turn the method's knobs (test type, alpha, CUPED, correction, bootstrap
-  iters) on their **real** cumulative series and watch the effect + CI
-  stabilization recompute live — with the **A/A calibration chip always visible**
-  — then **Apply** the chosen `method_params` back into the experiment YAML in
-  place (validated, prior version archived). Use when the user wants to tune or
-  dial in a method by hand / interactively / in the browser, explore an
-  experiment's results live, compare methods on real data, adjust alpha or turn
-  CUPED on, or be in the loop while deciding a method. This is the primary,
-  hands-on entry point for choosing a compute method.
+summary: >-
+  Tune an experiment's method live in the `abk explore` cockpit and write it back.
 ---
 
 # Tune an experiment's method interactively (the cockpit)
@@ -24,13 +13,13 @@ calibration** chip **recompute live** — through the Python `from_suffstats` pa
 clicks **Apply** to write the chosen `method_params` **back into the experiment
 YAML in place** (validated, with the prior version archived first).
 
-It is the **hands-on umbrella** for choosing a method. **Prefer this skill
+It is the **hands-on umbrella** for choosing a method. **Prefer this workflow
 whenever the user wants to be in the loop** (see, judge, adjust). Your job is to
 **set up the sandbox, open it, and guide the user through it** — they drive the
 chart; you prepare it, explain each control in plain language, and handle the
-follow-up (`abk run` / `abk clean`). This skill is the procedure; for field
-detail read `.claude/rules/ab-analysis-kit/explore.md` (the full `abk explore`
-reference), plus `methods.md` (the knobs) and `validate.md` (the calibration chip).
+follow-up (`abk run` / `abk clean`). This workflow is the procedure; for field
+detail read {{guide:explore}} (the full `abk explore`
+reference), plus {{guide:methods}} (the knobs) and {{guide:validate}} (the calibration chip).
 
 ## Step 0 — An experiment with persisted results (the sandbox)
 
@@ -39,15 +28,15 @@ need an experiment that has run at least once:
 
 - **A project root** contains `abkit_project.yml` and `profiles.yml`. If
   `profiles.yml` is still the `abk init` placeholder, set up the DB first with
-  **`abk-setup-project`**.
+  {{workflow:setup-project}}.
 - **A broken assignment source blocks the cockpit too** (M8): at session-load
   explore re-validates the live assignment SQL (the SRM chip's count source,
   same `build_cohort_backend` factory as `abk run`); a validation failure
   raises a clean error naming the fix — repair the assignment SQL, or set
   `assignment.cohort_copy.enabled: true` to explore the last persisted cohort
   instead of the live source.
-- **No experiment or metric yet?** Hand off to **`abk-new-experiment`** (and
-  **`abk-new-metric`**) to design the config first — never fabricate YAML/SQL here.
+- **No experiment or metric yet?** Hand off to {{workflow:new-experiment}} (and
+  {{workflow:new-metric}}) to design the config first — never fabricate YAML/SQL here.
 - **Compute a series** (more cutoffs ⇒ a richer stabilization curve):
 
   ```bash
@@ -148,7 +137,7 @@ A/A run exists it reads **uncalibrated**.
   greens the chip **in place**, without leaving the page — the fastest way to
   calibrate the exact knobs on screen.
 - For the full matrix (more iterations, power, achieved-MDE, coverage, the peeking
-  curve), hand off to the **`abk-validate`** skill; it persists `_ab_aa_runs` and
+  curve), hand off to {{workflow:validate}}; it persists `_ab_aa_runs` and
   lights this same chip on the next open.
 
 Calibration keys by **(metric, method_config_id, effective alpha)**, so it re-arms
@@ -186,10 +175,10 @@ abk clean --select <exp> --execute  # prune them (add --yes to skip the prompt)
 
 ## When to hand off instead
 
-- **Is it calibrated? / the full A/A matrix** → the **`abk-validate`** skill.
-- **Size it before it launches** (required-N / achievable-MDE / power) → **`abk-plan`**.
-- **No experiment or metric yet** → **`abk-new-experiment`** / **`abk-new-metric`**.
-- **DB not connected** → **`abk-setup-project`**.
+- **Is it calibrated? / the full A/A matrix** → {{workflow:validate}}.
+- **Size it before it launches** (required-N / achievable-MDE / power) → {{workflow:plan}}.
+- **No experiment or metric yet** → {{workflow:new-experiment}} / {{workflow:new-metric}}.
+- **DB not connected** → {{workflow:setup-project}}.
 
 ## Final checklist — verify before declaring done
 

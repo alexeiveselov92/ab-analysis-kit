@@ -114,7 +114,8 @@ python3 -m venv /tmp/verify && /tmp/verify/bin/pip install -q ab-analysis-kit==X
 ```
 
 Check the release's headline capability actually resolves (e.g. `abk ui --help`
-for UI-2, `abk init-claude` for a packaged-asset change).
+for UI-2, `abk mcp --print-config` and `python -c "from abkit import agent; agent.list_guides()"`
+for an agent-guide change).
 
 **The JSON API answers ~1 minute before the `/simple/` index pip reads** — a
 failed install right after a successful publish is propagation lag, not a

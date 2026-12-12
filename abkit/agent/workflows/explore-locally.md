@@ -1,27 +1,19 @@
 ---
-name: abk-explore-locally
-description: >-
-  Break an A/B experiment down in ways nobody pre-registered — by platform,
-  country, a cohort — on this machine, with the team's own method, via `abk
-  export` or the SQL `get_unit_query` returns, then `abkit.local.compare_file` /
-  `compare_segments` (or the MCP tools `query_file_comparison` /
-  `query_file_segments`). Use when the user asks "how did it do on iOS?", "split
-  this by country", "what about new users only?", or wants to recompute an
-  experiment's comparison from a per-unit file. Every number it produces is
-  EXPLORATORY and must never be reported as the experiment's verdict.
+summary: >-
+  Break an experiment down by segments nobody pre-registered, on this machine, with the team's method.
 ---
 
 # Explore an experiment locally (exploratory, never a decision)
 
 The confirmatory answer to "did it work?" is the experiment's **readout** —
-`get_readout`, the HTML report, the dashboard. This skill is for everything
+`get_readout`, the HTML report, the dashboard. This workflow is for everything
 else: a breakdown nobody declared before the experiment started. It computes
 with the **team's method** (the pipeline's own code, not a test you write), on
 this machine, from a per-unit file, and every result says so in fields:
 `exploratory: true`, `decision_valid: false`.
 
 Full guide: the docs' **Exploring locally** page;
-`.claude/rules/ab-analysis-kit/cli.md` has the commands.
+{{guide:cli}} has the commands.
 
 ## Hard rules — read before producing any number
 

@@ -16,8 +16,9 @@ Invoke them by name (`/abk-wp`, …) or let them trigger on the work:
 | `abk-release` | a version cut: bump, cut `[Unreleased]`, **sweep the previous release's status lines**, tag `vX.Y.Z` (that is what publishes), verify from PyPI in a clean venv |
 | `abk-web-bundle` | any `web/src/**` edit — rebuild, commit the artifact in the SAME PR, and the build/CI gates (globals, §4 markers, the `</script` hazard, brand-token lockstep, jsdom) |
 
-They are contributor context and are **not** shipped in the wheel — the
-`abk init-claude` payload for a *user's* project is `abkit/cli/assets/claude/`.
+They are contributor context and are **not** shipped in the wheel — what a
+*user's* agent reads is the agent guides in `abkit/agent/`, served live by
+`abk mcp` (`list_guides` / `get_guide`).
 
 ## Setup
 
@@ -155,22 +156,25 @@ the PR rather than silently diverging.
   cut into a dated section; the Dev Status classifier in `pyproject.toml` current.
 - **The three single-source bodies tell one story**: (a) the user docs `docs/`
   (rendered to the site), (b) the contributor rules `.claude/rules/`, (c) the
-  packaged `init-claude` operator assets `abkit/cli/assets/claude/` (the managed
-  block + 9 rules + 8 skills). The drift gate `tests/docs/test_docs_single_source.py`
-  asserts every packaged operator rule has a published `docs/` home.
+  agent guides `abkit/agent/` (`instructions.md` + 9 guides + 8 workflows, served
+  by `abk mcp`). The drift gate `tests/docs/test_docs_single_source.py` asserts
+  every guide has a published `docs/` home; `tests/agent/test_agent_guides.py`
+  holds the topic set, the cross-references and the no-vendor-words rule.
 - **Packaging DoD**: the built wheel ships `report.js` + `explore.js` +
-  `dashboard.js` (M11) + `platform.js` (m17 APP-8, in `abkit/serve/assets/`) + every `abkit/cli/assets/claude/**` asset, and the
-  `pip install`-smoke job proves `abk --version` + `abk init-claude` resolve from
-  a clean-venv install across Py 3.10/3.11/3.12. `web/` never ships in the wheel.
+  `dashboard.js` (M11) + `platform.js` (m17 APP-8, in `abkit/serve/assets/`) + every `abkit/agent/**/*.md` guide, and the
+  `pip install`-smoke job proves `abk --version`, the guides and
+  `abk mcp --print-config` resolve from a clean-venv install across Py 3.10/3.11/3.12. `web/` never ships in the wheel.
   A new bundle must be added to **two** hand-maintained namelists —
   `.github/workflows/ci.yml` (the wheel gate) and
   `tests/e2e/test_release_readiness.py` (the self-contained-bundles check) —
   neither of which is derived from the build config.
-  The **skill count** is hand-maintained in THREE places: `.github/workflows/ci.yml`
-  (the pip-install smoke), `tests/e2e/test_release_readiness.py` (`SKILL_COUNT`) and
-  `tests/cli/test_init_claude.py` (`SKILL_NAMES`) — a new packaged skill touches all three.
-- Layout to keep in mind when touching a release: `cli/assets/claude/` (init-claude
-  payload), `abkit/notify/` (`abk test-report` channels), `website/` (the Astro site,
+  The **guide and workflow counts** are hand-maintained in THREE places:
+  `.github/workflows/ci.yml` (the pip-install smoke), `tests/e2e/test_release_readiness.py`
+  (`GUIDE_COUNT`/`WORKFLOW_COUNT`) and `tests/agent/test_agent_guides.py` (the topic
+  sets) — a new guide or workflow touches all three, and a new workflow needs its
+  prompt in `abkit/mcp/knowledge.WORKFLOW_PROMPTS`.
+- Layout to keep in mind when touching a release: `abkit/agent/` (the agent
+  guides), `abkit/notify/` (`abk test-report` channels), `website/` (the Astro site,
   auto-redeploys on `website/**` push to `main`).
 - Website sync (`abkit.pipelab.dev`) is automatic on `website/**` merge to `main`.
 - PyPI publish is **tag-triggered** by CI (`publish.yml`, OIDC trusted-publisher);

@@ -13,12 +13,12 @@ matrix; WP9). Together they are the ``pip install ab-analysis-kit`` DoD:
 
 Journey: ``abk --version`` (the real, non-placeholder release version) → ``abk
 init`` → ``abk run --select <example>`` yields a real ``_ab_results`` row →
-``abk run --report`` bakes a self-contained, zero-network readout → ``abk
-init-claude -d <tmp>`` materializes the managed ``CLAUDE.md`` block + the 9
-operator rules + the 7 skills → the committed report/explore/dashboard bundles
-are self-contained. Fully offline (no wheel build, no network); no Docker. The
-*wheel packaging* DoD — that a built wheel ships every bundle + ``init-claude``
-asset and resolves in a clean venv — is owned authoritatively by CI's dedicated
+``abk run --report`` bakes a self-contained, zero-network readout → the agent
+guides ``abk mcp`` serves (9 guides + 8 workflows) load, and the removed ``abk
+init-claude`` writes nothing and points at ``abk mcp`` → the committed
+report/explore/dashboard bundles are self-contained. Fully offline (no wheel
+build, no network); no Docker. The *wheel packaging* DoD — that a built wheel
+ships every bundle + agent guide and resolves in a clean venv — is owned authoritatively by CI's dedicated
 ``lint`` wheel-namelist gate and the ``install-smoke`` job (across the Python
 matrix); this e2e is the deterministic behavioral complement.
 """
@@ -38,10 +38,10 @@ from abkit.cli.main import cli
 
 runner = CliRunner()
 
-# The shipped operator-rule and skill sets (kept in lockstep with
-# tests/cli/test_init_claude.py and the CI install-smoke job).
-RULE_COUNT = 9
-SKILL_COUNT = 8
+# The shipped agent guides and workflows (kept in lockstep with
+# tests/agent/test_agent_guides.py and the CI install-smoke job).
+GUIDE_COUNT = 9
+WORKFLOW_COUNT = 8
 
 
 @pytest.fixture
@@ -121,28 +121,21 @@ class TestReleaseJourney:
         assert first == second
 
 
-class TestInitClaudeMaterializes:
-    def test_managed_block_rules_and_skills(self, tmp_path):
-        """abk init-claude writes the managed block + 9 rules + 7 skills."""
-        result = runner.invoke(cli, ["init-claude", "--target-dir", str(tmp_path)])
-        assert result.exit_code == 0, result.output
+class TestAgentGuidesShip:
+    def test_the_guides_and_workflows_load(self):
+        """The agent guides ``abk mcp`` serves load from the package."""
+        from abkit import agent
 
-        claude_md = (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
-        assert "<!-- BEGIN ab-analysis-kit" in claude_md
-        assert "<!-- END ab-analysis-kit -->" in claude_md
+        kinds = [g.kind for g in agent.load_guides().values()]
+        assert kinds.count("guide") == GUIDE_COUNT
+        assert kinds.count("workflow") == WORKFLOW_COUNT
 
-        rules = list((tmp_path / ".claude" / "rules" / "ab-analysis-kit").glob("*.md"))
-        assert len(rules) == RULE_COUNT, f"expected {RULE_COUNT} rules, found {len(rules)}"
-        skills = list((tmp_path / ".claude" / "skills").glob("*/SKILL.md"))
-        assert len(skills) == SKILL_COUNT, f"expected {SKILL_COUNT} skills, found {len(skills)}"
-
-    def test_init_claude_is_idempotent(self, tmp_path):
-        """A re-run changes nothing (safe to re-scaffold)."""
-        assert runner.invoke(cli, ["init-claude", "-d", str(tmp_path)]).exit_code == 0
-        before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
-        assert runner.invoke(cli, ["init-claude", "-d", str(tmp_path)]).exit_code == 0
-        after = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
-        assert before == after
+    def test_init_claude_writes_nothing_and_points_at_mcp(self, tmp_path):
+        """The removed command exits 2, writes nothing, and names ``abk mcp``."""
+        result = runner.invoke(cli, ["init-claude", "-d", str(tmp_path / "x")])
+        assert result.exit_code == 2
+        assert "abk mcp" in result.output and "was removed" in result.output
+        assert not (tmp_path / "x").exists()
 
 
 class TestBundlesAreSelfContained:
