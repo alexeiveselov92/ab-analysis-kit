@@ -219,12 +219,44 @@ TOOLS: tuple[ToolDecl, ...] = (
         BOTH,
     ),
     ToolDecl(
+        "list_audiences",
+        "The project's audience library — who a change can reach (audiences/: one "
+        "row per person with the time they entered): name, description, owner, tags "
+        "and which experiments are planned on each. An audience is what makes a plan "
+        "about the right people; without one a plan reads everyone the metric "
+        "sees." + _PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
+        "get_audience",
+        "One audience's definition. Its SQL is included only when the server exposes "
+        "SQL." + _PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
+        "query_audience_inflow",
+        "How many people entered an audience, day by day, over the `days` (default "
+        "28) before today in `timezone`: distinct people, new per day (each person "
+        "counted once, on their first day — so day 1 is the stock of regulars) and "
+        "the steady daily inflow. One aggregate query; nothing is written." + _PROJECT,
+        True,
+        "reader",
+        BOTH,
+        warehouse_cost=True,
+    ),
+    ToolDecl(
         "plan_experiment",
         "Pre-launch sizing of an EXISTING experiment, as data: per comparison the "
         "required units per control arm and across all arms, the achievable MDE, "
         "days to the required N at the arrival rate, and `fits_horizon`. Baselines "
         "come from persisted rows, `baselines` overrides "
-        "({metric: {mean, std, n} | {prop, n}}), or `from_history` (e.g. '14d'). "
+        "({metric: {mean, std, n} | {prop, n}}), or `from_history` (e.g. '14d'); "
+        "with `from_history`, `audience` reads it for that audience (default: the "
+        "experiment's own) and `traffic_share` scales the traffic. "
         "Nothing is written." + _PROJECT,
         True,
         "reader",
@@ -236,7 +268,12 @@ TOOLS: tuple[ToolDecl, ...] = (
         "Plan an experiment that does NOT exist yet, from a draft: variants (+ "
         "split, control), timezone, start_ts, duration_days, comparisons ([{metric, "
         "is_main_metric, method?}] — a missing method comes from the project's "
-        "method_defaults), and EITHER traffic_per_day OR from_history: true. "
+        "method_defaults), and EITHER traffic_per_day OR from_history: true. Give "
+        "`audience` (from list_audiences) to plan on the people the change reaches: "
+        "the baseline is theirs, measured from each one's entry, and the run time "
+        "follows their measured daily inflow; `traffic_share` (0-1] is the part of "
+        "them the change reaches. Without an audience the plan reads everyone the "
+        "metric sees — a rough upper bound. "
         "Returns the plan and the experiment YAML with the assignment query left "
         "as a placeholder to fill in. Nothing is written." + _PROJECT,
         True,

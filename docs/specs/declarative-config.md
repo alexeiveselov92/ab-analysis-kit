@@ -165,6 +165,32 @@ An explicit `columns.covariate` role (a covariate column the author computes
 in their own SQL, e.g. a snapshot) takes precedence and skips the second
 render.
 
+## 3a. Audience YAML (planning only — `0.13.0`)
+
+```yaml
+# audiences/paywall_android.yml
+name: paywall_android           # its own namespace (not the experiment+metric one)
+description: Opened the paywall in the Android app
+owner: growth
+tags: [paywall, android]
+sql: |                          # or query_file: (inside the project)
+  SELECT user_id AS unit_id, min(event_time) AS entry_ts
+  FROM {{ data_database }}.events
+  WHERE event = 'paywall_open'
+    AND event_time >= '{{ ab_start_ts }}' AND event_time < '{{ ab_end_ts }}'
+  GROUP BY user_id
+```
+
+Columns `unit_id`, `entry_ts`; several rows per unit allowed (the earliest counts).
+Built-ins: `data_database`, `ab_start_ts`, `ab_end_ts` (half-open), `ab_start_date`,
+`ab_end_date` (the window's first and last calendar day), `ab_dialect` — anything else is
+a StrictUndefined error. Discovered under `paths.audiences` (default `audiences/`, may be
+absent); a file that does not parse is reported and left out, a name defined twice is
+refused for both files. An experiment names one with `audience: <name>` — planning
+metadata only (no `method_config_id`, no state identity, no catalog column); level 2
+refuses a name the library lacks. Contract: [cli-and-dx.md](cli-and-dx.md) "Audiences for
+planning".
+
 ## 4. The packaged assignment macro (must-fix: no leaked boilerplate)
 
 The legacy system factored cohort/window/dedup into `exp_users_macros.jinja`. abkit

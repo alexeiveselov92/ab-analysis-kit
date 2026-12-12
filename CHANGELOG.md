@@ -13,6 +13,45 @@ number change).
 
 ## [Unreleased]
 
+Audiences for planning: a pre-launch plan can now measure the people a change
+reaches instead of everyone a metric sees. No statistical number moved — the
+sizing formulas are untouched; an audience changes which people the moments
+and the traffic are read for.
+
+### Added
+
+- **Audiences** (`audiences/<name>.yml`, `paths.audiences`): a YAML + SQL file
+  returning `unit_id` and `entry_ts` — who qualifies and when they first did.
+  An experiment names one with the new optional `audience:` field (planning
+  metadata: no hash, no table column). Level-2 validation refuses an unknown
+  name; a broken audience file is reported and left out, never fatal.
+- **`abk plan --audience NAME|all`** (with `--from-history`) reads the history
+  for the audience: the audience is joined where the assignment would be, so
+  each metric counts from each person's first entry; traffic is the audience's
+  day-by-day inflow (returning people count once, day one's stock of regulars
+  is not taken as a daily rate, and each metric counts only the entrants it
+  has rows for, as required-N does); a CUPED comparison is sized on the covariate
+  correlation from the pre-period, where the population read used raw
+  variance. The warehouse returns aggregates only. `--traffic-share` scales
+  the inflow to the part of the audience the change reaches (refused where it
+  would change nothing: without an audience, or beside `--arrival-rate`). An
+  unknown audience is refused, never replaced by the population. The JSON
+  gains `runtime.inflow`.
+- **`abk audience list`** (no warehouse) and **`abk audience check NAME
+  [--days 28]`** (one aggregate query: people entering per day).
+- **Drafts**: `DraftExperiment.audience` (implies `from_history`) and
+  `traffic_share` (also scales the population traffic when no audience is
+  named; not beside `traffic_per_day`).
+- **MCP**: `list_audiences`, `get_audience` (SQL only with `--expose-sql`),
+  `query_audience_inflow`; `plan_experiment` takes `audience` and
+  `traffic_share`, `plan_draft` an `audience`.
+- **`abk serve`**: `GET /api/v1/projects/{p}/audiences[/{a}[/inflow]]`;
+  `audience`/`share` on the plan routes. The web's Plan page asks "Who does
+  the change reach?" — an audience, or "All users of the metric", marked as a
+  rough estimate beside the share of them the change reaches — and Metrics
+  gains an Audiences view: the people entering each day, the experiments
+  planned on it, its definition, "Plan on this audience".
+
 ## [0.12.0] - 2026-12-12
 
 An interstitial between M18 and M15: the hosted web is redesigned around how

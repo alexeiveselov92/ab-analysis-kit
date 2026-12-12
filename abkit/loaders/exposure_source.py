@@ -307,6 +307,47 @@ def build_population_backend(
     return RecomputeBackend(manager, experiment, exposures_table=TABLE_EXPOSURES)
 
 
+def build_audience_backend(
+    manager: BaseDatabaseManager,
+    experiment: ExperimentConfig,
+    rendered_audience_sql: str,
+) -> RecomputeBackend:
+    """A backend whose cohort is an AUDIENCE (the audience plan), built here on purpose.
+
+    The second cohort-free exception beside :func:`build_population_backend`,
+    and the more faithful one: the audience is put where a running
+    experiment's assignment goes — the direct-mode ``ab_cohort_source``
+    subquery — shaped as an assignment (``<unit_key>``, ``variant``,
+    ``exposure_ts``) with every unit under :data:`POPULATION_VARIANT` and its
+    FIRST ``entry_ts`` as the exposure. The packaged macro then joins it like a
+    cohort and keeps the ``event_time >= exposure_ts`` filter, so each metric is
+    measured for exactly these people from the moment each of them entered —
+    what the experiment itself will measure — with no edit to the metric.
+    """
+    from abkit.compute.recompute_backend import RecomputeBackend, dialect_of
+    from abkit.loaders.query_template import POPULATION_VARIANT, as_derived_table
+
+    # The macro compares the cohort's unit with the fact table's unit CAST TO A
+    # STRING (the persisted cohort stores strings), so the audience's unit is
+    # cast the same way — an integer id must not meet a string on ClickHouse.
+    dialect = dialect_of(manager)
+    unit = {
+        "clickhouse": "toString(unit_id)",
+        "postgres": "CAST(unit_id AS TEXT)",
+    }.get(dialect, "CAST(unit_id AS CHAR)")
+    source = (
+        f"SELECT {unit} AS {experiment.unit_key}, '{POPULATION_VARIANT}' AS variant, "
+        f"entry_ts AS exposure_ts FROM {as_derived_table(rendered_audience_sql, '_abk_aud')}"
+    )
+    return RecomputeBackend(
+        manager,
+        experiment,
+        exposures_table=TABLE_EXPOSURES,
+        direct_source_sql=source,
+        has_stratum=False,
+    )
+
+
 def build_cohort_backend(
     manager: BaseDatabaseManager,
     experiment: ExperimentConfig,

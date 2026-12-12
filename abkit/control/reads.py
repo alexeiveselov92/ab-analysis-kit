@@ -426,6 +426,108 @@ def query_metric_history(handle: ProjectHandle, name: str) -> dict[str, Any]:
     )
 
 
+# ── audiences ───────────────────────────────────────────────────────────────
+
+
+def list_audiences(handle: ProjectHandle) -> dict[str, Any]:
+    """The audience library: who a change can reach, and which experiments use each."""
+    used: dict[str, list[str]] = {}
+    for _path, experiment in handle.served_experiments():
+        name = getattr(experiment, "audience", None)
+        if name:
+            used.setdefault(name, []).append(experiment.name)
+    audiences = [
+        _audience_summary(audience, used.get(audience.name, []))
+        for audience in handle.audiences.values()
+    ]
+    audiences.sort(key=lambda a: a["name"])
+    problems = list(handle.audience_problems)
+    if not handle.errors_exposed:
+        problems = [problem.split(":", 1)[0] for problem in problems]
+    return to_jsonable(
+        {
+            "count": len(audiences),
+            "audiences": audiences,
+            "problems": problems,
+            "note": (
+                "An audience is who a change reaches (unit_id + entry_ts per row). "
+                "Plan on one with plan_draft's `audience`; read its daily inflow with "
+                "query_audience_inflow."
+            ),
+        }
+    )
+
+
+def get_audience(handle: ProjectHandle, name: str) -> dict[str, Any]:
+    """One audience. Its SQL is included only when the door exposes SQL."""
+    audience = handle.audiences.get(name)
+    if audience is None:
+        raise NotFoundError(f"unknown audience {name!r}")
+    used = [
+        experiment.name
+        for _path, experiment in handle.served_experiments()
+        if getattr(experiment, "audience", None) == name
+    ]
+    summary = _audience_summary(audience, used)
+    if handle.expose_sql:
+        try:
+            summary["sql"] = audience.get_query_text(handle.project_root)
+        except Exception as exc:  # noqa: BLE001 — a missing file is the audience's
+            summary["sql"] = None
+            summary["sql_error"] = type(exc).__name__
+    return to_jsonable(summary)
+
+
+def query_audience_inflow(
+    handle: ProjectHandle, name: str, *, days: int = 28, timezone: str = "UTC"
+) -> dict[str, Any]:
+    """Who entered the audience, day by day, over the *days* before today."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    from abkit.planning.audience import audience_inflow
+
+    audience = handle.audiences.get(name)
+    if audience is None:
+        raise NotFoundError(f"unknown audience {name!r}")
+    if not 1 <= days <= 366:
+        raise InvalidRequestError("days must be between 1 and 366 (argument: days)")
+    limit = (handle.plan_limits.max_history_days if handle.plan_limits else None) or None
+    if limit is not None and days > limit:
+        raise InvalidRequestError(
+            f"{days} days is longer than this server's {limit}-day history limit "
+            "(argument: days)"
+        )
+    try:
+        zone = ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise InvalidRequestError(f"unknown timezone {timezone!r} (argument: timezone)") from exc
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
+        try:
+            reply = audience_inflow(
+                audience,
+                handle.project_root,
+                _manager(slot),
+                end_day=datetime.now(zone).date(),
+                days=days,
+                timezone=timezone,
+            )
+        except Exception as exc:  # noqa: BLE001 — the author's SQL failed in the warehouse
+            detail = str(exc) if handle.errors_exposed else type(exc).__name__
+            raise InvalidRequestError(f"audience {name!r} failed: {detail}") from exc
+    return to_jsonable(reply)
+
+
+def _audience_summary(audience: Any, used_by: list[str]) -> dict[str, Any]:
+    return {
+        "name": audience.name,
+        "description": audience.description,
+        "owner": audience.owner,
+        "tags": list(audience.tags or []),
+        "used_by": sorted(used_by),
+    }
+
+
 def _metric_summary(handle: ProjectHandle, metric: Any) -> dict[str, Any]:
     columns = {
         role: getattr(metric.columns, role, None)
@@ -471,6 +573,7 @@ def plan_experiment(handle: ProjectHandle, name: str, **options: Any) -> dict[st
             manager=_manager(slot),
             options=PlanOptions(**options),
             limits=_limits(handle),
+            audiences_by_name=handle.audiences,
         )
     return to_jsonable(result.to_dict())
 
@@ -502,6 +605,7 @@ def plan_draft(
             manager=_manager(slot),
             options=PlanOptions(**options),
             limits=_limits(handle),
+            audiences_by_name=handle.audiences,
         )
     out = result.to_dict()
     if curve:
@@ -531,6 +635,7 @@ def plan_metric_candidates(
             manager=_manager(slot),
             power=power,
             limits=_limits(handle),
+            audiences_by_name=handle.audiences,
         )
     return to_jsonable(result.to_dict())
 
@@ -559,6 +664,8 @@ _ARGUMENT_NAMES = {
     "--baseline": "baselines",
     "--from-history": "from_history",
     "--metric": "metric",
+    "--audience": "audience",
+    "--traffic-share": "traffic_share",
     "candidates": "metrics",
 }
 

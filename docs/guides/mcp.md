@@ -80,8 +80,10 @@ workflows as prompts, for clients that list them.
 | `get_calibration` | Whether each comparison is calibrated by an `abk validate` run at its alpha. |
 | `list_metrics` / `get_metric` | The metric library (SQL only with `--expose-sql`). |
 | `query_metric_history` | One metric across every experiment that measures it: each control pair's latest effect + interval, and the verdict where the metric is main. |
-| `plan_experiment` | `abk plan --json` for one experiment ([Planning](plan.md)). |
-| `plan_draft` | Plan an experiment that does not exist yet; returns the YAML with the assignment to fill in. |
+| `list_audiences` / `get_audience` | The audience library — who a change reaches, with the experiments that name each one (SQL only with `--expose-sql`). |
+| `query_audience_inflow` | People entering one audience for the first time, day by day, over recent history (one aggregate query; counts against the plan budget when hosted). |
+| `plan_experiment` | `abk plan --json` for one experiment ([Planning](plan.md)); `audience` / `traffic_share` plan on an audience. |
+| `plan_draft` | Plan an experiment that does not exist yet; returns the YAML with the assignment to fill in. Name an `audience` to read the people the change reaches instead of everyone the metric sees. |
 | `plan_metric_candidates` | Rank candidate primary metrics by detectable effect. |
 | `get_method_settings` | The team's resolved method for one comparison (method, params, effective alpha, pairs, `min_units_per_arm`). Unsigned here: only a server with a key signs. |
 | `get_settings_check` | Whether settings + signature are the server's, unaltered (`null` with no key). |

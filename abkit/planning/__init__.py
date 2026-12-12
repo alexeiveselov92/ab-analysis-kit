@@ -32,6 +32,7 @@ from abkit.planning.plan import (
     validate_plan_inputs,
 )
 from abkit.planning.sizing import (
+    ArrivalCurve,
     AsnResult,
     BaselineMoments,
     ComparisonPlan,
@@ -56,6 +57,7 @@ __all__ = [
     "PlanLimits",
     "PlanOptions",
     "PlanningError",
+    "ArrivalCurve",
     "RuntimePlan",
     "SizingResult",
     "asn_for",

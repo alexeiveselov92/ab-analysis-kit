@@ -20,6 +20,11 @@ Reads (GET)::
     GET /api/v1/projects/{p}/experiments/{e}/source            get_experiment_source *
     GET /api/v1/projects/{p}/metrics                           list_metrics
     GET /api/v1/projects/{p}/metrics/{m}                       get_metric
+    GET /api/v1/projects/{p}/metrics/{m}/history               query_metric_history
+    GET /api/v1/projects/{p}/audiences                         list_audiences
+    GET /api/v1/projects/{p}/audiences/{a}                     get_audience
+    GET /api/v1/projects/{p}/audiences/{a}/inflow?days=        query_audience_inflow
+    GET /api/v1/projects/{p}/plan?metric=…&audience=&share=    plan_draft (the web form)
     GET /api/v1/projects/{p}/jobs?limit=                       list_jobs *
     GET /api/v1/projects/{p}/jobs/{id}                         get_job *
     GET /api/v1/projects/{p}/jobs/{id}/log?offset=             the drawer's log *
@@ -206,6 +211,8 @@ _ROUTES: tuple[_Route, ...] = (
             ("alpha", "float", None),
             ("from_history", "str", None),
             ("arrival_rate", "float", None),
+            ("audience", "str", None),
+            ("traffic_share", "float", None),
         ),
         lambda c: reads.plan_experiment(c.handle, c.args["experiment"], **c.params),
         "plan_experiment",
@@ -230,6 +237,22 @@ _ROUTES: tuple[_Route, ...] = (
         lambda c: reads.query_metric_history(c.handle, c.args["metric"]),
         "query_metric_history",
     ),
+    _Route((*_P, "audiences"), (), lambda c: reads.list_audiences(c.handle), "list_audiences"),
+    _Route(
+        (*_P, "audiences", "{audience}"),
+        (),
+        lambda c: reads.get_audience(c.handle, c.args["audience"]),
+        "get_audience",
+    ),
+    _Route(
+        (*_P, "audiences", "{audience}", "inflow"),
+        (("days", "int", 28), ("timezone", "str", "UTC")),
+        lambda c: reads.query_audience_inflow(
+            c.handle, c.args["audience"], days=c.params["days"], timezone=c.params["timezone"]
+        ),
+        "query_audience_inflow",
+        warehouse_cost=True,
+    ),
     _Route(
         (*_P, "plan"),
         (
@@ -242,6 +265,8 @@ _ROUTES: tuple[_Route, ...] = (
             ("power", "float", None),
             ("alpha", "float", None),
             ("traffic", "float", None),
+            ("audience", "str", None),
+            ("share", "float", None),
         ),
         lambda c: _plan_draft(c.handle, c.params),
         "plan_draft",
@@ -455,6 +480,12 @@ def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
     }
     if params["traffic"] is not None:
         draft["traffic_per_day"] = params["traffic"]
+    if params["audience"] is not None:
+        draft["audience"] = params["audience"]
+    if params["share"] is not None and params["traffic"] is None:
+        # A typed traffic is already the reached traffic; the share scales only
+        # what history supplies (the draft refuses the pair).
+        draft["traffic_share"] = params["share"]
     return reads.plan_draft(
         handle,
         draft,

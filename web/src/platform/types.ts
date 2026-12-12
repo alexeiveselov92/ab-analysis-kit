@@ -182,6 +182,32 @@ export interface MetricHistory {
   experiments: HistoryEntry[];
 }
 
+export interface AudienceSummary {
+  name: string;
+  description: string | null;
+  owner: string | null;
+  tags: string[];
+  used_by: string[];
+  sql?: string | null;
+}
+
+export interface AudienceList {
+  count: number;
+  audiences: AudienceSummary[];
+  problems: string[];
+}
+
+export interface AudienceInflow {
+  audience: string;
+  timezone: string;
+  start_day: string;
+  end_day: string;
+  units: number;
+  days: Array<{ day: string; new: number; cumulative: number }>;
+  new_per_day: number;
+  note: string;
+}
+
 /** One slider stop: the run time at another target, the line's own solve (`plan.tradeoff_curve`). */
 export interface PlanCurvePoint {
   mde: number;
@@ -204,6 +230,7 @@ export interface PlanComparison {
     rate_source: string | null;
     days_to_required_n: number | string | null;
     horizon_days: number | null;
+    inflow?: { cumulative_control: Array<number | null>; tail_rate_control: number | null; source: string } | null;
   } | null;
   notes: string[];
   curve?: PlanCurvePoint[];

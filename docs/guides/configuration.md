@@ -29,6 +29,7 @@ my_ab_project/
   profiles.yml          # database connections
   experiments/          # one experiment YAML per file (the primary entity)
   metrics/              # the reusable metric library (YAML + SQL)
+  audiences/            # optional — who a change reaches, for planning (YAML + SQL)
   sql/                  # SQL referenced by `query_file:`
 ```
 
@@ -52,6 +53,7 @@ default_profile: dev             # required — a profile name from profiles.yml
 paths:                           # optional — directory names, relative to the project root
   experiments: experiments       # experiment YAMLs (default: experiments)
   metrics: metrics               # metric YAMLs (default: metrics)
+  audiences: audiences           # audience YAMLs for planning (default: audiences; may be absent)
   sql: sql                       # query_file SQL (default: sql)
 
 statistics:                      # project-wide defaults; an experiment overrides any of these
@@ -312,6 +314,12 @@ subdirectory (where `abk explore` archives pre-tune versions) is always excluded
 Every name must be **globally unique across the whole project** — names are
 database keys, and the validator rejects a duplicate, including an experiment and
 a metric that share a name (declarative-config §8).
+
+Audiences (planning only — see [Pre-launch planning](plan.md#audiences--who-the-change-reaches))
+are discovered the same way under `paths.audiences`, in a namespace of their own.
+A file that does not parse is reported and left out rather than failing the
+project, and a name defined twice is refused for both files. An experiment's
+`audience:` must name one of them, or level-2 validation fails.
 
 `abk run` (and `explore`, `validate`, `plan`, `clean`) selects **experiments**
 with `--select` (`abk run` additionally supports `--exclude`), which accept four
