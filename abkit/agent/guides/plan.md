@@ -82,12 +82,23 @@ With an audience the history read (needs `--from-history`):
 - asks the warehouse for aggregates only.
 
 `--audience all` forces the population read; `--traffic-share x` (0–1] is the part
-of the audience the change reaches — refused without an audience (it would change
-nothing) and beside `--arrival-rate`. An unknown audience is refused, never replaced
+of the traffic the change reaches — of the inflow, a forecast or `--arrival-rate`
+(refused only when there is no audience and no stated traffic: it would change
+nothing). An unknown audience is refused, never replaced
 by the population. Before planning on a new audience, `abk audience check <name>`
 (or MCP `query_audience_inflow`) shows its people per day. When no audience fits,
 the plan is a rough upper bound — say so, and offer to draft one (an analyst
 reviews it like any config change).
+
+**When history is not the traffic** — a campaign that brings new people, a new
+market, a mailing, a season — plan on the numbers of people who behave like them
+(an audience; `--history-until DAY` reads a past period such as the previous
+campaign) and state the traffic as a forecast: `--forecast-total N
+--forecast-days K` (or `--arrival-rate` per day). A total answers "enough
+people?": how many must come and how many more are needed. Ask the person for
+the forecast; never invent one. The forecast is saved in the experiment as
+`forecast:` and reused by later plans before launch. A metric measured days
+after entry (day-7 retention) needs those days on top of the run time.
 
 ## Flags
 
@@ -101,7 +112,9 @@ reviews it like any config change).
 | `--baseline <spec>` | Greenfield baseline moments (repeatable; see above). |
 | `--from-history <N d>` | Population baselines from the N whole days before the start (see above). |
 | `--audience <name>` / `all` | Read the history for an audience instead of the population (needs `--from-history`; default: the experiment's `audience:`). |
-| `--traffic-share <x>` | With an audience: the share (0, 1] of it the change reaches. |
+| `--traffic-share <x>` | The share (0, 1] of the traffic — inflow, forecast or `--arrival-rate` — the change reaches. |
+| `--history-until <day>` | Read the history from the N days before this day, not before the start (needs `--from-history`) — e.g. a past campaign. |
+| `--forecast-total <n>` `--forecast-days <k>` [`--forecast-note`] | N people over K days instead of the history's inflow: the plan answers whether they are enough (`people_needed`/`people_short`). |
 | `--arrival-rate <units/day>` | Total units/day across arms, for the **runtime** (days-to-required-N) + always-valid **ASN** estimates. Default: derived read-only from the cohort source — the persisted `_ab_exposures` copy under `assignment.cohort_copy.enabled`, otherwise (the default) a fresh snapshot of the live assignment source re-executed at invocation time (the documented no-copy cost/freshness tradeoff); without arrival data both are skipped. Must be `> 0`. |
 | `--profile` | Profile name (default: `profiles.yml` `default_profile`). |
 

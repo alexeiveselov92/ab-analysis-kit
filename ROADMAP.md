@@ -1293,8 +1293,17 @@ list|check`, three MCP tools, the API routes, the web's "Who does the change
 reach?" picker and Audiences view (mockups in Claude Design first). Contract:
 [cli-and-dx.md](docs/specs/cli-and-dx.md) "Audiences for planning" +
 [declarative-config.md §3a](docs/specs/declarative-config.md). No statistical
-number moved. **Named follow-ups:** a post-launch check that the enrolled
-cohort matches the planned audience; per-audience inflow beside each option of
+number moved. **The traffic forecast (same release, added 2026-12-12):** a
+plan's three parts come from separate places — whose numbers (an audience over
+`--history-until DAY`'s window, e.g. a past campaign), how many people come (as
+in history, or a forecast: per day, or N in total over K days with a reason)
+and the share who see the change; a total answers "enough people? how many
+more?", and the experiment's `forecast:` saves it. Generic by design — a
+purchase is one reason among a market launch, a mailing or a season (the
+owner's call). **Named follow-ups:** a post-launch check that the enrolled
+cohort matches the planned audience AND the saved forecast ("expected 20 000,
+came 14 000"); a metric maturity knob, so a day-7 metric's run time includes
+its days (a note today); per-audience inflow beside each option of
 the Plan picker (one warehouse query each — needs a cache first); a cache of
 audience reads on the server.
 

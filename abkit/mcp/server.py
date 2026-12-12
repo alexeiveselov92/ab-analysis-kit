@@ -302,6 +302,8 @@ def build_server(
         arrival_rate: float | None = None,
         audience: str | None = None,
         traffic_share: float | None = None,
+        forecast: dict[str, Any] | None = None,
+        history_until: str | None = None,
         project: str | None = None,
     ) -> dict[str, Any]:
         return await run(
@@ -318,6 +320,8 @@ def build_server(
                 arrival_rate=arrival_rate,
                 audience=audience,
                 traffic_share=traffic_share,
+                forecast=forecast,
+                history_until=history_until,
             ),
         )
 

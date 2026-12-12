@@ -44,6 +44,7 @@ from abkit.config.experiment_config import (
     ALLOW_UNFILLED_ASSIGNMENT,
     UNFILLED_ASSIGNMENT,
     ExperimentConfig,
+    TrafficForecast,
 )
 from abkit.config.project_config import ProjectConfig
 from abkit.planning.plan import (
@@ -51,6 +52,7 @@ from abkit.planning.plan import (
     PlanLimits,
     PlanningError,
     PlanOptions,
+    _check_history_until,
     _check_ranges,
     history_reader,
     plan_experiment,
@@ -131,8 +133,23 @@ class DraftExperiment(BaseModel):
         gt=0,
         le=1,
         description=(
-            "the share of the audience (or of everyone the metric sees) the change "
-            "reaches, in (0, 1] — scales the traffic history supplies"
+            "the share of the traffic the change reaches, in (0, 1] — of the measured "
+            "inflow, of the forecast, or of traffic_per_day"
+        ),
+    )
+    forecast: TrafficForecast | None = Field(
+        default=None,
+        description=(
+            "how many people will come when history is not the answer (a campaign, a "
+            "new market, a season): per_day, or total over days, with an optional note. "
+            "Saved with the experiment"
+        ),
+    )
+    history_until: date | None = Field(
+        default=None,
+        description=(
+            "'Numbers from': read the history window up to this day instead of up to "
+            "the start — e.g. a past campaign like this one"
         ),
     )
 
@@ -149,16 +166,18 @@ class DraftExperiment(BaseModel):
         if self.audience is not None:
             # An audience IS a history read: there is nothing to plan it on otherwise.
             self.from_history = True
-        if self.traffic_share is not None and self.traffic_per_day is not None:
+        if self.forecast is not None and self.traffic_per_day is not None:
             raise ValueError(
-                "traffic_share scales the traffic history supplies; with traffic_per_day "
-                "given, give the reached traffic itself"
+                "traffic_per_day is a per-day forecast already: give forecast or "
+                "traffic_per_day, not both"
             )
-        if self.traffic_per_day is None and not self.from_history:
+        if self.traffic_per_day is None and self.forecast is None and not self.from_history:
             raise ValueError(
-                "a draft needs traffic_per_day or from_history: true — planning never "
-                "reads an assignment that does not exist yet"
+                "a draft needs traffic_per_day, a forecast or from_history: true — "
+                "planning never reads an assignment that does not exist yet"
             )
+        if self.history_until is not None and not self.from_history:
+            raise ValueError("history_until says where the history window ends: it needs history")
         return self
 
     @property
@@ -202,6 +221,11 @@ class DraftExperiment(BaseModel):
             "assignment": assignment,
             "contrasts": self.contrasts,
             **({"audience": self.audience} if self.audience is not None else {}),
+            **(
+                {"forecast": self.forecast.model_dump(exclude_none=True)}
+                if self.forecast is not None
+                else {}
+            ),
             "comparisons": comparisons,
         }
         if self.data_lag is not None:
@@ -343,18 +367,30 @@ def plan_draft(
     notes: list[str] = []
     from_history = f"{draft.duration_days}d" if draft.from_history else None
     history: Any = None
-    if options.arrival_rate is not None and draft.traffic_share is not None:
+    until = options.history_until or draft.history_until
+    if until is not None:
+        _check_history_until(until)
+    if options.forecast is not None and options.arrival_rate is not None:
         raise PlanningError(
-            "traffic_share scales a measured inflow; with arrival_rate state the reached "
-            "traffic itself",
-            param_hint="traffic_share",
+            "arrival_rate is a per-day forecast already: give one traffic figure",
+            param_hint="arrival_rate",
         )
+    # An override wins over the draft, exactly as on an experiment's plan.
+    forecast = options.forecast or (draft.forecast if options.arrival_rate is None else None)
     if options.arrival_rate is not None:
         rate: float | None = options.arrival_rate
         rate_source = options.arrival_rate_source
+    elif forecast is not None:
+        rate, rate_source = None, None
     else:
         rate = draft.traffic_per_day
         rate_source = None if rate is None else f"traffic {rate:g}/day (as given)"
+    share_applied = False
+    period = (
+        f"the {draft.duration_days} days before the start"
+        if until is None
+        else f"the {draft.duration_days} days before {until.isoformat()}"
+    )
     if draft.from_history:
         if limits is not None and limits.max_history_days is not None:
             if draft.duration_days > limits.max_history_days:
@@ -375,27 +411,28 @@ def plan_draft(
             f"{draft.duration_days}d",
             audience=audience,
             expose_errors=limits is None or limits.expose_errors,
+            until=until,
         )
         share = draft.traffic_share or 1.0
         if audience is not None:
-            if rate is None:
+            if rate is None and forecast is None:
                 notes.append(
                     f"traffic is the audience's measured inflow: the people who entered "
-                    f"'{audience.name}' day by day over the {draft.duration_days} days "
-                    "before the start, so someone who comes back is counted once"
+                    f"'{audience.name}' day by day over {period}, so someone who comes "
+                    "back is counted once"
                     + ("" if share == 1.0 else f", times the {share:.0%} the change reaches")
                 )
         else:
-            if rate is None:
-                rate, rate_source = _history_traffic(experiment, draft, history)
+            if rate is None and forecast is None:
+                rate, rate_source = _history_traffic(experiment, draft, history, period)
                 if share != 1.0:
                     rate *= share
                     rate_source = f"{rate_source} × {share:.0%} reached"
+                    share_applied = True
                 notes.append(
                     f"traffic is the distinct units in the main metric's population over "
-                    f"the {draft.duration_days} days before the start, divided by "
-                    f"{draft.duration_days} — an UPPER bound on exposure, and only because "
-                    "the window equals the planned duration"
+                    f"{period}, divided by {draft.duration_days} — an UPPER bound on "
+                    "exposure, and only because the window equals the planned duration"
                     + ("" if share == 1.0 else f"; times the {share:.0%} the change reaches")
                 )
             notes.append(
@@ -418,9 +455,11 @@ def plan_draft(
             arrival_rate=rate,
             arrival_rate_source=rate_source,
             audience=draft.audience,
-            # The population traffic above already carries the share; only an
-            # audience's inflow (read inside the planner) still needs it.
-            traffic_share=draft.traffic_share if rate is None else None,
+            # The population traffic above already carries the share; every
+            # other traffic (an inflow, a forecast, a typed rate) takes it here.
+            traffic_share=None if share_applied else draft.traffic_share,
+            forecast=forecast,
+            history_until=until,
         ),
         limits=limits,
         history=history,
@@ -442,7 +481,10 @@ def _grid(experiment: ExperimentConfig, project: ProjectConfig, limits: PlanLimi
 
 
 def _history_traffic(
-    experiment: ExperimentConfig, draft: DraftExperiment, history: Any
+    experiment: ExperimentConfig,
+    draft: DraftExperiment,
+    history: Any,
+    period: str | None = None,
 ) -> tuple[float, str]:
     """Units/day from the main metric's population over the planned duration."""
     main = next((c for c in experiment.comparisons if c.is_main_metric), experiment.comparisons[0])
@@ -465,7 +507,8 @@ def _history_traffic(
         )
     return (
         units / draft.duration_days,
-        f"history: {units:,} distinct units over the {draft.duration_days} days before the start",
+        f"history: {units:,} distinct units over "
+        f"{period or f'the {draft.duration_days} days before the start'}",
     )
 
 
@@ -581,6 +624,8 @@ def plan_metric_candidates(
     )
     grid = _grid(experiment, project, limits)
     audience = resolve_audience(experiment, None, audiences_by_name)
+    if draft.history_until is not None:
+        _check_history_until(draft.history_until)
     history = history_reader(
         experiment,
         metrics_by_name,
@@ -590,6 +635,7 @@ def plan_metric_candidates(
         f"{draft.duration_days}d",
         audience=audience,
         expose_errors=limits is None or limits.expose_errors,
+        until=draft.history_until,
     )
     from abkit.pipeline import effective_alphas
 

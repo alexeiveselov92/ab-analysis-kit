@@ -213,8 +213,15 @@ _ROUTES: tuple[_Route, ...] = (
             ("arrival_rate", "float", None),
             ("audience", "str", None),
             ("traffic_share", "float", None),
+            ("history_until", "str", None),
+            ("forecast_per_day", "float", None),
+            ("forecast_total", "float", None),
+            ("forecast_days", "int", None),
+            ("forecast_note", "str", None),
         ),
-        lambda c: reads.plan_experiment(c.handle, c.args["experiment"], **c.params),
+        lambda c: reads.plan_experiment(
+            c.handle, c.args["experiment"], **_forecast_params(c.params)
+        ),
         "plan_experiment",
         warehouse_cost=True,
     ),
@@ -267,6 +274,10 @@ _ROUTES: tuple[_Route, ...] = (
             ("traffic", "float", None),
             ("audience", "str", None),
             ("share", "float", None),
+            ("total", "float", None),
+            ("over", "int", None),
+            ("note", "str", None),
+            ("until", "str", None),
         ),
         lambda c: _plan_draft(c.handle, c.params),
         "plan_draft",
@@ -478,14 +489,21 @@ def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
         "comparisons": [{"metric": metric, "is_main_metric": True}],
         "from_history": True,
     }
-    if params["traffic"] is not None:
+    note = params["note"] or None
+    if params["total"] is not None:
+        # a batch: the plan answers "enough people?" instead of a run time alone
+        draft["forecast"] = {"total": params["total"], "days": params["over"], "note": note}
+    elif params["traffic"] is not None and note is not None:
+        draft["forecast"] = {"per_day": params["traffic"], "note": note}
+    elif params["traffic"] is not None:
         draft["traffic_per_day"] = params["traffic"]
     if params["audience"] is not None:
         draft["audience"] = params["audience"]
-    if params["share"] is not None and params["traffic"] is None:
-        # A typed traffic is already the reached traffic; the share scales only
-        # what history supplies (the draft refuses the pair).
+    if params["share"] is not None:
+        # the part of the traffic — measured or forecast — the change reaches
         draft["traffic_share"] = params["share"]
+    if params["until"] is not None:
+        draft["history_until"] = params["until"]
     return reads.plan_draft(
         handle,
         draft,
@@ -495,6 +513,20 @@ def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
         power=params["power"],
         alpha=params["alpha"],
     )
+
+
+def _forecast_params(params: dict[str, Any]) -> dict[str, Any]:
+    """The query string's flat ``forecast_*`` fields as the one ``forecast`` option."""
+    out = {k: v for k, v in params.items() if not k.startswith("forecast_")}
+    fields = {
+        "per_day": params["forecast_per_day"],
+        "total": params["forecast_total"],
+        "days": params["forecast_days"],
+        "note": params["forecast_note"],
+    }
+    given = {k: v for k, v in fields.items() if v is not None}
+    out["forecast"] = given or None
+    return out
 
 
 def _board(handle: Any) -> Any:

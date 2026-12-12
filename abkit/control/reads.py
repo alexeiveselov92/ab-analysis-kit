@@ -554,6 +554,7 @@ def plan_experiment(handle: ProjectHandle, name: str, **options: Any) -> dict[st
     from abkit.planning import plan_experiment as plan
 
     experiment = _experiment(handle, name)
+    options = _traffic_options(options)
     unknown = sorted(
         set(options.get("baselines") or {}) - {c.metric for c in experiment.comparisons}
     )
@@ -596,6 +597,7 @@ def plan_draft(
     from abkit.planning.plan import tradeoff_curve
 
     parsed = _draft(draft)
+    options = _traffic_options(options)
     with handle.require_pool().checkout(wait=handle.pool_wait) as slot, _planning_refusals():
         result = plan(
             parsed,
@@ -685,6 +687,33 @@ def _planning_refusals() -> Iterator[None]:
         argument = _ARGUMENT_NAMES.get(exc.param_hint or "", exc.param_hint)
         hint = f" (argument: {argument})" if argument else ""
         raise InvalidRequestError(f"{exc}{hint}") from exc
+
+
+def _traffic_options(options: dict[str, Any]) -> dict[str, Any]:
+    """A door's ``forecast`` (a mapping) and ``history_until`` (ISO text) as models."""
+    from datetime import date
+
+    from pydantic import ValidationError
+
+    from abkit.config.experiment_config import TrafficForecast
+
+    out = dict(options)
+    forecast = out.get("forecast")
+    if forecast is not None and not isinstance(forecast, TrafficForecast):
+        try:
+            out["forecast"] = TrafficForecast.model_validate(forecast)
+        except ValidationError as exc:
+            problems = "; ".join(str(error["msg"]) for error in exc.errors())
+            raise InvalidRequestError(f"invalid forecast: {problems}") from exc
+    until = out.get("history_until")
+    if isinstance(until, str):
+        try:
+            out["history_until"] = date.fromisoformat(until)
+        except ValueError as exc:
+            raise InvalidRequestError(
+                f"history_until must be a day (YYYY-MM-DD), got {until!r}"
+            ) from exc
+    return out
 
 
 def _draft(draft: dict[str, Any]) -> Any:

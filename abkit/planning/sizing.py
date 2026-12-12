@@ -404,6 +404,34 @@ class ArrivalCurve:
 
     cumulative: tuple[float, ...]
     source: str
+    #: The daily new units past the window, when it is KNOWN rather than read
+    #: off the curve's last week: ``0.0`` for a batch forecast, whose people
+    #: stop coming when the batch ends.
+    tail: float | None = None
+    #: People the traffic brings in all (a batch forecast), unscaled; ``None``
+    #: for a flow that keeps coming.
+    supply: float | None = None
+    #: Control units per person of ``supply`` — the arm share times the share
+    #: the change reaches times the metric's coverage, accumulated by `scaled`.
+    per_person: float = 1.0
+
+    @classmethod
+    def batch(cls, total: float, days: int, per_person: float, source: str) -> ArrivalCurve:
+        """*total* people arriving evenly over *days*, then nobody (a forecast)."""
+        control = total * per_person
+        return cls(
+            tuple(control * day / days for day in range(1, days + 1)),
+            source,
+            tail=0.0,
+            supply=total,
+            per_person=per_person,
+        )
+
+    def people_for(self, required_n: float | None) -> float | None:
+        """People who must come for *required_n* control units (``None`` unknowable)."""
+        if required_n is None or not math.isfinite(required_n) or self.per_person <= 0:
+            return None
+        return required_n / self.per_person
 
     @property
     def days(self) -> int:
@@ -421,6 +449,8 @@ class ArrivalCurve:
         Day 1 is never part of it while there is a later day: it enrols the
         whole stock of regulars at once, which is exactly what does not repeat.
         """
+        if self.tail is not None:
+            return self.tail
         if not self.cumulative:
             return 0.0
         if self.days == 1:
@@ -454,6 +484,9 @@ class ArrivalCurve:
         return ArrivalCurve(
             tuple(value * factor for value in self.cumulative),
             self.source if source is None else source,
+            tail=None if self.tail is None else self.tail * factor,
+            supply=self.supply,
+            per_person=self.per_person * factor,
         )
 
 

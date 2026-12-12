@@ -281,7 +281,7 @@ class TestDraft:
         assert "history 14d" in payload["comparisons"][0]["baseline"]["source"]
 
     def test_a_draft_needs_traffic_or_history(self):
-        with pytest.raises(ValueError, match="traffic_per_day or from_history"):
+        with pytest.raises(ValueError, match="traffic_per_day, a forecast or from_history"):
             _example_draft(traffic_per_day=None)
 
     def test_the_method_comes_from_method_defaults_when_the_draft_names_none(self, scaffold):

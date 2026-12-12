@@ -256,7 +256,11 @@ TOOLS: tuple[ToolDecl, ...] = (
         "come from persisted rows, `baselines` overrides "
         "({metric: {mean, std, n} | {prop, n}}), or `from_history` (e.g. '14d'); "
         "with `from_history`, `audience` reads it for that audience (default: the "
-        "experiment's own) and `traffic_share` scales the traffic. "
+        "experiment's own) and `history_until` (YYYY-MM-DD) ends the window on another "
+        "day than the start — e.g. a past campaign. `forecast` states the traffic when "
+        "history is not the answer: {per_day} or {total, days} (+ an optional note); "
+        "a total answers `people_needed`/`people_short` — enough people or how many "
+        "more. `traffic_share` (0-1] is the part of the traffic the change reaches. "
         "Nothing is written." + _PROJECT,
         True,
         "reader",
@@ -268,12 +272,17 @@ TOOLS: tuple[ToolDecl, ...] = (
         "Plan an experiment that does NOT exist yet, from a draft: variants (+ "
         "split, control), timezone, start_ts, duration_days, comparisons ([{metric, "
         "is_main_metric, method?}] — a missing method comes from the project's "
-        "method_defaults), and EITHER traffic_per_day OR from_history: true. Give "
+        "method_defaults), and traffic_per_day, a forecast or from_history: true. Give "
         "`audience` (from list_audiences) to plan on the people the change reaches: "
         "the baseline is theirs, measured from each one's entry, and the run time "
         "follows their measured daily inflow; `traffic_share` (0-1] is the part of "
-        "them the change reaches. Without an audience the plan reads everyone the "
-        "metric sees — a rough upper bound. "
+        "the traffic the change reaches. Without an audience the plan reads everyone "
+        "the metric sees — a rough upper bound. When history is not the answer (a "
+        "campaign, a new market, a season) the draft takes `forecast`: {per_day} or "
+        "{total, days} with an optional note — a total answers "
+        "`people_needed`/`people_short`, and the forecast is saved in the YAML; "
+        "`history_until` (YYYY-MM-DD) reads the numbers from the days before another "
+        "day, e.g. a past campaign. "
         "Returns the plan and the experiment YAML with the assignment query left "
         "as a placeholder to fill in. Nothing is written." + _PROJECT,
         True,

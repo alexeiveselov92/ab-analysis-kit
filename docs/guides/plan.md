@@ -129,11 +129,53 @@ What changes when an audience is used:
 - **An unknown audience is refused**, never replaced by the population.
 
 `--audience all` forces the population read even when the experiment declares an
-audience. `--traffic-share` (0–1] is the part of the audience — or of everyone,
-with `all` — that the change will actually reach; it scales the inflow. `abk
-audience list` lists the library with the experiments that name each audience,
-and `abk audience check <name> [--days 28]` prints its day-by-day inflow, so an
-analyst can see an audience is sane before anybody plans on it.
+audience. `--traffic-share` (0–1] is the part of the traffic the change will
+actually reach — of an audience's inflow, of everyone's with `all`, of a
+forecast or of `--arrival-rate`. `abk audience list` lists the library with the
+experiments that name each audience, and `abk audience check <name> [--days 28]`
+prints its day-by-day inflow, so an analyst can see an audience is sane before
+anybody plans on it.
+
+## When history is not the answer: a forecast and another period
+
+A plan stands on three things, and each can come from its own place:
+
+| Part | The question | Where it comes from |
+|---|---|---|
+| **Whose numbers** (the metric's level and spread) | What are these people like? | An audience (or everyone), read from **a period**: the days before the start, or `--history-until DAY` — the N days before another day, e.g. a past campaign like this one |
+| **How many people will come** | How many, over what time? | **As in history** (the inflow those people had), or a **forecast**: `--arrival-rate N` per day, or `--forecast-total N --forecast-days K` for N people over K days, with an optional `--forecast-note` |
+| **How many of them see the change** | What share reaches it? | `--traffic-share` |
+
+This is how to plan a test whose people do not exist yet, or are too few today:
+a campaign that buys new users, a launch in a new market, a mailing, a season.
+Plan on the numbers of people who behave like them (often the previous
+campaign's), and state how many will come:
+
+```bash
+abk plan --select onboarding_v2 --from-history 28d --audience paid_installs \
+  --history-until 2026-09-30 \
+  --forecast-total 20000 --forecast-days 5 --forecast-note "paid campaign, PL" \
+  --traffic-share 0.6
+```
+
+- **A total answers "enough people?"** — the plan prints how many must come for
+  the smallest change worth catching and how many more are needed when the
+  forecast falls short (`people_needed` / `people_short` in the JSON). The
+  people stop coming after the forecast's last day, so a test that needs more
+  never finishes: the run time is `inf`, not a long number.
+- **A forecast counts people who come, so it is scaled like history**: by the
+  share who see the change, and — with an audience — by the part of the
+  audience that has rows for the metric (the units required-N counts).
+- **A metric measured some days after entry** (day-7 retention, say) needs
+  those days on top of the run time; the plan says so beside a total forecast.
+- **The forecast is saved with the experiment.** A draft writes it as
+  `forecast:` in the YAML, and `abk plan --from-history` reuses it as the
+  traffic until the test starts — so the plan stays what was agreed, and a
+  later check can compare it with who came.
+
+`--history-until` needs `--from-history` and a day that is not in the future.
+`--forecast-total`/`--arrival-rate` are one traffic figure each; giving both is
+refused.
 
 ## Usage
 
@@ -162,7 +204,9 @@ abk plan --select checkout_flow_v3 --metric arpu --mde 0.03 --power 0.9
 | `--baseline <spec>` | Baseline moments for a metric with no persisted data. Repeatable. |
 | `--from-history <N d>` | Derive baselines from the N whole days before the start (population-wide; loses to `--baseline`, wins over persisted rows). |
 | `--audience <name>` | Plan on an audience from `audiences/` (needs `--from-history`); `all` forces the population read. Default: the experiment's `audience:`. |
-| `--traffic-share <x>` | The part of the audience (or population) the change reaches, in (0, 1]. Scales the derived traffic. |
+| `--traffic-share <x>` | The part of the traffic the change reaches, in (0, 1]: of the audience's inflow, the population's, a forecast or `--arrival-rate`. |
+| `--history-until <day>` | Read the history from the N days BEFORE this day instead of before the start (needs `--from-history`; not a future day) — e.g. a past campaign. |
+| `--forecast-total <n>` / `--forecast-days <k>` / `--forecast-note <text>` | A forecast of N people over K days instead of the history's inflow; the plan answers whether they are enough. The note says why (a campaign, a market). |
 | `--arrival-rate <n>` | Total units/day across all arms, for the runtime and ASN estimates (default: derived from the cohort source). |
 | `--profile <name>` | Profile name (default: `profiles.yml` `default_profile`). |
 | `--json` | Print the plan as one JSON document on stdout instead of the tree (see below). |
@@ -376,9 +420,11 @@ The library has two more entries the CLI does not expose:
   `from_history`, traffic is the DISTINCT units in the main metric's population
   over a window equal to the planned duration, divided by that duration — an
   upper bound on exposure. A draft may name an `audience` (it implies
-  `from_history`; traffic is then that audience's measured inflow) and a
-  `traffic_share`, the part of it the change reaches (not beside
-  `traffic_per_day`).
+  `from_history`; traffic is then that audience's measured inflow), a
+  `forecast` (`{per_day}` or `{total, days}`, plus a `note`) when history is
+  not the traffic, a `history_until` day to read the numbers from another
+  period, and a `traffic_share`, the part of the traffic the change reaches.
+  The forecast is written into the draft's YAML as `forecast:`.
 - `plan_metric_candidates(draft, metrics, …)` ranks metrics by the relative
   effect the planned duration could detect, to help choose the primary metric.
   A CUPED metric is ranked as a plain t-test (history carries no covariate);

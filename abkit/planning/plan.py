@@ -37,12 +37,14 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from abkit.config.experiment_config import ExperimentConfig
+from abkit.config.experiment_config import ExperimentConfig, TrafficForecast
 from abkit.config.project_config import ProjectConfig
-from abkit.core.period_planner import GridLimitExceeded
+from abkit.core.period_planner import GridLimitExceeded, tz_midnight_utc
 from abkit.pipeline import comparison_alpha, effective_alphas
 from abkit.planning.sizing import (
     FRACTION,
@@ -133,8 +135,16 @@ class PlanOptions:
     #: needs ``from_history``. ``None`` falls back to the experiment's own
     #: ``audience:``; ``"all"`` forces the population read.
     audience: str | None = None
-    #: The share of the audience (or population) the change reaches, in (0, 1].
+    #: The share of the traffic the change reaches, in (0, 1] — of an audience's
+    #: measured inflow, of a forecast, or of a typed ``arrival_rate``.
     traffic_share: float | None = None
+    #: How many people come when history is not the answer (a campaign, a new
+    #: market): wins over the experiment's own ``forecast:``. Not beside
+    #: ``arrival_rate``, which is the same statement with fewer words.
+    forecast: TrafficForecast | None = None
+    #: "Numbers from": the history window ends at this day instead of at the
+    #: start (a past campaign, a season). Needs ``from_history``.
+    history_until: date | None = None
 
 
 def validate_plan_inputs(
@@ -207,11 +217,27 @@ def validate_options(options: PlanOptions, limits: PlanLimits | None = None) -> 
             "--audience reads the audience's history: pass --from-history <days> with it",
             param_hint="--audience",
         )
-    if share is not None and options.arrival_rate is not None:
+    if options.forecast is not None and options.arrival_rate is not None:
         raise PlanningError(
-            "--traffic-share scales a measured inflow; with --arrival-rate state the reached "
-            "traffic directly",
-            param_hint="--traffic-share",
+            "--arrival-rate is a per-day forecast already: give one traffic figure, " "not both",
+            param_hint="--arrival-rate",
+        )
+    if options.history_until is not None:
+        if options.from_history is None:
+            raise PlanningError(
+                "--history-until says where the history window ends: pass "
+                "--from-history <days> with it",
+                param_hint="--history-until",
+            )
+        _check_history_until(options.history_until)
+
+
+def _check_history_until(until: date) -> None:
+    """A window end is a calendar day (whether it has passed is the anchor's check)."""
+    if isinstance(until, datetime) or not isinstance(until, date):
+        raise PlanningError(
+            f"--history-until must be a calendar day, got {until!r}",
+            param_hint="--history-until",
         )
 
 
@@ -323,6 +349,8 @@ def comparison_plan_dict(plan: ComparisonPlan, horizon_days: float | None = None
         "required_n_control": None,
         "required_n_total": None,
         "fits_horizon": None,
+        "people_needed": None,
+        "people_short": None,
         "contrasts": [],
         "runtime": None,
         "notes": list(plan.notes),
@@ -352,6 +380,14 @@ def comparison_plan_dict(plan: ComparisonPlan, horizon_days: float | None = None
             days = _days_for(plan, needed)
             if days is not None and horizon_days is not None:
                 out["fits_horizon"] = bool(days <= horizon_days)
+            arrival = plan.runtime.arrival if plan.runtime is not None else None
+            if arrival is not None and arrival.supply is not None:
+                # A batch forecast: "enough people?" in PEOPLE who must come, the
+                # unit the forecast was stated in (all arms, before the share).
+                people = arrival.people_for(needed)
+                out["people_needed"] = _json_num(people)
+                if people is not None:
+                    out["people_short"] = _json_num(max(0.0, people - arrival.supply))
         out["contrasts"] = [
             {
                 "pair": list(contrast.pair),
@@ -388,6 +424,7 @@ def comparison_plan_dict(plan: ComparisonPlan, horizon_days: float | None = None
                 else {
                     "cumulative_control": [_json_num(v) for v in rt.arrival.cumulative],
                     "tail_rate_control": _json_num(rt.arrival.tail_rate),
+                    "supply": _json_num(rt.arrival.supply),
                     "source": rt.arrival.source,
                 }
             ),
@@ -456,14 +493,18 @@ def tradeoff_curve(plan: ComparisonPlan, mdes: Sequence[float]) -> list[dict[str
         else:
             reached = _days_for(plan, needed)
             days = None if reached is None else _json_num(reached)
-        points.append(
-            {
-                "mde": _json_num(mde),
-                "required_n_control": _json_num(needed),
-                "required_n_total": _json_num(needed * (1.0 + sum(ratios)) if finite else needed),
-                "days": days,
-            }
-        )
+        point = {
+            "mde": _json_num(mde),
+            "required_n_control": _json_num(needed),
+            "required_n_total": _json_num(needed * (1.0 + sum(ratios)) if finite else needed),
+            "days": days,
+        }
+        arrival = plan.runtime.arrival if plan.runtime is not None else None
+        if arrival is not None and arrival.supply is not None:
+            # a batch forecast: the people who must come at this target, so a
+            # slider can say "enough" or "N more" without asking again
+            point["people_needed"] = _json_num(arrival.people_for(needed))
+        points.append(point)
     return points
 
 
@@ -651,15 +692,22 @@ def plan_experiment(
             options.from_history,
             audience=audience,
             expose_errors=limits is None or limits.expose_errors,
+            until=options.history_until,
         )
+    forecast = options.forecast
+    if forecast is None and options.arrival_rate is None and options.from_history is not None:
+        # The experiment's own forecast is a PRE-LAUNCH default, like its
+        # `audience:` — consulted by a history plan, never in place of a
+        # running experiment's measured cohort.
+        forecast = getattr(experiment, "forecast", None)
     arrival = None
-    if options.arrival_rate is None and hasattr(history, "arrival_curve"):
-        # An audience plan's traffic is the audience's measured inflow — read before
-        # the assignment, which for a planned experiment does not exist yet.
+    rate_control: float | None
+    if hasattr(history, "inflow"):
+        # An audience's inflow is read whatever states the traffic: it is the
+        # traffic when nothing else does, and the denominator of each metric's
+        # coverage when a forecast or a typed rate does (they count entrants).
         try:
-            arrival = history.arrival_curve(
-                _control_share(experiment), options.traffic_share or 1.0
-            )
+            history.inflow()
         except Exception as exc:  # the audience SQL, not abkit: a refusal, never a 500
             detail = (
                 str(exc)
@@ -670,17 +718,46 @@ def plan_experiment(
                 f"the inflow of {history.label} could not be read: {detail}",
                 param_hint="--audience",
             ) from exc
-    if arrival is not None:
+    if forecast is not None:
+        arrival, rate_control, rate_source = _forecast_traffic(
+            experiment,
+            forecast,
+            options.traffic_share,
+            tables,
+            manager,
+            project_root,
+            grid,
+        )
+    elif options.arrival_rate is not None:
+        rate = options.arrival_rate
+        label = options.arrival_rate_source
+        if options.traffic_share is not None:
+            rate *= options.traffic_share
+            label = (
+                f"{label or f'--arrival-rate {options.arrival_rate:g}/day'} × "
+                f"{options.traffic_share:.0%} reached"
+            )
+        rate_control, rate_source = resolve_arrival_rate(
+            experiment, rate, tables, manager, project_root, grid, source_label=label
+        )
+    elif hasattr(history, "arrival_curve"):
+        # An audience plan's traffic is the audience's measured inflow (read
+        # above) — not the assignment, which for a planned experiment does not
+        # exist yet.
+        arrival = history.arrival_curve(_control_share(experiment), options.traffic_share or 1.0)
+    stated = forecast is not None or options.arrival_rate is not None
+    if not stated and arrival is not None:
         rate_control, rate_source = arrival.mean_rate, arrival.source
-    elif options.traffic_share is not None:
-        # Without an audience the rate is the experiment's own cohort — already
-        # the people it reaches — so a share would silently change nothing.
+    elif not stated and options.traffic_share is not None:
+        # Without an audience or a forecast the rate is the experiment's own
+        # cohort — already the people it reaches — so a share would change nothing.
         raise PlanningError(
-            f"--traffic-share scales an audience's inflow, and '{experiment.name}' is "
-            "planned without one: name it with --audience (and --from-history)",
+            f"--traffic-share scales an audience's inflow or a forecast, and "
+            f"'{experiment.name}' is planned on neither: name an audience with "
+            "--audience (and --from-history), or state the traffic",
             param_hint="--traffic-share",
         )
-    else:
+    elif not stated:
         rate_control, rate_source = resolve_arrival_rate(
             experiment,
             options.arrival_rate,
@@ -818,6 +895,72 @@ def resolve_arrival_rate(
     return rate_control, source
 
 
+def _forecast_traffic(
+    experiment,
+    forecast: TrafficForecast,
+    share: float | None,
+    tables,
+    manager,
+    project_root,
+    grid,
+) -> tuple[ArrivalCurve | None, float | None, str]:
+    """The traffic a forecast states: ``(curve, control rate, source)``.
+
+    A steady ``per_day`` is the ``--arrival-rate`` path with its own words. A
+    ``total`` over ``days`` is a BATCH: a curve that stops when the batch does,
+    carrying the supply, so the plan can answer "enough people?" instead of
+    extrapolating a flow that will not continue.
+    """
+    reach = 1.0 if share is None else share
+    reached = "" if reach == 1.0 else f", {reach:.0%} of them reached"
+    if forecast.total is None:
+        assert forecast.per_day is not None  # the model's one-shape rule
+        rate_control, source = resolve_arrival_rate(
+            experiment,
+            forecast.per_day * reach,
+            tables,
+            manager,
+            project_root,
+            grid,
+            source_label=forecast.describe() + reached,
+        )
+        return None, rate_control, source
+    assert forecast.days is not None
+    control_share = _control_share(experiment)
+    curve = ArrivalCurve.batch(
+        forecast.total,
+        forecast.days,
+        control_share * reach,
+        f"{forecast.describe()}{reached} → {control_share:.0%} control",
+    )
+    return curve, curve.mean_rate, curve.source
+
+
+@dataclass(frozen=True)
+class _WindowEnd:
+    """What a history read anchors its window on, when that is not the start."""
+
+    start_ts: datetime
+
+
+def _history_anchor(experiment, grid, until: date | None) -> Any:
+    """The grid, or the local midnight that opens *until* ("Numbers from")."""
+    if until is None:
+        return grid
+    end = tz_midnight_utc(until, ZoneInfo(experiment.timezone))
+    # The window closes at local midnight in the EXPERIMENT's zone, so "has it
+    # passed" is asked there: a UTC "today" would let a western zone read a day
+    # still in progress, and refuse an eastern zone's finished one.
+    if end > datetime.now(timezone.utc).replace(tzinfo=None):
+        raise PlanningError(
+            f"--history-until {until.isoformat()} is in the future in "
+            f"{experiment.timezone} — the window it ends would read hours that have "
+            "not happened (its last day ends at that day's local midnight)",
+            param_hint="--history-until",
+        )
+    return _WindowEnd(end)
+
+
 def _control_share(experiment) -> float:
     """The control arm's normalized share of ``expected_split`` (even when silent)."""
     variants = experiment.assignment.variants
@@ -860,30 +1003,40 @@ def history_reader(
     *,
     audience: Any = None,
     expose_errors: bool = True,
+    until: date | None = None,
 ) -> Any:
-    """The history read for one plan: the audience's when there is one, else the population's."""
+    """The history read for one plan: the audience's when there is one, else the population's.
+
+    *until* moves the window's end off the start (``[until − interval, until)``):
+    the numbers of a past campaign, a season, a period before an outage.
+    """
+    anchor = _history_anchor(experiment, grid, until)
+    reader: Any
     if audience is not None:
         from abkit.planning.audience import AudienceBaselines
 
-        return AudienceBaselines(
+        reader = AudienceBaselines(
             experiment,
             metrics_by_name,
             audience,
             project_root,
             manager,
-            grid,
+            anchor,
             interval,
             expose_errors=expose_errors,
         )
-    return _HistoryBaselines(
-        experiment,
-        metrics_by_name,
-        project_root,
-        manager,
-        grid,
-        interval,
-        expose_errors=expose_errors,
-    )
+    else:
+        reader = _HistoryBaselines(
+            experiment,
+            metrics_by_name,
+            project_root,
+            manager,
+            anchor,
+            interval,
+            expose_errors=expose_errors,
+        )
+    reader.until = until
+    return reader
 
 
 def plan_comparison(
@@ -978,17 +1131,26 @@ def plan_comparison(
         )
     if method_cls.requires_covariate:
         notes.append(_covariate_note(moments))
+    # Traffic counts people ENTERING the audience (measured or forecast);
+    # required-N counts the ones the metric has rows for — scale one to the other.
     coverage = (
         history.coverage(comparison.metric)
-        if arrival is not None and hasattr(history, "coverage")
+        if rate_control is not None and hasattr(history, "coverage")
         else None
     )
-    if arrival is not None and coverage is not None and coverage < 1.0:
-        arrival = arrival.scaled(
-            coverage,
-            f"{arrival.source}, {coverage:.0%} of them with {comparison.metric} data",
+    if coverage is not None and coverage < 1.0:
+        with_data = f"{coverage:.0%} of them with {comparison.metric} data"
+        if arrival is not None:
+            arrival = arrival.scaled(coverage, f"{arrival.source}, {with_data}")
+            rate_control, rate_source = arrival.mean_rate, arrival.source
+        elif rate_control is not None:
+            rate_control, rate_source = rate_control * coverage, f"{rate_source}, {with_data}"
+    if arrival is not None and arrival.supply is not None:
+        notes.append(
+            f"the forecast's people stop coming after day {arrival.days}: a metric "
+            "measured some days after entry (day-7 retention, say) needs those days on "
+            "top of the run time"
         )
-        rate_control, rate_source = arrival.mean_rate, arrival.source
 
     plan_ratio = _plan_ratio(experiment)
     result = size_comparison(
@@ -1210,10 +1372,20 @@ class _HistoryBaselines:
         #: moments' ``n``: for a fraction that is the TRIAL count (Σ nobs), which
         #: over-states traffic by trials-per-unit.
         self.units: dict[str, int] = {}
+        #: Where the window ENDS when it is not the start (`PlanOptions.history_until`).
+        self.until: Any = None
 
     @property
     def label(self) -> str:
-        return f"history {self.interval}"
+        suffix = "" if self.until is None else f" to {self.until.isoformat()}"
+        return f"history {self.interval}{suffix}"
+
+    @property
+    def period(self) -> str:
+        """The window in words: before the start, or up to the chosen day."""
+        if self.until is None:
+            return f"the {self.interval} before the start"
+        return f"the {self.interval} before {self.until.isoformat()}"
 
     def notes_for(self, experiment: Any) -> list[str]:
         return _history_notes(experiment, self)
@@ -1287,7 +1459,7 @@ class _HistoryBaselines:
 def _history_notes(experiment: Any, history: _HistoryBaselines) -> list[str]:
     """What a population baseline is NOT, said on the line that uses it."""
     notes = [
-        f"baseline from the {history.interval} before the start — POPULATION-wide "
+        f"baseline from {history.period} — POPULATION-wide "
         "(the experiment has no cohort to read yet), so `n` counts everyone the metric "
         "SQL yields, not the units this experiment will enroll"
     ]

@@ -214,6 +214,8 @@ export interface PlanCurvePoint {
   required_n_control: number | string | null;
   required_n_total: number | string | null;
   days: number | string | null;
+  /** A batch forecast only: the people who must come for this target. */
+  people_needed?: number | string | null;
 }
 
 export interface PlanComparison {
@@ -225,12 +227,15 @@ export interface PlanComparison {
   required_n_control: number | string | null;
   required_n_total: number | string | null;
   fits_horizon: boolean | null;
+  /** A batch forecast only: people who must come, and how many it falls short. */
+  people_needed?: number | string | null;
+  people_short?: number | string | null;
   runtime: {
     rate_control_per_day: number | null;
     rate_source: string | null;
     days_to_required_n: number | string | null;
     horizon_days: number | null;
-    inflow?: { cumulative_control: Array<number | null>; tail_rate_control: number | null; source: string } | null;
+    inflow?: { cumulative_control: Array<number | null>; tail_rate_control: number | null; supply?: number | null; source: string } | null;
   } | null;
   notes: string[];
   curve?: PlanCurvePoint[];

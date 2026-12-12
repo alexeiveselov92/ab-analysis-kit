@@ -61,10 +61,21 @@ class AudienceBaselines:
         self._inflow: tuple[int, list[int]] | None = None
         self.failures: dict[str, str] = {}
         self.units: dict[str, int] = {}
+        #: Where the window ENDS, when it is not the start ("Numbers from" another
+        #: period, e.g. a past campaign); set by `plan.history_reader`.
+        self.until: Any = None
+
+    @property
+    def period(self) -> str:
+        """The window in words: before the start, or up to the chosen day."""
+        if self.until is None:
+            return f"the {self.interval} before the start"
+        return f"the {self.interval} before {self.until.isoformat()}"
 
     @property
     def label(self) -> str:
-        return f"audience {self.audience.name}, {self.interval}"
+        suffix = "" if self.until is None else f" to {self.until.isoformat()}"
+        return f"audience {self.audience.name}, {self.interval}{suffix}"
 
     # ── the reads ──────────────────────────────────────────────────────────
 
@@ -216,17 +227,17 @@ class AudienceBaselines:
         reach = "" if share == 1.0 else f", {share:.0%} of them reached"
         return ArrivalCurve(
             tuple(value * control_share * share for value in cumulative),
-            f"audience {self.audience.name}: {total:,} people entered over the "
-            f"{len(cumulative)} days before the start, day by day{reach} → "
-            f"{control_share:.0%} control",
+            f"audience {self.audience.name}: {total:,} people entered over "
+            f"{self.period}, day by day{reach} → {control_share:.0%} control",
+            per_person=control_share * share,
         )
 
     def notes_for(self, experiment: Any) -> list[str]:
         """What an audience baseline is, said on the line that uses it."""
         return [
-            f"baseline from the audience '{self.audience.name}' over the {self.interval} "
-            "before the start — each person measured from their first entry, as the "
-            "experiment will measure them"
+            f"baseline from the audience '{self.audience.name}' over {self.period} — "
+            "each person measured from their first entry, as the experiment will "
+            "measure them"
         ]
 
 

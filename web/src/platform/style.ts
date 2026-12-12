@@ -268,6 +268,9 @@ html[data-theme=dark] .p-lib .p-lib-tab[aria-selected=true]{background:#3a352d;}
 .p-aud-foot a{color:var(--p-accent-text);}
 .p-aud-rough{display:block;margin-top:10px;padding:10px 12px;border-radius:10px;}
 .p-aud-share{margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.p-plan-period{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;}
+.p-plan-forecast{margin-top:10px;display:flex;flex-direction:column;gap:12px;border:1px solid var(--p-line);border-radius:10px;padding:14px 16px;background:var(--p-bg);}
+.p-plan-inline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .p-note{font-size:14px;border-radius:8px;padding:6px 10px;display:inline-block;}
 .p-note-warn{background:var(--p-wait-soft);color:var(--p-wait);}
 
