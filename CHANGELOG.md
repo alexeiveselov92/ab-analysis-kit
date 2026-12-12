@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-12
+
 Audiences for planning: a pre-launch plan can now measure the people a change
 reaches instead of everyone a metric sees. No statistical number moved — the
 sizing formulas are untouched; an audience changes which people the moments
