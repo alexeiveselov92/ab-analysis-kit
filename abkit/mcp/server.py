@@ -254,6 +254,11 @@ def build_server(
     async def get_metric(name: str, project: str | None = None) -> dict[str, Any]:
         return await run("get_metric", lambda: reads.get_metric(handle(project), name))
 
+    async def query_metric_history(name: str, project: str | None = None) -> dict[str, Any]:
+        return await run(
+            "query_metric_history", lambda: reads.query_metric_history(handle(project), name)
+        )
+
     async def plan_experiment(
         name: str,
         metric: str | None = None,
@@ -509,6 +514,7 @@ def build_server(
             get_experiment,
             get_readout,
             query_series,
+            query_metric_history,
             get_calibration,
             list_metrics,
             get_metric,

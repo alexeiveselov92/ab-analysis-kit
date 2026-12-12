@@ -1,0 +1,229 @@
+// The shapes the hosted web reads off /api/v1. The board, row, job and
+// proposal shapes are the dashboard's own (../dashboard/payload.ts, the
+// lockstep types); what is new here is what only this web asks for.
+
+import type {
+  AuditEvent,
+  BootEntry,
+  ExperimentRow,
+  JobRecord,
+  JobSnapshot,
+  Me,
+  PlatformConfig,
+  PlatformSource,
+  ProjectsReply,
+  ProposalReply,
+  RowRollup,
+  RowVerdict,
+  SpawnReply,
+  UnlockPreview,
+  CleanPreview,
+} from '../dashboard/payload';
+
+export type {
+  AuditEvent,
+  ExperimentRow,
+  JobRecord,
+  JobSnapshot,
+  Me,
+  PlatformConfig,
+  PlatformSource,
+  ProjectsReply,
+  ProposalReply,
+  RowRollup,
+  RowVerdict,
+  SpawnReply,
+  UnlockPreview,
+  CleanPreview,
+};
+
+/** How a comparison's effect reads: a fraction of the control, or in the
+ * metric's own unit. `null` for a method without the parameter. */
+export type TestType = 'relative' | 'absolute' | null;
+
+export interface Comparison {
+  metric: string;
+  is_main_metric: boolean;
+  is_guardrail?: boolean;
+  test_type?: TestType;
+}
+
+/** A board entry, plus the fields this web reads (all additive). */
+export interface Entry extends Omit<BootEntry, 'comparisons'> {
+  owner?: string | null;
+  description?: string | null;
+  comparisons: Comparison[];
+}
+
+export interface Board {
+  project: string;
+  profile: string | null;
+  version: string;
+  initial_window: string;
+  window_presets: string[];
+  generated_at: number;
+  experiments: Entry[];
+  warnings?: string[];
+}
+
+/** `GET …/experiments/<e>` — the declaration. */
+export interface Declaration {
+  name: string;
+  status: string;
+  description: string | null;
+  owner?: string | null;
+  tags: string[];
+  unit_key: string;
+  variants: string[];
+  control: string;
+  treatments: string[];
+  expected_split: Record<string, number>;
+  contrasts: string;
+  declared_pairs: Array<[string, string]>;
+  timezone: string;
+  start: string;
+  horizon: string;
+  sequential: boolean;
+  alpha: number;
+  correction: string;
+  comparisons: Array<{
+    metric: string;
+    role: 'main' | 'guardrail' | 'secondary';
+    method: string;
+    params: Record<string, unknown>;
+    effective_alpha: number | null;
+    min_effect: number | null;
+    desired_direction: 'increase' | 'decrease';
+  }>;
+}
+
+export interface SeriesPoint {
+  end_ts: string;
+  effect: number | null;
+  left_bound: number | null;
+  right_bound: number | null;
+  pvalue: number | null;
+  alpha: number | null;
+  reject: boolean | null;
+  value_1: number | null;
+  value_2: number | null;
+  size_1: number | null;
+  size_2: number | null;
+  insufficient_data: boolean | number | null;
+  srm_flag: boolean | number | null;
+}
+
+export interface SeriesReply {
+  experiment: string;
+  metric: string;
+  pair: [string, string];
+  method: string;
+  points: SeriesPoint[];
+  total_looks: number;
+  truncated: boolean;
+}
+
+export interface CalibrationReply {
+  experiment: string;
+  comparisons: Array<{
+    metric: string;
+    state: 'uncalibrated' | 'calibrated' | 'alpha_mismatch';
+    fpr: number | null;
+    budget: number | null;
+    over_budget: boolean | null;
+    runs: number;
+    headline: string;
+  }>;
+  caveats: string[];
+}
+
+export interface MetricSummary {
+  name: string;
+  type: string;
+  description: string | null;
+  tags: string[];
+  unit_key: string | null;
+  columns: Record<string, string>;
+  planned_with: unknown;
+  sql?: string | null;
+}
+
+export interface HistoryPair {
+  treatment: string;
+  end_ts: string;
+  effect: number | null;
+  left_bound: number | null;
+  right_bound: number | null;
+  pvalue: number | null;
+  reject: boolean | null;
+  insufficient_data: boolean | number | null;
+  srm_flag: boolean | number | null;
+  verdict: string | null;
+}
+
+export interface HistoryEntry {
+  experiment: string;
+  description: string | null;
+  owner: string | null;
+  tags: string[];
+  status: string;
+  start: string;
+  horizon: string;
+  control: string;
+  role: 'main' | 'guardrail' | 'secondary';
+  desired_direction: 'increase' | 'decrease';
+  test_type: TestType;
+  pairs: HistoryPair[];
+}
+
+export interface MetricHistory {
+  metric: MetricSummary;
+  count: number;
+  experiments: HistoryEntry[];
+}
+
+export interface PlanComparison {
+  metric: string;
+  refused: string | null;
+  test_type: string | null;
+  target_mde: number | null;
+  baseline: { kind: string; value: number | null; n: number | null; source: string } | null;
+  required_n_control: number | string | null;
+  required_n_total: number | string | null;
+  fits_horizon: boolean | null;
+  runtime: {
+    rate_control_per_day: number | null;
+    rate_source: string | null;
+    days_to_required_n: number | string | null;
+    horizon_days: number | null;
+  } | null;
+  notes: string[];
+}
+
+export interface PlanReply {
+  experiment: string;
+  power: number | null;
+  variants: string[];
+  start: string;
+  horizon: string;
+  horizon_days: number | null;
+  comparisons: PlanComparison[];
+  warnings: string[];
+  draft?: { yaml: string; notes: string[] };
+}
+
+export interface ProposalList {
+  mode: string;
+  proposals: Array<{
+    number: number;
+    title: string | null;
+    url: string | null;
+    branch: string | null;
+    created_at: string | null;
+    draft: boolean;
+  }>;
+  next_cursor: string | null;
+  note?: string;
+}
+
+export type { BootEntry };

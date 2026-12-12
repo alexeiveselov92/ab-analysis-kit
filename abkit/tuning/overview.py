@@ -771,6 +771,20 @@ def build_experiment_row_safe(
     return row
 
 
+def comparison_test_type(comparison: Any) -> str | None:
+    """``relative`` | ``absolute`` — how a client must read the comparison's effect.
+
+    The method's RESOLVED parameter (its default when the YAML omits it): a
+    relative effect is a fraction of the control, an absolute one is in the
+    metric's own unit, and printing ``0.062`` as ``+6.2%`` is only right for the
+    first. ``None`` for a method without the parameter.
+    """
+    try:
+        return str(comparison.method.bind().test_type)
+    except Exception:  # noqa: BLE001 — a display hint never fails a row
+        return None
+
+
 def build_overview_boot_entries(
     project_root: Path,
     experiments: Sequence[tuple[Path, ExperimentConfig]],
@@ -796,13 +810,20 @@ def build_overview_boot_entries(
                 "dir": dir_str,
                 "file": file_str,
                 "tags": list(experiment.tags) if experiment.tags else [],
+                "owner": experiment.owner,
+                "description": experiment.description,
                 "status": experiment.status,
                 "timezone": experiment.timezone,
                 "start_ts": _ms(experiment.start_instant()),
                 "horizon_ts": _ms(experiment.horizon_instant()),
                 "main_metric": main_metrics[0] if main_metrics else None,
                 "comparisons": [
-                    {"metric": comparison.metric, "is_main_metric": bool(comparison.is_main_metric)}
+                    {
+                        "metric": comparison.metric,
+                        "is_main_metric": bool(comparison.is_main_metric),
+                        "is_guardrail": bool(comparison.is_guardrail),
+                        "test_type": comparison_test_type(comparison),
+                    }
                     for comparison in experiment.comparisons
                 ],
             }

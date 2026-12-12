@@ -13,6 +13,38 @@ number change).
 
 ## [Unreleased]
 
+### Added
+
+- **A new web for `abk serve`.** The hosted page is redesigned around how people
+  use it: four places — **Experiments** (status tabs with counts, search, tag /
+  owner / metric filters, saved views, paging; cards on a phone), **Metrics**
+  (every experiment that measured a metric, on one scale and over time, plus
+  its definition), **Plan** (pick a metric, the number of versions, the
+  smallest change worth catching, the duration and start → how many days, with
+  ways to shorten it and "Create this experiment") and **Activity** (running
+  jobs with their log, one timeline of jobs and audited actions, open pull
+  requests). An experiment opens on its own page with the verdict first, in
+  plain words, then Results / Checks / Setup / History tabs. Light and dark
+  themes, a phone layout and an installable app (`/manifest.webmanifest`,
+  `/icon.svg`). Filters and tabs live in the URL. Verdicts are unchanged: the
+  page shows the server's readout and computes nothing.
+- **`owner:`** — an optional experiment field (a name or handle) the web
+  filters by. Metadata only: it reaches no hash and no table.
+- **`query_metric_history`** (MCP, both doors) and `GET
+  /api/v1/projects/{p}/metrics/{m}/history`: one metric across every
+  experiment that measures it — each pair's latest look and its verdict.
+- **`GET /api/v1/projects/{p}/plan`**: the plan form's read — a draft plan for
+  one main metric and N even versions (`metric`, `arms`, `days`, `start`,
+  `mde`, `power`, `alpha`, `traffic`). The baseline comes from the metric's
+  history before `start`; `traffic` replaces only the rate.
+
+### Changed
+
+- The `abk serve` board's experiment entries also carry `owner`,
+  `description`, and per comparison `is_guardrail` and `test_type`, so the web
+  formats an effect without a second read. The localhost `abk dashboard` page
+  is unchanged.
+
 ## [0.11.0] - 2026-12-11
 
 M18: the readout in the warehouse. The decision every abkit surface shows —

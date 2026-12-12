@@ -7,6 +7,10 @@ Two routes, both behind the web door's token (the gate decides that):
   mode) asks ``/api/v1`` who the caller is, which projects exist and what is
   in them. A baked project list would be one more thing to keep in step with
   the selection a reload or a refresh moves.
+- ``GET /manifest.webmanifest`` and ``GET /icon.svg`` — the install half of a
+  PWA (a phone's "Add to Home Screen"). Deliberately no service worker: every
+  answer here is live warehouse state, and a cached page that shows yesterday's
+  verdict as today's is worse than no page.
 - ``GET /report/<project>/<experiment>`` — the SAME report ``abk run
   --report`` writes and the localhost dashboard's Open button renders
   (``queries.report_payload`` → ``render_report_html``), built per request.
@@ -19,6 +23,7 @@ have them clicked for it.
 from __future__ import annotations
 
 import functools
+import json
 import re
 import sys
 import traceback
@@ -34,20 +39,62 @@ from abkit.control.registry import ProjectRegistry
 #: The paths this module serves (the gate routes them here).
 ROOT_PATH = "/"
 REPORT_PREFIX = "/report/"
+MANIFEST_PATH = "/manifest.webmanifest"
+ICON_PATH = "/icon.svg"
+STATIC_PATHS = frozenset({MANIFEST_PATH, ICON_PATH})
+
+#: The Diverge mark on the Iris tile (docs/design): the home-screen icon.
+ICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+    '<rect width="100" height="100" rx="22" fill="#6a45c4"/>'
+    '<g fill="none" stroke="#fbf9f3" stroke-width="8" stroke-linecap="round" '
+    'stroke-linejoin="round"><polyline points="16 52 36 52"/>'
+    '<polyline points="36 52 82 30"/><polyline points="36 52 82 64"/></g>'
+    '<circle cx="82" cy="30" r="7" fill="#fbf9f3"/></svg>'
+)
+
+MANIFEST = {
+    "name": "abkit",
+    "short_name": "abkit",
+    "description": "A/B experiments: results, metrics, plans",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#f5f1e8",
+    "theme_color": "#6a45c4",
+    "icons": [
+        {"src": ICON_PATH, "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+    ],
+}
 
 _TEMPLATE = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#6a45c4" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="abkit" />
 <title>abkit</title>
 <link rel="icon" href="__FAVICON__" />
+<link rel="apple-touch-icon" href="/icon.svg" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<script>
+/* The theme is chosen BEFORE the first paint: a stored choice, else the
+   system's. The renderer owns every colour; the two backgrounds below only
+   keep the first frame from flashing the other theme. */
+(function(){
+  var t = null;
+  try { t = localStorage.getItem('abk-theme'); } catch (e) {}
+  if (t !== 'light' && t !== 'dark') {
+    t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  document.documentElement.setAttribute('data-theme', t);
+})();
+</script>
 <style>
-/* Page shell only — the renderer injects its own scoped styles under the
-   abk-dashboard root. System fonts: zero network requests. The two hexes are
-   the dashboard shell's, unchanged (the CI hex-containment gate). */
-html,body{margin:0;background:#f5f1e8;color:#1b1916;
-  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;}
+html,body{margin:0;background:#f5f1e8;color:#1b1916;}
+html[data-theme=dark],html[data-theme=dark] body{background:#1b1916;color:#f5f1e8;}
 *{box-sizing:border-box;}
 </style>
 </head>
@@ -106,6 +153,17 @@ async def _send_page(send: Any, status: int, html: str, *, retry_after: str | No
     await send({"type": "http.response.body", "body": body})
 
 
+async def _send_static(send: Any, body: bytes, content_type: bytes) -> None:
+    headers = [
+        (b"content-type", content_type),
+        (b"content-length", str(len(body)).encode()),
+        (b"cache-control", b"public, max-age=3600"),
+        (b"x-content-type-options", b"nosniff"),
+    ]
+    await send({"type": "http.response.start", "status": 200, "headers": headers})
+    await send({"type": "http.response.body", "body": body})
+
+
 def _message_page(title: str, detail: str) -> str:
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8" />'
@@ -142,6 +200,13 @@ class WebPages:
             await _send_page(send, 405, _message_page("Method not allowed", "GET only"))
             return
         path = scope.get("path") or ""
+        if path == MANIFEST_PATH:
+            body = json.dumps(MANIFEST).encode("utf-8")
+            await _send_static(send, body, b"application/manifest+json")
+            return
+        if path == ICON_PATH:
+            await _send_static(send, ICON_SVG.encode("utf-8"), b"image/svg+xml")
+            return
         if path == ROOT_PATH:
             if self._shell is None:
                 self._shell = render_platform_html()  # the bundle never changes at runtime
@@ -228,4 +293,13 @@ class WebPages:
         )
 
 
-__all__ = ["REPORT_PREFIX", "ROOT_PATH", "WebPages", "platform_js", "render_platform_html"]
+__all__ = [
+    "ICON_PATH",
+    "MANIFEST_PATH",
+    "REPORT_PREFIX",
+    "ROOT_PATH",
+    "STATIC_PATHS",
+    "WebPages",
+    "platform_js",
+    "render_platform_html",
+]

@@ -374,6 +374,33 @@ re-reads the YAML on DISK — different buttons on purpose.
 callback registered under a second name, so options and help cannot drift. The canonical
 name stays `dashboard`.
 
+### The hosted web redesign (✅ built — the `abk serve` page, `web/src/platform/`)
+
+The owner rejected the APP-8 page (the localhost cockpit behind a second door) as a
+product: a table of chips, no way to narrow a hundred experiments, no answer to "what did
+our tests do to this metric". The redesign is a page of its own, designed from two
+people's flows (a product manager: what needs me, can I ship, how long would my idea take;
+an analyst: why is it on hold, is the effect real and settled, can I trust this metric, what
+failed). The contract:
+
+- **Four places, each one question** — Experiments (what needs me), Metrics (what did our
+  experiments do to this metric), Plan (how long would this test take), Activity (what ran,
+  what changed) — plus a page per experiment whose first thing is the verdict in plain words.
+- **No numbered sections.** Structure is tabs, segmented controls, badges, ⓘ hints and
+  click-to-reveal; technical terms live behind the hints.
+- **Scales to a hundred experiments**: status tabs with counts, search, tag/owner/metric
+  filters, saved views, paging; the filters live in the URL.
+- **Tags and an `owner:` field filter the list.** `owner` is a new optional
+  `ExperimentConfig` field (metadata: no identity hash, no table column).
+- **Two reads were added for it, on both doors**: `query_metric_history` (MCP) / `GET
+  …/metrics/{m}/history`, and `GET …/plan` (the plan form over `plan_draft`).
+- **Light and dark, a phone layout (bottom navigation, cards), installable**
+  (`/manifest.webmanifest`).
+- **The launcher discipline holds**: every verdict is the server's `readout.evaluate()`;
+  the page maps it to words and never recomputes a number.
+
+The localhost `abk dashboard` is unchanged; giving it the same design is a follow-up.
+
 ## 2. The explore cockpit (priority interface)
 
 The detectkit-`tune` port — see [data-contract-and-reporting.md §5](data-contract-and-reporting.md).

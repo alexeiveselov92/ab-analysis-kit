@@ -62,6 +62,7 @@ rule.
 | `query_series` | One comparison's cumulative looks for one declared pair (≤500, newest kept). |
 | `get_calibration` | Whether each comparison is calibrated by an `abk validate` run at its alpha. |
 | `list_metrics` / `get_metric` | The metric library (SQL only with `--expose-sql`). |
+| `query_metric_history` | One metric across every experiment that measures it: each control pair's latest effect + interval, and the verdict where the metric is main. |
 | `plan_experiment` | `abk plan --json` for one experiment ([Planning](plan.md)). |
 | `plan_draft` | Plan an experiment that does not exist yet; returns the YAML with the assignment to fill in. |
 | `plan_metric_candidates` | Rank candidate primary metrics by detectable effect. |

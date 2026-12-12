@@ -49,9 +49,9 @@ const BUNDLES = [
     markers: ['abk-prehorizon', 'abk-insufficient', 'abk-srm-fail'],
   },
   {
-    // m17 APP-8: the SAME renderer (src/dashboard/cockpit.ts) behind the hosted
-    // `abk serve` door, so it carries the same three §4 markers per row.
-    entry: path.join(here, 'src', 'dashboard', 'platform.ts'),
+    // The hosted `abk serve` web (src/platform/): its own renderer since the
+    // web redesign, which shows the same three §4 states per experiment.
+    entry: path.join(here, 'src', 'platform', 'main.ts'),
     outFile: path.join(REPO, 'abkit', 'serve', 'assets', 'platform.js'),
     global: '__ABK_PLATFORM__',
     markers: ['abk-prehorizon', 'abk-insufficient', 'abk-srm-fail'],

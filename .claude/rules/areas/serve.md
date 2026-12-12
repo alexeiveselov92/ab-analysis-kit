@@ -13,6 +13,7 @@ paths:
   - "abkit/cli/commands/mcp.py"
   - "abkit/cli/commands/export.py"
   - "web/src/dashboard/**"
+  - "web/src/platform/**"
   - "tests/control/**"
   - "tests/serve/**"
   - "tests/mcp/**"
@@ -492,14 +493,13 @@ paths:
 
 ### M17 APP-8 facts an assistant must know (the web on the platform)
 
-- **One renderer, two doors.** `web/src/dashboard/cockpit.ts` renders and asks
-  a `Backend` for every request and for what the page may offer
-  (`Capabilities`, `maintenance: direct | confirmed`, `explore`, `reload`,
-  `decorate`). `dashboard.ts` is the localhost door; `platform.ts` is the
-  hosted one. A renderer edit changes BOTH bundles. The localhost door must keep
-  sending the requests it always sent: `smoke-dashboard.mjs` pins them, and the
-  APP-8 differential replay found 38 requests and 13 DOM snapshots identical
-  to the pre-split bundle.
+- **Two renderers since the web redesign** (APP-8 shipped one renderer behind
+  both doors). The hosted page is `web/src/platform/` (its own renderer, four
+  places + an experiment page — facts in [surfaces.md](surfaces.md));
+  `web/src/dashboard/cockpit.ts` now serves only the localhost door, so its
+  `Backend`'s hosted-only knobs (`maintenance: confirmed`, `decorate`) have no
+  caller left — a named cleanup. `smoke-dashboard.mjs` still pins the localhost
+  requests.
 - **The hosted page bakes only `{version, api}`** and asks `me`, `projects`
   and `board`. Its buttons follow `me.roles`, but that is a convenience: every
   route checks the role again.
