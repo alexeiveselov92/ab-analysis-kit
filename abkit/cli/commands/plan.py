@@ -45,6 +45,7 @@ from abkit.planning.plan import (
     preflight,
     resolve_arrival_rate,
     resolved_correction,
+    validate_options,
     validate_plan_inputs,
 )
 from abkit.planning.sizing import (
@@ -89,6 +90,8 @@ def run_plan(
     profile: str | None,
     *,
     as_json: bool = False,
+    audience: str | None = None,
+    traffic_share: float | None = None,
 ) -> None:
     context = load_project_context(require_profiles=True)
     if not as_json:
@@ -113,7 +116,13 @@ def run_plan(
         baselines=overrides,
         from_history=from_history,
         arrival_rate=arrival_rate,
+        audience=audience,
+        traffic_share=traffic_share,
     )
+    try:
+        validate_options(options)
+    except PlanningError as exc:
+        raise _click_error(exc) from exc
 
     selected, selection_warnings = select_experiments(context.root, select)
     if not as_json:
@@ -196,6 +205,7 @@ def _plan_with_own_manager(
             metrics_by_name=context.metrics_by_name,
             manager=manager,
             options=options,
+            audiences_by_name=context.load_audiences()[0],
         )
     finally:
         manager.close()

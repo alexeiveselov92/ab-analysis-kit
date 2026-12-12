@@ -383,6 +383,78 @@ class RuntimePlan:
     #: ASN_H1 < the fixed required-N — the horizon-capped/underpowered regime, where the
     #: expected-stop can dip below the requirement; NOT a smaller sample requirement.
     asn_below_required: bool = False
+    #: The measured day-by-day inflow (an audience plan), when the runtime came off it
+    #: rather than off a constant rate.
+    arrival: ArrivalCurve | None = None
+
+
+@dataclass(frozen=True)
+class ArrivalCurve:
+    """Control-arm units a test would have after each day, measured, not assumed.
+
+    A constant rate (``units / days``) is wrong in both directions: people come
+    back, so the distinct count grows slower than the days (the first days enrol
+    the regulars, later days only the new), and a rate taken from a window
+    shorter than the test cannot say what happens after it. The curve is the
+    audience's own: ``cumulative[d-1]`` is the distinct units whose FIRST entry
+    fell in days 1..d of the window, already scaled to the control arm. Past the
+    window it continues at ``tail_rate`` — the mean daily NEW units over its last
+    week, the steady state once the regulars are in.
+    """
+
+    cumulative: tuple[float, ...]
+    source: str
+
+    @property
+    def days(self) -> int:
+        return len(self.cumulative)
+
+    @property
+    def mean_rate(self) -> float:
+        """Units per day over the whole window (the rate the ASN axis is drawn on)."""
+        return self.cumulative[-1] / self.days if self.cumulative else 0.0
+
+    @property
+    def tail_rate(self) -> float:
+        """Mean daily new units over the window's last (up to) seven days.
+
+        Day 1 is never part of it while there is a later day: it enrols the
+        whole stock of regulars at once, which is exactly what does not repeat.
+        """
+        if not self.cumulative:
+            return 0.0
+        if self.days == 1:
+            return self.cumulative[0]
+        span = min(7, self.days - 1)
+        return (self.cumulative[-1] - self.cumulative[-span - 1]) / span
+
+    def days_for(self, required_n: float | None) -> float | None:
+        """Days until *required_n* control units, interpolated within a day.
+
+        ``None`` without a target or a curve; ``inf`` for an unreachable target
+        or one past the window with no new units at its end.
+        """
+        if required_n is None or not self.cumulative or self.cumulative[-1] <= 0:
+            return None
+        if not math.isfinite(required_n):
+            return float("inf")
+        previous = 0.0
+        for day, reached in enumerate(self.cumulative, start=1):
+            if reached >= required_n:
+                gained = reached - previous
+                return day - 1 + ((required_n - previous) / gained if gained > 0 else 1.0)
+            previous = reached
+        tail = self.tail_rate
+        if tail <= 0:
+            return float("inf")
+        return self.days + (required_n - self.cumulative[-1]) / tail
+
+    def scaled(self, factor: float, source: str | None = None) -> ArrivalCurve:
+        """The same curve for a share of the units (an arm, a partial rollout)."""
+        return ArrivalCurve(
+            tuple(value * factor for value in self.cumulative),
+            self.source if source is None else source,
+        )
 
 
 def runtime_for(required_n: int | float | None, rate_control_per_day: float) -> float | None:

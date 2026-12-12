@@ -9,7 +9,7 @@ from the detectkit donor's swallow-and-return-0 behaviour).
 Surface: ``init``, ``run``, ``unlock``, ``clean`` (M2) + ``explore`` (M3) +
 ``validate`` (M4) + ``plan`` (M5) + ``test-report`` (M6) +
 ``verify-incremental`` (M9) + ``dashboard`` (M11, aliased ``ui`` since UI-2) +
-``mcp`` / ``serve`` / ``export`` (M17).
+``mcp`` / ``serve`` / ``export`` (M17) + ``audience`` (0.13.0).
 """
 
 from __future__ import annotations
@@ -419,6 +419,21 @@ def validate(
     "cohort does not exist yet). Loses to --baseline, wins over persisted rows",
 )
 @click.option(
+    "--audience",
+    default=None,
+    help="With --from-history: read the history for an audience from audiences/ instead "
+    "of everyone the metric sees — each person measured from their first entry, the "
+    "traffic their day-by-day inflow (default: the experiment's own `audience:`; "
+    "'all' forces the population)",
+)
+@click.option(
+    "--traffic-share",
+    type=float,
+    default=None,
+    help="With --audience: the share (0, 1] of the audience the change reaches; scales "
+    "its measured inflow",
+)
+@click.option(
     "--arrival-rate",
     type=float,
     default=None,
@@ -443,6 +458,8 @@ def plan(
     alpha: float | None,
     baseline: tuple[str, ...],
     from_history: str | None,
+    audience: str | None,
+    traffic_share: float | None,
     arrival_rate: float | None,
     profile: str | None,
     as_json: bool,
@@ -469,7 +486,39 @@ def plan(
         arrival_rate,
         profile,
         as_json=as_json,
+        audience=audience,
+        traffic_share=traffic_share,
     )
+
+
+@cli.group()
+def audience() -> None:
+    """The audience library (audiences/): who a change reaches, for planning."""
+
+
+@audience.command(name="list")
+def audience_list() -> None:
+    """List the audiences and any file that did not load (no warehouse)."""
+    from abkit.cli.commands.audience import run_audience_list
+
+    run_audience_list()
+
+
+@audience.command(name="check")
+@click.argument("name")
+@click.option("--days", type=int, default=28, show_default=True, help="Days of history to read")
+@click.option(
+    "--timezone", default="UTC", show_default=True, help="Whose calendar days to count in"
+)
+@click.option("--profile", help="Profile name (default: profiles.yml default_profile)")
+def audience_check(name: str, days: int, timezone: str, profile: str | None) -> None:
+    """Run an audience over recent history: people a day, and whether its SQL holds.
+
+    Read-only: one aggregate query, no lock, no writes.
+    """
+    from abkit.cli.commands.audience import run_audience_check
+
+    run_audience_check(name, days, timezone, profile)
 
 
 @cli.command(name="verify-incremental")

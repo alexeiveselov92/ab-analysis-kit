@@ -53,7 +53,8 @@ sources, in this order — and the plan line always names the one it used:
    this experiment will actually enroll, and the line says so. When
    `assignment.added_filters` narrows the real cohort, a population read cannot apply
    it, and the line says that too. Strictly better than a hand-typed guess, strictly
-   worse than a pilot run.
+   worse than a pilot run. With an **audience** (below) the read measures exactly
+   the people the change reaches instead.
 3. **Persisted** — the most recent *usable* `_ab_results` row for the control
    (`assignment.control`, default the first declared variant) against the first
    declared treatment (labeled `persisted @ <ts>` in the output). This
@@ -68,6 +69,71 @@ skips only *its* comparison, with the failure named on the line.
 
 The **target MDE** defaults to the comparison's `min_effect` (from the experiment
 YAML) and is overridable with `--mde`.
+
+## Audiences — who the change reaches
+
+A history read without an audience measures **everyone the metric sees**: the
+wrong people's level and spread, and traffic counted over people the change may
+never touch. An **audience** says who the test is about, and the plan then
+measures exactly them.
+
+An audience is one file in the project's `audiences/` folder (`paths.audiences`
+in `abkit_project.yml` moves it). Its SQL returns who qualified (`unit_id`) and
+when they first did (`entry_ts`) inside the window it is given:
+
+```yaml
+# audiences/paywall_android.yml
+name: paywall_android
+description: Opened the paywall in the Android app
+owner: growth
+tags: [paywall, android]
+sql: |
+  SELECT user_id AS unit_id, min(event_time) AS entry_ts
+  FROM {{ data_database }}.events
+  WHERE event = 'paywall_open' AND platform = 'android'
+    AND event_time >= '{{ ab_start_ts }}' AND event_time < '{{ ab_end_ts }}'
+  GROUP BY user_id
+```
+
+- Several rows per unit are fine; the earliest `entry_ts` counts.
+- The built-ins it may use are `data_database`, `ab_start_ts` / `ab_end_ts`
+  (the half-open window), `ab_start_date` / `ab_end_date` (its first and last
+  calendar day) and `ab_dialect`. The SQL can live in a `query_file:` instead.
+- An experiment names its audience with `audience: paywall_android`. It is
+  planning-only: it changes no result, no hash and no table.
+
+**Plan on it** with `--from-history` (an audience is a history read):
+
+```bash
+abk plan --select paywall_copy --from-history 28d --audience paywall_android
+abk plan --select paywall_copy --from-history 28d --audience all --traffic-share 0.3
+```
+
+What changes when an audience is used:
+
+- **The cohort is the audience.** The audience is joined where a running
+  experiment's assignment is joined, so each metric counts from each person's
+  first entry — the experiment's own rule. `added_filters` still cannot be
+  applied before launch, and the line says so.
+- **Traffic is the audience's day-by-day inflow**, not distinct units divided by
+  days: people who come back do not count twice, and the stock of regulars that
+  enters on day one is not mistaken for a daily rate. Each metric counts only
+  the entrants it has data for (a revenue metric sees buyers), because the
+  sample it needs is counted the same way. The run time is read off that
+  curve.
+- **A CUPED comparison is sized on its covariate correlation**, read over the
+  pre-period before the window (the run's own covariate rule) — a population
+  read cannot, and sizes it on raw variance.
+- **The warehouse returns aggregates only** (counts, sums, variances per metric,
+  and the cumulative inflow per day) — never a row per unit.
+- **An unknown audience is refused**, never replaced by the population.
+
+`--audience all` forces the population read even when the experiment declares an
+audience. `--traffic-share` (0–1] is the part of the audience — or of everyone,
+with `all` — that the change will actually reach; it scales the inflow. `abk
+audience list` lists the library with the experiments that name each audience,
+and `abk audience check <name> [--days 28]` prints its day-by-day inflow, so an
+analyst can see an audience is sane before anybody plans on it.
 
 ## Usage
 
@@ -95,6 +161,8 @@ abk plan --select checkout_flow_v3 --metric arpu --mde 0.03 --power 0.9
 | `--alpha <a>` | Experiment-level significance *before* correction, in (0, 1). The two-tier scheme still divides it. Default: the experiment/project alpha. |
 | `--baseline <spec>` | Baseline moments for a metric with no persisted data. Repeatable. |
 | `--from-history <N d>` | Derive baselines from the N whole days before the start (population-wide; loses to `--baseline`, wins over persisted rows). |
+| `--audience <name>` | Plan on an audience from `audiences/` (needs `--from-history`); `all` forces the population read. Default: the experiment's `audience:`. |
+| `--traffic-share <x>` | The part of the audience (or population) the change reaches, in (0, 1]. Scales the derived traffic. |
 | `--arrival-rate <n>` | Total units/day across all arms, for the runtime and ASN estimates (default: derived from the cohort source). |
 | `--profile <name>` | Profile name (default: `profiles.yml` `default_profile`). |
 | `--json` | Print the plan as one JSON document on stdout instead of the tree (see below). |
@@ -307,7 +375,10 @@ The library has two more entries the CLI does not expose:
   a marked placeholder that every load refuses until someone writes it. With
   `from_history`, traffic is the DISTINCT units in the main metric's population
   over a window equal to the planned duration, divided by that duration — an
-  upper bound on exposure.
+  upper bound on exposure. A draft may name an `audience` (it implies
+  `from_history`; traffic is then that audience's measured inflow) and a
+  `traffic_share`, the part of it the change reaches (not beside
+  `traffic_per_day`).
 - `plan_metric_candidates(draft, metrics, …)` ranks metrics by the relative
   effect the planned duration could detect, to help choose the primary metric.
   A CUPED metric is ranked as a plain t-test (history carries no covariate);

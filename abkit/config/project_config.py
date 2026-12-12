@@ -18,11 +18,15 @@ class ProjectPathsConfig(BaseModel):
         experiments: Directory containing experiment YAML files
         metrics: Directory containing metric YAML files
         sql: Directory containing SQL query files
+        audiences: Directory containing audience YAML files (optional)
     """
 
     experiments: str = Field(default="experiments", description="Experiments directory")
     metrics: str = Field(default="metrics", description="Metrics directory")
     sql: str = Field(default="sql", description="SQL files directory")
+    audiences: str = Field(
+        default="audiences", description="Audiences directory (optional; who a change reaches)"
+    )
 
 
 class ProjectTablesConfig(BaseModel):

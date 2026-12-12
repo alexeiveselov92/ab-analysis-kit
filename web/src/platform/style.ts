@@ -251,6 +251,23 @@ textarea.p-code{width:100%;min-height:340px;border:1px solid var(--p-line);borde
 .p-plan-actions{margin-top:18px;padding-top:16px;border-top:1px solid var(--p-line);}
 .p-stale{opacity:.6;transition:opacity .2s;}
 .p-plan-bar{display:none;}
+.p-lib .p-lib-tab{min-width:100px;height:34px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;color:var(--p-muted);font-size:14px;text-decoration:none;}
+.p-lib .p-lib-tab[aria-selected=true]{background:var(--p-surface);color:var(--p-text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12);}
+html[data-theme=dark] .p-lib .p-lib-tab[aria-selected=true]{background:#3a352d;}
+.p-aud-list{border:1px solid var(--p-line);border-radius:10px;background:var(--p-surface);overflow:auto;max-height:300px;}
+.p-aud-opt{width:100%;text-align:left;min-height:52px;padding:8px 12px;border:0;border-top:1px solid var(--p-line);background:transparent;display:flex;align-items:center;gap:10px;cursor:pointer;}
+.p-aud-opt:first-child{border-top:0;}
+.p-aud-opt[aria-selected=true]{background:var(--p-accent-soft);}
+.p-aud-dot{width:16px;height:16px;border-radius:50%;border:2px solid var(--p-line);flex:none;box-sizing:border-box;}
+.p-aud-opt[aria-selected=true] .p-aud-dot{border-color:var(--p-accent);background:radial-gradient(var(--p-accent) 45%,transparent 50%);}
+.p-aud-text{flex:1;min-width:0;}
+.p-aud-title{display:block;font-weight:500;}
+.p-aud-opt[aria-selected=true] .p-aud-title{font-weight:600;}
+.p-aud-sub{display:block;font-size:13px;color:var(--p-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.p-aud-foot{margin-top:6px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--p-muted);}
+.p-aud-foot a{color:var(--p-accent-text);}
+.p-aud-rough{display:block;margin-top:10px;padding:10px 12px;border-radius:10px;}
+.p-aud-share{margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .p-note{font-size:14px;border-radius:8px;padding:6px 10px;display:inline-block;}
 .p-note-warn{background:var(--p-wait-soft);color:var(--p-wait);}
 

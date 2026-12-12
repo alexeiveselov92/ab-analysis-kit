@@ -1,0 +1,80 @@
+---
+paths:
+  - "abkit/planning/**"
+  - "abkit/config/audience_config.py"
+  - "abkit/loaders/audience_source.py"
+  - "abkit/loaders/exposure_source.py"
+  - "abkit/cli/commands/audience.py"
+  - "abkit/cli/commands/plan.py"
+  - "web/src/platform/views/plan.ts"
+  - "web/src/platform/views/audiences.ts"
+  - "tests/planning/**"
+  - "tests/_helpers/sqlite_warehouse.py"
+---
+
+# abkit architecture — audiences for planning
+
+> Who a change reaches, read before launch (the `0.13.0` interstitial). Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists. Contract: [cli-and-dx.md](../../../docs/specs/cli-and-dx.md) "Audiences for planning", [declarative-config.md §3a](../../../docs/specs/declarative-config.md).
+
+### Facts an assistant must know
+
+- **An audience is joined through the cohort switch, never beside it.**
+  `build_audience_backend` (`loaders/exposure_source.py`) wraps the rendered
+  audience as a direct-mode cohort source — `unit_id` cast to text per dialect
+  (the macro casts the fact-side unit the same way), one `'_abk_population'`
+  arm, `entry_ts` as `exposure_ts`, `has_stratum=False` — so the packaged
+  macro's INNER JOIN + `event_time >= exposure_ts` measures every metric from
+  each person's first entry. A planning read that hand-joins an audience is
+  the m8 failure (a knob reaching none of its call sites) in a new place.
+  Mutation-probed: a constant `exposure_ts` turns the baseline test red.
+- **`AudienceBaselines` is a drop-in for `_HistoryBaselines`** — `moments`,
+  `units`, `failures`, `label`, `notes_for` — plus `inflow` and
+  `arrival_curve(control_share, share)`. The planner tests for the curve with
+  `hasattr`, so a population read keeps the old rate path untouched (the plan
+  golden pins it byte for byte).
+- **Aggregates only** (`loaders/audience_source.py`): `COUNT(*)` beside
+  `COUNT(DISTINCT unit)` is the one-row-per-unit guard (a metric SQL that
+  returns several rows per unit is refused, not silently averaged); a fraction
+  reads `SUM(count)`/`SUM(nobs)`; a CUPED covariate is a LEFT JOIN of the
+  pre-period render with `COALESCE(…, 0)` (absent units → 0, the run's rule),
+  and the correlation is `(E[vc] − E[v]E[c]) / √(var_v·var_c)` clamped to
+  [−1, 1]. The covariate window is `preperiod_window(lookback, window)` — the
+  whole-day lookback BEFORE the history window, not before the start.
+- **`ArrivalCurve.tail_rate` excludes day one.** Day one enrols the stock of
+  regulars; averaging it in made a curve that had STOPPED growing (5, 5)
+  project 2.4 days to more people. The tail is the mean new units over the last
+  `min(7, days − 1)` days; `mean_rate` is only for the ASN axis.
+- **The inflow is scaled to each metric's coverage** (`AudienceBaselines.coverage`
+  → `plan_comparison`): the curve counts every entrant, required-N counts the
+  units the metric has rows for (the macro's INNER JOIN drops the rest), so a
+  revenue metric over buyers would otherwise get a run time too short by
+  1/coverage. The review found it; the fixture's `GHOSTS` (entrants with no
+  metric rows) is what makes it observable — with full coverage the scaling
+  is a no-op and every test passes without it.
+- **A failing audience read is a refusal naming the audience**, never an
+  internal error: the inflow read runs outside `moments()`'s per-metric catch,
+  so `plan_experiment` wraps it (`PlanningError`, redacted unless the door
+  exposes errors). The name `all` is reserved for the population.
+- **A share that would change nothing is refused**, at three places:
+  `validate_options` (beside `--arrival-rate`), `plan_draft` (beside an
+  `arrival_rate` option) and `plan_experiment` (no audience — the rate is the
+  experiment's own cohort). A draft without an
+  audience applies the share to the population traffic itself and passes
+  `traffic_share=None` on, or the planner would refuse its own caller.
+- **`audience:` on an experiment is metadata**: no `method_config_id`, no m9
+  state identity, no catalog column (the `owner` precedent). It is consulted
+  only by a history read; level 2 refuses an unknown name (it loads the library
+  from `project_root` when the caller passes none).
+- **The library is lenient, the reference is strict**: `load_audiences` reports
+  a broken file and drops both files of a duplicated name (keeping either makes
+  a plan depend on discovery order); an unknown name in a plan is refused,
+  never replaced by the population.
+- **Tests run on a real SQL engine**: `tests/_helpers/sqlite_warehouse.py`
+  (ATTACHed schemas, `toString`/`varPop` registered) runs the generated SQL,
+  and `test_audience_plan.py` checks it against an independent Python oracle
+  over the same rows. The in-memory fake cannot execute SQL, so it could not
+  have caught a wrong join or a wrong window.
+- **The web picker sends `audience` or `share`, never both**, and `share` only
+  without a typed traffic; the audience list is a convenience (a failed
+  `/audiences` read empties it, Plan still plans on everyone). The Audiences
+  view sits under Metrics (a toggle, `#/audiences`), so the nav marks Metrics.

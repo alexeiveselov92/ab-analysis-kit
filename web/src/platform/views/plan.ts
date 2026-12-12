@@ -14,7 +14,7 @@ import type { Session } from '../api';
 import { append, clear, h, hint, message, s } from '../dom';
 import { fmtInt } from '../format';
 import type { Route } from '../nav';
-import type { MetricSummary, PlanComparison, PlanCurvePoint, PlanReply } from '../types';
+import type { AudienceList, AudienceSummary, MetricSummary, PlanComparison, PlanCurvePoint, PlanReply } from '../types';
 import { failed, labelWithHint, loading, seg, toast } from '../ui';
 
 const num = (v: number | string | null | undefined): number | null =>
@@ -32,6 +32,9 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     limit: 28, // the longest it may run, days; also the history window read
     traffic: '' as string,
     start: route.query.get('start') ?? new Date().toISOString().slice(0, 10),
+    // '' = everyone the metric sees (the rough estimate); else an audience name
+    audience: route.query.get('audience') ?? '',
+    share: 30, // %, only for "everyone": the part the change reaches
   };
   main.append(
     h('h1', { class: 'p-h1' }, 'Plan an experiment'),
@@ -46,6 +49,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
   grid.append(left, right);
   main.append(grid, bar);
   let metrics: MetricSummary[] = [];
+  let audiences: AudienceSummary[] = [];
   let result: PlanReply | null = null;
   let error: unknown = null;
   let running = false;
@@ -84,7 +88,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const base = comp?.baseline?.value;
     today.textContent =
       typeof base === 'number' && Number.isFinite(base) && comp?.metric === form.metric
-        ? `Today: ${fmtLevel(base, comp.baseline?.kind)}, over the ${form.limit} days before ${shortDate(form.start)}`
+        ? `Today: ${fmtLevel(base, comp.baseline?.kind)}${form.audience ? ` for ${audienceTitle()}` : ""}, over the ${form.limit} days before ${shortDate(form.start)}`
         : '';
   }
 
@@ -133,7 +137,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
         ask();
       }
     });
-    const traffic = h('input', { type: 'number', min: 1, class: 'p-input', placeholder: 'from the metric’s history', value: form.traffic, 'aria-label': 'Users per day' }) as HTMLInputElement;
+    const traffic = h('input', { type: 'number', min: 1, class: 'p-input', placeholder: form.audience ? 'from the audience’s inflow' : 'from the metric’s history', value: form.traffic, 'aria-label': 'Users per day' }) as HTMLInputElement;
     traffic.addEventListener('input', () => {
       form.traffic = traffic.value.trim();
       traffic.classList.remove('p-invalid');
@@ -143,6 +147,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     paintToday();
     left.append(
       h('div', { class: 'p-field' }, labelWithHint('Metric', 'The main metric: the one number that decides whether the new version ships.'), metricSelect, today),
+      audienceField(),
       h(
         'div',
         { class: 'p-field' },
@@ -173,6 +178,64 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     );
   }
 
+  /** "Who does the change reach?" — an audience, or everyone (rough) × a share. */
+  function audienceField(): HTMLElement {
+    const options: Array<{ name: string; title: string; sub: string }> = [
+      ...audiences.map((a) => ({ name: a.name, title: a.description || a.name, sub: a.description ? a.name : a.tags.join(' · ') })),
+      { name: '', title: 'All users of the metric', sub: 'Rough: everyone the metric sees' },
+    ];
+    const list = h('div', { class: 'p-aud-list', role: 'listbox', 'aria-label': 'Audience' });
+    for (const option of options) {
+      const on = option.name === form.audience;
+      list.appendChild(
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'option',
+            class: 'p-aud-opt',
+            'aria-selected': on ? 'true' : 'false',
+            onclick: () => {
+              if (form.audience === option.name) return;
+              form.audience = option.name;
+              paintForm();
+              ask();
+            },
+          },
+          h('span', { class: 'p-aud-dot', 'aria-hidden': 'true' }),
+          h('span', { class: 'p-aud-text' }, h('span', { class: 'p-aud-title' }, option.title), option.sub ? h('span', { class: 'p-aud-sub' }, option.sub) : null),
+        ),
+      );
+    }
+    const share = h('input', { type: 'number', min: 1, max: 100, class: 'p-input p-mono', value: form.share, style: 'width:90px', 'aria-label': 'Share of users who will see the change, percent' }) as HTMLInputElement;
+    share.addEventListener('input', () => {
+      const v = Number(share.value);
+      if (v >= 1 && v <= 100) {
+        form.share = v;
+        ask();
+      }
+    });
+    const rough = !form.audience;
+    return h(
+      'div',
+      { class: 'p-field' },
+      labelWithHint('Who does the change reach?', 'The people the test is about. Today’s level, spread and daily inflow are read for them, not for everyone.'),
+      list,
+      h(
+        'div',
+        { class: 'p-aud-foot' },
+        h('span', null, `Read from the ${form.limit} days before the start.`),
+        h('a', { href: '#/audiences' }, audiences.length ? 'No fitting audience? See how to add one' : 'No audiences yet — how to add one'),
+      ),
+      rough
+        ? [
+            h('div', { class: 'p-note p-note-warn p-aud-rough', role: 'note' }, h('b', null, 'Rough estimate. '), 'This counts everyone the metric sees, not only the people the change reaches, so the real test will likely run longer.'),
+            h('label', { class: 'p-aud-share' }, h('span', { class: 'p-label', style: 'margin:0' }, 'Share of them who will see the change'), share, h('span', { class: 'p-muted' }, '%')),
+          ]
+        : null,
+    );
+  }
+
   // ── asking the server ─────────────────────────────────────────────────────
   /** Re-plan after an input that changes the numbers (debounced). */
   function ask(): void {
@@ -195,6 +258,8 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     if (name) query.name = name;
     if (form.traffic) query.traffic = form.traffic;
     if (form.start) query.start = form.start;
+    if (form.audience) query.audience = form.audience;
+    else if (!form.traffic && form.share < 100) query.share = String(form.share / 100);
     try {
       const reply = await session.api<PlanReply>(`${session.p}/plan`, { query });
       if (mine !== seq || disposed) return null;
@@ -227,7 +292,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const card = h('div', { class: 'p-card p-card-body' });
     right.appendChild(card);
     if (running && !result) {
-      card.appendChild(loading(`Reading ${form.metric}’s last ${form.limit} days…`));
+      card.appendChild(loading(form.audience ? `Reading ${form.metric} for ${audienceTitle()} over the last ${form.limit} days…` : `Reading ${form.metric}’s last ${form.limit} days…`));
       return;
     }
     if (error) {
@@ -250,7 +315,11 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const rate = num(comp.runtime?.rate_control_per_day);
     const reachable = days !== null && Number.isFinite(days);
     const fits = reachable ? (days as number) <= form.limit : null;
-    const dailyTotal = rate === null ? null : rate * form.arms;
+    // An audience's mean rate includes day one's stock of regulars; "new a day" is
+    // the curve's tail (both per control arm, so × the versions on an even split).
+    const tail = num(comp.runtime?.inflow?.tail_rate_control ?? null);
+    const perDay = tail ?? rate;
+    const dailyTotal = perDay === null ? null : perDay * form.arms;
     append(bar, [
       h('span', { class: 'p-muted' }, `Catch ${pct(form.mde)}:`),
       h('b', null, reachable ? runTimeWords(days as number) : days === null ? 'not known' : 'out of reach'),
@@ -275,8 +344,9 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
             'p',
             { class: 'p-muted', style: 'margin:6px 0 0;font-size:14px' },
             h('span', { class: 'p-mono' }, fmtInt(perArm)),
-            ' users per version',
-            dailyTotal === null ? null : [' · about ', h('span', { class: 'p-mono' }, fmtInt(dailyTotal)), ` a day reach ${comp.metric}`],
+            ' users per version · ',
+            h('b', null, form.audience ? audienceTitle() : !form.traffic && form.share < 100 ? `everyone the metric sees × ${form.share}%` : 'everyone the metric sees'),
+            dailyTotal === null ? null : [' · about ', h('span', { class: 'p-mono' }, fmtInt(dailyTotal)), ' new a day'],
             hint(techNote(result, comp)),
           ),
     ]);
@@ -287,6 +357,11 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const notes = [...comp.notes, ...result.warnings, ...(result.draft?.notes ?? [])];
     if (notes.length) card.append(h('details', { class: 'p-plan-details' }, h('summary', { class: 'p-muted' }, 'How this is worked out'), h('ul', null, notes.map((n) => h('li', null, n)))));
     if (result.draft) card.appendChild(actions());
+  }
+
+  function audienceTitle(): string {
+    const a = audiences.find((x) => x.name === form.audience);
+    return a ? a.description || a.name : form.audience;
   }
 
   function pick(mde: number): void {
@@ -404,10 +479,17 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     card.appendChild(failed(error, () => void run()));
   }
 
-  session.api<{ metrics: MetricSummary[] }>(`${session.p}/metrics`).then(
-    (reply) => {
+  // The audience library is a convenience: a server or a project without one
+  // still plans (on everyone), so a failure here only empties the list.
+  Promise.all([
+    session.api<{ metrics: MetricSummary[] }>(`${session.p}/metrics`),
+    session.api<AudienceList>(`${session.p}/audiences`).catch(() => null),
+  ]).then(
+    ([reply, library]) => {
       if (disposed) return;
       metrics = reply.metrics;
+      audiences = library?.audiences ?? [];
+      if (form.audience && !audiences.some((a) => a.name === form.audience)) form.audience = '';
       if (!form.metric || !metrics.some((m) => m.name === form.metric)) {
         const mains = session.board.experiments.map((e) => e.main_metric).filter((m): m is string => !!m);
         const counts = new Map<string, number>();

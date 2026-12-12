@@ -21,6 +21,7 @@ task = one `abk` invocation), so a broken run fails the job instead of exiting 0
 | `abk ui` | Alias for `abk dashboard` — the same command object, so the options can never drift |
 | `abk validate --select <exp>` | The A/A false-positive + power matrix — is a method calibrated on this data? (see {{guide:validate}}) |
 | `abk plan --select <exp>` | Read-only pre-launch sizing: required-N / achievable-MDE / power (see {{guide:plan}}) |
+| `abk audience list` / `check <name>` | The audience library for planning: list it (no warehouse), or print one audience's people per day (read-only) — see {{guide:plan}} |
 | `abk mcp` | Serve this project, and these guides, to any agent over MCP (stdio, read-only; starts without a project too; needs the `serve` extra) |
 | `abk serve` | Host projects behind a gateway: `/mcp` + `/api/v1` + the web (`/`, the dashboard as a hosted page), read-only by default (`--enable-writes` adds role-checked, audited run/validate/unlock/clean jobs; `--config-writes local` applies experiment-YAML changes in place, `--config-writes pr` opens them as GitHub pull requests; `--checkout-refresh` keeps the git checkout current), one token per door (`ABK_SERVE_MCP_TOKEN`, `ABK_SERVE_WEB_TOKEN`) |
 | `abk export` | Write one cutoff's per-unit file + `.abk.json` sidecar for local exploration with `abkit.local` (read-only, no lock) |
@@ -373,8 +374,13 @@ Full guide: the docs' "Exploring locally".
 
 ```bash
 abk plan [--select <exp>] [--metric <m>] [--mde PCT] [--power 0.8] [--alpha 0.05] \
-         [--baseline '<metric>:mean=..,std=..,n=..']... [--profile NAME] [--json]
+         [--baseline '<metric>:mean=..,std=..,n=..']... [--from-history <N d>] \
+         [--audience NAME|all] [--traffic-share X] [--profile NAME] [--json]
 ```
+
+`abk audience list` lists the audience library (`audiences/`, no warehouse);
+`abk audience check NAME [--days 28]` prints the people entering it per day (one
+aggregate query, read-only). Plan on one with `--from-history … --audience NAME`.
 
 `--json` prints one JSON document instead of the tree. Read `fits_horizon` (does
 the arrival rate collect the needed units before the horizon) and

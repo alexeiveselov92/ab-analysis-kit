@@ -275,6 +275,22 @@ def build_server(
             "query_metric_history", lambda: reads.query_metric_history(handle(project), name)
         )
 
+    async def list_audiences(project: str | None = None) -> dict[str, Any]:
+        return await run("list_audiences", lambda: reads.list_audiences(handle(project)))
+
+    async def get_audience(name: str, project: str | None = None) -> dict[str, Any]:
+        return await run("get_audience", lambda: reads.get_audience(handle(project), name))
+
+    async def query_audience_inflow(
+        name: str, days: int = 28, timezone: str = "UTC", project: str | None = None
+    ) -> dict[str, Any]:
+        return await run(
+            "query_audience_inflow",
+            lambda: reads.query_audience_inflow(
+                handle(project), name, days=days, timezone=timezone
+            ),
+        )
+
     async def plan_experiment(
         name: str,
         metric: str | None = None,
@@ -284,6 +300,8 @@ def build_server(
         baselines: dict[str, dict[str, float]] | None = None,
         from_history: str | None = None,
         arrival_rate: float | None = None,
+        audience: str | None = None,
+        traffic_share: float | None = None,
         project: str | None = None,
     ) -> dict[str, Any]:
         return await run(
@@ -298,6 +316,8 @@ def build_server(
                 baselines=baselines or {},
                 from_history=from_history,
                 arrival_rate=arrival_rate,
+                audience=audience,
+                traffic_share=traffic_share,
             ),
         )
 
@@ -549,6 +569,9 @@ def build_server(
             get_calibration,
             list_metrics,
             get_metric,
+            list_audiences,
+            get_audience,
+            query_audience_inflow,
             plan_experiment,
             plan_draft,
             plan_metric_candidates,

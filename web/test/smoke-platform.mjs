@@ -422,6 +422,61 @@ test('Plan answers at once, and the slider moves along the server’s curve with
   await until(() => [...page.dom.window.document.querySelectorAll('textarea')].some((t) => t.value.includes('name: paywall_copy')));
 });
 
+test('Plan asks who the change reaches: an audience, or everyone (rough) × a share', async () => {
+  const reply = (call) => ({
+    experiment: 'draft',
+    power: 0.8,
+    variants: ['control', 'b'],
+    comparisons: [{ metric: 'revenue', refused: null, test_type: 'relative', required_n_control: 6000, required_n_total: 12000, fits_horizon: true, runtime: { days_to_required_n: 9.2, rate_control_per_day: 650 }, baseline: { kind: 'sample', value: 3.2, source: call.query.audience ? `audience ${call.query.audience}` : 'history' }, notes: [], curve: [{ mde: 0.05, required_n_control: 6000, required_n_total: 12000, days: 9.2 }] }],
+    warnings: [],
+    draft: { yaml: 'name: draft\n', notes: [] },
+  });
+  const page = await booted({
+    routes: {
+      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: null }] },
+      'GET /projects/demo/audiences': { count: 1, problems: [], audiences: [{ name: 'paywall_viewers', description: 'Saw the paywall', owner: null, tags: [], used_by: [] }] },
+      'GET /projects/demo/plan': reply,
+    },
+  });
+  await navigate(page, '#/plan?audience=paywall_viewers');
+  await until(() => page.mount.querySelector('.p-big'));
+  const plans = () => page.calls.filter((c) => c.key === 'GET /projects/demo/plan');
+  assert.equal(plans()[0].query.audience, 'paywall_viewers');
+  assert.equal(plans()[0].query.share, undefined, 'an audience is already the reached people');
+  assert.equal(page.mount.querySelector('.p-aud-rough'), null);
+  assert.match(page.mount.textContent, /users per version · Saw the paywall/);
+  const everyone = [...page.mount.querySelectorAll('.p-aud-opt')].find((b) => b.textContent.includes('All users of the metric'));
+  everyone.click();
+  await until(() => plans().length === 2);
+  assert.equal(plans()[1].query.audience, undefined);
+  assert.equal(plans()[1].query.share, '0.3');
+  assert.match(page.mount.querySelector('.p-aud-rough').textContent, /Rough estimate/);
+  await until(() => page.mount.textContent.includes('everyone the metric sees × 30%'));
+  // let the debounce window pass: one pick is one plan, never a second
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(plans().length, 2);
+});
+
+test('Audiences: the library, a day-by-day inflow, and a way into Plan', async () => {
+  const page = await booted({
+    routes: {
+      'GET /projects/demo/audiences': { count: 1, problems: [], audiences: [{ name: 'paywall_viewers', description: 'Saw the paywall', owner: 'growth', tags: ['paywall'], used_by: ['exp'] }] },
+      'GET /projects/demo/audiences/paywall_viewers/inflow': {
+        audience: 'paywall_viewers', timezone: 'UTC', start_day: '2026-01-01', end_day: '2026-01-03', units: 1300, new_per_day: 150,
+        days: [{ day: '2026-01-01', new: 1000, cumulative: 1000 }, { day: '2026-01-02', new: 150, cumulative: 1150 }, { day: '2026-01-03', new: 150, cumulative: 1300 }], note: '',
+      },
+    },
+  });
+  await navigate(page, '#/audiences/paywall_viewers');
+  await until(() => page.mount.textContent.includes('~150'));
+  assert.match(page.mount.textContent, /1,300/);
+  assert.equal(page.mount.querySelectorAll('svg[aria-label="People entering the audience each day"] rect').length, 3);
+  const plan = [...page.mount.querySelectorAll('a')].find((a) => a.textContent === 'Plan on this audience');
+  assert.equal(plan.getAttribute('href'), '#/plan?audience=paywall_viewers');
+  // Audiences sit under Metrics: the nav marks Metrics
+  assert.equal(page.mount.querySelector('.p-nav a[aria-current="page"]').textContent, 'Metrics');
+});
+
 test('Activity renders server text as text', async () => {
   const page = await booted({
     routes: {

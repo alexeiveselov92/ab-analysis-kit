@@ -346,6 +346,10 @@ class ProjectHandle:
     _experiments: list[ExperimentEntry] = field(default_factory=list)
     _by_name: dict[str, ExperimentEntry] = field(default_factory=dict)
     _metrics: Mapping[str, MetricConfig] = field(default_factory=dict)
+    #: The audience library (``audiences/``), re-read with the metrics.
+    _audiences: Mapping[str, Any] = field(default_factory=dict)
+    #: Audience files that did not load, said where the library is listed.
+    audience_problems: list[str] = field(default_factory=list)
     #: The warnings the most recent selection resolve produced.
     selection_warnings: list[str] = field(default_factory=list)
 
@@ -393,6 +397,20 @@ class ProjectHandle:
     def metrics(self) -> Mapping[str, MetricConfig]:
         with self.selection_lock:
             return self._metrics
+
+    @property
+    def audiences(self) -> Mapping[str, Any]:
+        with self.selection_lock:
+            return self._audiences
+
+    def load_audiences(self) -> None:
+        """Re-read ``audiences/`` (lenient: a broken file is listed, never fatal)."""
+        from abkit.config.audience_config import load_audiences
+
+        audiences, problems = load_audiences(self.project_root, self.project.paths.audiences)
+        with self.selection_lock:
+            self._audiences = audiences
+            self.audience_problems = problems
 
     def set_experiments(self, experiments: Sequence[ExperimentEntry]) -> None:
         """Install the served selection, rejecting a duplicated name.
@@ -481,6 +499,7 @@ class ProjectHandle:
             except ValueError as exc:
                 return [f"{exc} — {kept}"]
             self._metrics = load_metric_configs(self.project_root, self.project)
+            self.load_audiences()
             self.selection_warnings = list(warnings)
             if self.on_selection_installed is not None:
                 self.on_selection_installed()
@@ -605,6 +624,7 @@ def load_project(
     )
     handle.set_experiments(resolved)
     handle._metrics = load_metric_configs(project_root, project)
+    handle.load_audiences()
     handle.selection_warnings = list(warnings)
     return handle
 

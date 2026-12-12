@@ -56,6 +56,7 @@ status: running                  # design | running | concluded | archived (defa
 is_actual: true                  # catalog flag persisted to _ab_experiments (default: true)
 tags: [growth, onboarding]       # optional — selectable via --select tag:<tag>; the web filters by them
 owner: ana                       # optional — who runs it (a name or handle); the web filters by it
+audience: paywall_viewers        # optional — planning only: who the change reaches (audiences/), see the plan guide
 
 start_ts:   2024-07-01           # required — PINNED left edge of every cumulative window
 horizon_ts: 2024-07-15           # required — the horizon, EXCLUSIVE (also drives the power plan)

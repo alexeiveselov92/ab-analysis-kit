@@ -52,9 +52,10 @@ from abkit.planning.plan import (
     PlanningError,
     PlanOptions,
     _check_ranges,
-    _HistoryBaselines,
+    history_reader,
     plan_experiment,
     preflight,
+    resolve_audience,
 )
 from abkit.planning.sizing import FRACTION, SAMPLE, size_comparison
 from abkit.stats import get_method_class
@@ -117,6 +118,23 @@ class DraftExperiment(BaseModel):
             "metric history over the planned duration before the start"
         ),
     )
+    audience: str | None = Field(
+        default=None,
+        description=(
+            "who the change reaches (an audience from audiences/): the history is read "
+            "for exactly these people, and the traffic is their measured daily inflow. "
+            "Implies from_history; unset reads everyone the metric sees"
+        ),
+    )
+    traffic_share: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description=(
+            "the share of the audience (or of everyone the metric sees) the change "
+            "reaches, in (0, 1] — scales the traffic history supplies"
+        ),
+    )
 
     @field_validator("start_ts", mode="before")
     @classmethod
@@ -128,6 +146,14 @@ class DraftExperiment(BaseModel):
 
     @model_validator(mode="after")
     def needs_traffic_or_history(self) -> DraftExperiment:
+        if self.audience is not None:
+            # An audience IS a history read: there is nothing to plan it on otherwise.
+            self.from_history = True
+        if self.traffic_share is not None and self.traffic_per_day is not None:
+            raise ValueError(
+                "traffic_share scales the traffic history supplies; with traffic_per_day "
+                "given, give the reached traffic itself"
+            )
         if self.traffic_per_day is None and not self.from_history:
             raise ValueError(
                 "a draft needs traffic_per_day or from_history: true — planning never "
@@ -175,6 +201,7 @@ class DraftExperiment(BaseModel):
             "timezone": self.timezone,
             "assignment": assignment,
             "contrasts": self.contrasts,
+            **({"audience": self.audience} if self.audience is not None else {}),
             "comparisons": comparisons,
         }
         if self.data_lag is not None:
@@ -198,7 +225,11 @@ def _metric_type(metrics: Mapping[str, Any], name: str) -> str:
 
 
 def build_draft_config(
-    draft: DraftExperiment, *, project: ProjectConfig, metrics: Mapping[str, Any]
+    draft: DraftExperiment,
+    *,
+    project: ProjectConfig,
+    metrics: Mapping[str, Any],
+    audiences: Mapping[str, Any] | None = None,
 ) -> ExperimentConfig:
     """The in-memory ExperimentConfig for *draft*, its assignment a placeholder.
 
@@ -227,7 +258,9 @@ def build_draft_config(
             for error in exc.errors()
         )
         raise PlanningError(f"the draft is not a valid experiment: {problems}") from exc
-    report = validate_experiment_level2(experiment, dict(metrics), project, render_smoke=False)
+    report = validate_experiment_level2(
+        experiment, dict(metrics), project, render_smoke=False, audiences=audiences or {}
+    )
     if report.errors:
         raise PlanningError("the draft would be refused by `abk run`: " + "; ".join(report.errors))
     return experiment
@@ -284,6 +317,7 @@ def plan_draft(
     manager: Any,
     options: PlanOptions = PlanOptions(),
     limits: PlanLimits | None = None,
+    audiences_by_name: Mapping[str, Any] | None = None,
 ) -> DraftPlan:
     """Plan *draft* exactly as an experiment with the same fields is planned.
 
@@ -303,10 +337,18 @@ def plan_draft(
             "per plan — refused, not truncated",
             param_hint="comparisons",
         )
-    experiment = build_draft_config(draft, project=project, metrics=metrics_by_name)
+    experiment = build_draft_config(
+        draft, project=project, metrics=metrics_by_name, audiences=audiences_by_name
+    )
     notes: list[str] = []
     from_history = f"{draft.duration_days}d" if draft.from_history else None
-    history: _HistoryBaselines | None = None
+    history: Any = None
+    if options.arrival_rate is not None and draft.traffic_share is not None:
+        raise PlanningError(
+            "traffic_share scales a measured inflow; with arrival_rate state the reached "
+            "traffic itself",
+            param_hint="traffic_share",
+        )
     if options.arrival_rate is not None:
         rate: float | None = options.arrival_rate
         rate_source = options.arrival_rate_source
@@ -323,27 +365,43 @@ def plan_draft(
                     param_hint="duration_days",
                 )
         grid = _grid(experiment, project, limits)
-        history = _HistoryBaselines(
+        audience = resolve_audience(experiment, None, audiences_by_name)
+        history = history_reader(
             experiment,
             metrics_by_name,
             project_root,
             manager,
             grid,
             f"{draft.duration_days}d",
+            audience=audience,
             expose_errors=limits is None or limits.expose_errors,
         )
-        if rate is None:
-            rate, rate_source = _history_traffic(experiment, draft, history)
+        share = draft.traffic_share or 1.0
+        if audience is not None:
+            if rate is None:
+                notes.append(
+                    f"traffic is the audience's measured inflow: the people who entered "
+                    f"'{audience.name}' day by day over the {draft.duration_days} days "
+                    "before the start, so someone who comes back is counted once"
+                    + ("" if share == 1.0 else f", times the {share:.0%} the change reaches")
+                )
+        else:
+            if rate is None:
+                rate, rate_source = _history_traffic(experiment, draft, history)
+                if share != 1.0:
+                    rate *= share
+                    rate_source = f"{rate_source} × {share:.0%} reached"
+                notes.append(
+                    f"traffic is the distinct units in the main metric's population over "
+                    f"the {draft.duration_days} days before the start, divided by "
+                    f"{draft.duration_days} — an UPPER bound on exposure, and only because "
+                    "the window equals the planned duration"
+                    + ("" if share == 1.0 else f"; times the {share:.0%} the change reaches")
+                )
             notes.append(
-                f"traffic is the distinct units in the main metric's population over "
-                f"the {draft.duration_days} days before the start, divided by "
-                f"{draft.duration_days} — an UPPER bound on exposure, and only because "
-                "the window equals the planned duration"
+                "no covariate correlation comes from history: a CUPED comparison is sized "
+                "on raw variance here"
             )
-        notes.append(
-            "no covariate correlation comes from history: a CUPED comparison is sized on "
-            "raw variance here"
-        )
     plan = plan_experiment(
         experiment,
         project=project,
@@ -359,9 +417,14 @@ def plan_draft(
             from_history=from_history,
             arrival_rate=rate,
             arrival_rate_source=rate_source,
+            audience=draft.audience,
+            # The population traffic above already carries the share; only an
+            # audience's inflow (read inside the planner) still needs it.
+            traffic_share=draft.traffic_share if rate is None else None,
         ),
         limits=limits,
         history=history,
+        audiences_by_name=audiences_by_name,
     )
     return DraftPlan(
         plan=plan,
@@ -379,7 +442,7 @@ def _grid(experiment: ExperimentConfig, project: ProjectConfig, limits: PlanLimi
 
 
 def _history_traffic(
-    experiment: ExperimentConfig, draft: DraftExperiment, history: _HistoryBaselines
+    experiment: ExperimentConfig, draft: DraftExperiment, history: Any
 ) -> tuple[float, str]:
     """Units/day from the main metric's population over the planned duration."""
     main = next((c for c in experiment.comparisons if c.is_main_metric), experiment.comparisons[0])
@@ -476,6 +539,7 @@ def plan_metric_candidates(
     manager: Any,
     power: float | None = None,
     limits: PlanLimits | None = None,
+    audiences_by_name: Mapping[str, Any] | None = None,
 ) -> CandidateRanking:
     """Rank *candidates* by the relative effect the planned duration could detect.
 
@@ -512,15 +576,19 @@ def plan_metric_candidates(
             "traffic_per_day": None,
         }
     )
-    experiment = build_draft_config(probe, project=project, metrics=metrics_by_name)
+    experiment = build_draft_config(
+        probe, project=project, metrics=metrics_by_name, audiences=audiences_by_name
+    )
     grid = _grid(experiment, project, limits)
-    history = _HistoryBaselines(
+    audience = resolve_audience(experiment, None, audiences_by_name)
+    history = history_reader(
         experiment,
         metrics_by_name,
         project_root,
         manager,
         grid,
         f"{draft.duration_days}d",
+        audience=audience,
         expose_errors=limits is None or limits.expose_errors,
     )
     from abkit.pipeline import effective_alphas
@@ -538,8 +606,15 @@ def plan_metric_candidates(
     ranked.sort(
         key=lambda c: abs(c.achievable_mde) if c.achievable_mde is not None else float("inf")
     )
+    caveats = RANKING_CAVEATS
+    if audience is not None:
+        caveats = (
+            f"the MDE is RELATIVE and achievable over the audience '{audience.name}' in the "
+            "planned duration",
+            *RANKING_CAVEATS[1:],
+        )
     return CandidateRanking(
-        candidates=tuple(ranked + unranked), alpha=alpha, power=power, caveats=RANKING_CAVEATS
+        candidates=tuple(ranked + unranked), alpha=alpha, power=power, caveats=caveats
     )
 
 
@@ -547,7 +622,7 @@ def _rank_one(
     name: str,
     project: ProjectConfig,
     metrics: Mapping[str, Any],
-    history: _HistoryBaselines,
+    history: Any,
     alpha: float,
     power: float,
 ) -> MetricCandidate:

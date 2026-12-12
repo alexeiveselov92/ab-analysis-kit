@@ -24,9 +24,15 @@ first). Then decide where baseline moments come from — this is the one real ch
 
 - **The experiment (or a similar one) has already run** → moments come from the
   latest usable per-arm row in `_ab_results` automatically. Nothing extra needed.
-- **Greenfield — nothing persisted yet** → you must pass `--baseline` (see Step 2),
-  otherwise the comparison is **SKIPPED: no baseline**. Get the numbers from the
-  user or from a database MCP query against their historical data.
+- **Greenfield — nothing persisted yet** → read the history before the start with
+  `--from-history <N d>`, or pass `--baseline` (see Step 2); otherwise the
+  comparison is **SKIPPED: no baseline**.
+- **Who does the change reach?** Ask. If an audience in `audiences/` fits (`abk
+  audience list`, MCP `list_audiences`), plan on it: `--from-history 28d --audience
+  <name>` — the level, spread and daily inflow of exactly those people. If none
+  fits, the population read is a rough upper bound: say so plainly, and offer to
+  draft an audience YAML (`unit_id`, `entry_ts`; see {{guide:plan}}) for an
+  analyst to review, checking it first with `abk audience check <name>`.
 
 `abk plan` needs a connection (to read `_ab_results` and confirm the table), but it
 only ever reads. If `profiles.yml` is still the `abk init` placeholder, do the
@@ -53,6 +59,8 @@ Flags (confirm the live set with `abk plan --help`):
 | `--alpha` | Experiment-level significance **before** correction (default: experiment/project alpha) |
 | `--baseline` | Baseline moments for a metric with no data (repeatable — Step 2) |
 | `--from-history <N d>` | Population baselines from the N whole days before the start — the pre-launch source (loses to `--baseline`, wins over persisted) |
+| `--audience <name>` / `all` | With `--from-history`: read the history for an audience from `audiences/` (default: the experiment's `audience:`) |
+| `--traffic-share <x>` | With an audience: the share (0, 1] of it the change reaches |
 | `--arrival-rate` | Total units/day across arms, for the runtime (days-to-N) + always-valid ASN estimates (default: derived read-only from the cohort source — the persisted `_ab_exposures` copy in copy mode, otherwise a fresh re-execution of the live assignment SQL at invocation time; must be `> 0`) |
 | `--profile` | Profile name (default: `profiles.yml` `default_profile`) |
 

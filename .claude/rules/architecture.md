@@ -21,6 +21,7 @@
 | [areas/surfaces.md](areas/surfaces.md) | `abkit/{reporting,tuning,notify,cli}/`, `web/` | M3 report/explore, M11 dashboard, UI-1/UI-2 editor, M12 notifications |
 | [areas/serve.md](areas/serve.md) | `abkit/{control,serve,mcp,local}/`, `web/src/{dashboard,platform}/`, the serve/mcp guides | M17 APP-1…APP-9 (control layer, MCP, `abk serve`, local path, writes, proposals, the web, the exit gate) |
 | [areas/agent.md](areas/agent.md) | `abkit/agent/`, `abkit/mcp/knowledge.py`, `abk mcp`'s command, `tests/agent/` | the agent guides over MCP (`list_guides`/`get_guide`/`query_guides`/`get_config_check`), the project-less start, `--print-config` — `abk init-claude`'s replacement |
+| [areas/audiences.md](areas/audiences.md) | `abkit/planning/`, the audience config/loader/CLI, the Plan + Audiences web views, `tests/planning/` | the `0.13.0` audiences for planning: the cohort-switch join, aggregates only, the arrival curve, the refusals |
 | [areas/history.md](areas/history.md) | `ROADMAP.md`, `CHANGELOG.md`, `docs/specs/m*-implementation-plan.md` | the milestone status narrative and what shipped when |
 | [areas/milestones.md](areas/milestones.md) | same as history | the per-milestone "Done" record that used to sit in CLAUDE.md |
 
@@ -114,7 +115,8 @@ abkit/
                          #   validator L1+L2 (§8 matrix), discovery/selector;
                          #   ✅ M14 DEC-1: assignment.control + the ONE baseline
                          #   resolver ExperimentConfig.control/.treatments
-                         #   (AST gate) + UNDECLARED_PAIR_CAUSES
+                         #   (AST gate) + UNDECLARED_PAIR_CAUSES;
+                         #   audience_config (the audiences/ library, `0.13.0`)
   database/              # ✅ M2: generic CH/PG/MySQL managers + try_acquire_lock
     internal_tables/     #   + the greenfield _ab_* schema & mixins (see below)
   loaders/               # ✅ M2: query_template (ab_* built-ins, StrictUndefined,
@@ -125,7 +127,9 @@ abkit/
                          #   + exposure_copy (the append-only incremental engine,
                          #   WP5); exposure_loader's full-reload path is dead from
                          #   the driver since WP5 (external callers only);
-                         #   ✅ M9 WP3: state_loader (per-day moment extraction)
+                         #   ✅ M9 WP3: state_loader (per-day moment extraction);
+                         #   audience_source (aggregate-only audience reads) +
+                         #   exposure_source.build_audience_backend (`0.13.0`)
   compute/               # ✅ M2: recompute_backend (v1 full-window strategy;
                          #   ✅ M9 WP3: load_window — the STATE day render);
                          #   ✅ M9 WP4: incremental_backend (the opt-in
@@ -173,7 +177,9 @@ abkit/
                          #   read-only, refuses ratio/bootstrap; ✅ M17 APP-2:
                          #   plan (plan_experiment → ExperimentPlan, preflight,
                          #   PlanLimits — the engine `abk plan` prints) + draft
-                         #   (plan_draft, plan_metric_candidates); no click
+                         #   (plan_draft, plan_metric_candidates); no click;
+                         #   audience (AudienceBaselines, audience_inflow) +
+                         #   sizing.ArrivalCurve (`0.13.0`)
   notify/                # ✅ M6: BaseChannel/ReadoutData/factory + 5 channels
                          #   (✅ M12 NTF-4: +discord/teams/googlechat/ntfy = 9)
                          #   (`abk test-report`'s synthetic smoke test);

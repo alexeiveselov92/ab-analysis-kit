@@ -61,7 +61,7 @@ export function rangeBar(
  * The drawing width in user units: the viewport's, capped. A fixed 900-unit
  * viewBox shrunk onto a phone draws 12-unit labels at ~5px.
  */
-function chartWidth(): number {
+export function chartWidth(): number {
   const vw = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1200;
   return Math.round(Math.min(900, Math.max(320, vw - 72)));
 }

@@ -132,6 +132,21 @@ class RecomputeBackend:
         """The provenance copy of the executed SQL."""
         return self._template.render(metric_sql, self._builtins(window))
 
+    def preperiod_window(self, lookback: str | int, start: Any) -> RenderWindow:
+        """The whole-day pre-period ending at local midnight of *start*'s day.
+
+        *start* is anything with a ``start_ts`` (a grid, or a window): an
+        audience plan measures its CUPED covariate before the WINDOW it reads,
+        the way a run measures it before the experiment's start.
+        """
+        return self._preperiod_window(lookback, start)
+
+    def render_preperiod(self, metric_sql: str, window: RenderWindow) -> str:
+        """The covariate render of *metric_sql* over *window* (no exposure filter)."""
+        return self._template.render(
+            metric_sql, self._builtins(window, apply_exposure_filter=False, cov_window=window)
+        )
+
     def load_window(
         self,
         metric: MetricConfig,

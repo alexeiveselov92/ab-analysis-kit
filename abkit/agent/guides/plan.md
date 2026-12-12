@@ -39,12 +39,55 @@ Sizing needs per-arm moments (mean+std for `sample`, proportion for `fraction`):
    that has never run. **Population-wide** (there is no cohort yet), so `n` counts
    everyone the metric SQL yields and `assignment.added_filters` cannot be applied —
    both stated on the line. Tell the user it is indicative, not the experiment's own.
+   **With an audience** (`--audience <name>`, or the experiment's `audience:`) it
+   measures exactly the people the change reaches instead — see below.
 3. **Persisted** — the latest usable `_ab_results` row for the control/first-
    treatment pair (source shown as `persisted @ <ts>`). Requires at least one
    `abk run` to have landed.
 
 Without any of them, that comparison is reported **un-sizable — not guessed**. The
 **target MDE** defaults to the comparison's `min_effect` (override with `--mde`).
+
+## Audiences — who the change reaches
+
+An audience is a YAML + SQL file in `audiences/` (`paths.audiences`) returning
+`unit_id` and `entry_ts` (first qualification; several rows per unit are fine)
+inside `{{ ab_start_ts }}`..`{{ ab_end_ts }}` (half-open). Allowed built-ins:
+`data_database`, `ab_start_ts`, `ab_end_ts`, `ab_start_date`, `ab_end_date`,
+`ab_dialect`. An experiment names one with `audience: <name>` (planning only — no
+hash, no table, no result changes).
+
+```yaml
+name: paywall_android
+description: Opened the paywall in the Android app
+owner: growth
+tags: [paywall, android]
+sql: |
+  SELECT user_id AS unit_id, min(event_time) AS entry_ts
+  FROM {{ data_database }}.events
+  WHERE event = 'paywall_open' AND platform = 'android'
+    AND event_time >= '{{ ab_start_ts }}' AND event_time < '{{ ab_end_ts }}'
+  GROUP BY user_id
+```
+
+With an audience the history read (needs `--from-history`):
+
+- joins the audience where the assignment would be joined, so each metric counts
+  from each person's FIRST ENTRY (the experiment's own rule);
+- takes traffic from the audience's **day-by-day inflow** (returning people are not
+  double-counted; day one's stock of regulars is not taken as a daily rate), and
+  counts for each metric only the entrants that metric has rows for — the same
+  people its required sample is counted in;
+- sizes CUPED on the covariate correlation from the pre-period before the window;
+- asks the warehouse for aggregates only.
+
+`--audience all` forces the population read; `--traffic-share x` (0–1] is the part
+of the audience the change reaches — refused without an audience (it would change
+nothing) and beside `--arrival-rate`. An unknown audience is refused, never replaced
+by the population. Before planning on a new audience, `abk audience check <name>`
+(or MCP `query_audience_inflow`) shows its people per day. When no audience fits,
+the plan is a rough upper bound — say so, and offer to draft one (an analyst
+reviews it like any config change).
 
 ## Flags
 
@@ -57,6 +100,8 @@ Without any of them, that comparison is reported **un-sizable — not guessed**.
 | `--alpha 0.05` | Experiment-level alpha *before* correction; the two-tier scheme still divides it. Default: experiment/project alpha. |
 | `--baseline <spec>` | Greenfield baseline moments (repeatable; see above). |
 | `--from-history <N d>` | Population baselines from the N whole days before the start (see above). |
+| `--audience <name>` / `all` | Read the history for an audience instead of the population (needs `--from-history`; default: the experiment's `audience:`). |
+| `--traffic-share <x>` | With an audience: the share (0, 1] of it the change reaches. |
 | `--arrival-rate <units/day>` | Total units/day across arms, for the **runtime** (days-to-required-N) + always-valid **ASN** estimates. Default: derived read-only from the cohort source — the persisted `_ab_exposures` copy under `assignment.cohort_copy.enabled`, otherwise (the default) a fresh snapshot of the live assignment source re-executed at invocation time (the documented no-copy cost/freshness tradeoff); without arrival data both are skipped. Must be `> 0`. |
 | `--profile` | Profile name (default: `profiles.yml` `default_profile`). |
 

@@ -531,6 +531,14 @@ class ExperimentConfig(BaseModel):
         max_length=128,
         description="Who runs it (a name or a handle) — the web filters by it",
     )
+    audience: str | None = Field(
+        default=None,
+        max_length=128,
+        description=(
+            "Who the change reaches — an audience from audiences/. Planning reads the "
+            "baseline and the daily inflow for exactly these people"
+        ),
+    )
     status: ExperimentStatus = Field(default="running")
     is_actual: bool = Field(default=True, description="Scheduled runs pick it up")
     tags: list[str] | None = Field(default=None)
