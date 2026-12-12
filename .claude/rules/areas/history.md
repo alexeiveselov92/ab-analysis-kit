@@ -10,10 +10,10 @@ paths:
 
 > Milestone history: what shipped when, the status narrative, the release record. Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists.
 
-## Status narrative as of `0.13.0` (moved from the core file)
+## Status narrative as of `0.13.1` (moved from the core file)
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M14, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.13.0`)** and
+> Reflects: **M1–M14, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.13.1`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -56,7 +56,9 @@ paths:
 > Plan rework #146) and the agent guides over MCP, which replaced
 > `abk init-claude` (#147; facts in areas/agent.md).
 > **`0.13.0` is the second interstitial** — audiences for planning (#149) and
-> the traffic forecast (#150; facts in areas/audiences.md).
+> the traffic forecast (#150; facts in areas/audiences.md). **`0.13.1`**
+> adds its two follow-ups — a metric's `maturity_days` and the traffic check
+> after launch (#152) — and the refreshed website (#153).
 > Design contracts for what is being *built next* (M15, then M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
 > this file must never claim unbuilt code exists.

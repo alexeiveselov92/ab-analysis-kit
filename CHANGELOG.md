@@ -13,7 +13,9 @@ number change).
 
 ## [Unreleased]
 
-The two planning follow-ups of `0.13.0`. No statistical number moved: the
+## [0.13.1] - 2026-12-12
+
+The two planning follow-ups of `0.13.0`, and a refreshed website. No statistical number moved: the
 sizing formulas are untouched.
 
 ### Added
