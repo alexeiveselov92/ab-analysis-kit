@@ -165,7 +165,7 @@ def _behind(forecast: TrafficForecast, share: float, latest: ForecastPoint) -> s
     finish = forecast.total * share / pace if pace > 0 else math.inf
     when = "never, at this pace" if not math.isfinite(finish) else f"in about {_day(finish)} days"
     return (
-        f"At this pace the {forecast.total * share:,.0f} forecast arrive {when} instead "
+        f"At this pace the {forecast.total * share:,.0f} people forecast arrive {when} instead "
         f"of {forecast.days}."
     )
 

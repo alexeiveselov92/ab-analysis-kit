@@ -495,7 +495,9 @@ def _runtime_lines(rt) -> list[str]:
         return [f"  runtime: n/a — {rt.rate_source}"]
     matures = (
         f" (incl. {rt.maturity_days}d to mature)"
-        if rt.maturity_days and rt.days_to_required_n is not None
+        if rt.maturity_days
+        and rt.days_to_required_n is not None
+        and math.isfinite(rt.days_to_required_n)
         else ""
     )
     lines = [

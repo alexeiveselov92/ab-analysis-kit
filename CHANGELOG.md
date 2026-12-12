@@ -26,7 +26,7 @@ sizing formulas are untouched.
   identity. The sequential ASN's days do not include them, and a note says so.
 - **The traffic check after launch** — an experiment with a saved `forecast:`
   is held against the people who really came, look by look (every arm's units
-  in `_ab_cohort_looks`, written by the `readout` step): "By day 2: 2,800 came
+  in `_ab_cohort_looks`, written by every run that loads the cohort): "By day 2: 2,800 came
   of the 4,000 forecast (70%). At this pace … in about 7.1 days instead of 5."
   `abk run` prints it as a `traffic:` line after the readout; MCP and
   `/api/v1/…/experiments/{e}/traffic` serve it as `get_traffic_check`; the

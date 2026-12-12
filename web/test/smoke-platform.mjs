@@ -620,7 +620,7 @@ test('a forecast is checked after launch, and a maturing metric says so under th
           forecast: { total: 20000, days: 5, note: 'a campaign' },
           share: 0.5,
           status: 'behind',
-          words: 'By day 2: 2,800 came of the 4,000 forecast (70%). At this pace the 10,000 forecast arrive in about 7.1 days instead of 5.',
+          words: 'By day 2: 2,800 came of the 4,000 forecast (70%). At this pace the 10,000 people forecast arrive in about 7.1 days instead of 5.',
           day: 2,
           expected: 4000,
           came: 2800,

@@ -451,6 +451,8 @@ def _days_for(plan: ComparisonPlan, needed: float) -> float | None:
         if rate is None or rate <= 0:
             return None
         days = needed / rate
+    if days is None:
+        return None
     # the metric's maturity: the last person needed must also be measured
     return days + rt.maturity_days if math.isfinite(days) else days
 
@@ -705,6 +707,16 @@ def plan_experiment(
             until=options.history_until,
         )
     forecast = options.forecast
+    saved = getattr(experiment, "forecast", None)
+    if (
+        forecast is not None
+        and forecast.share is None
+        and saved is not None
+        and saved.share is not None
+    ):
+        # A restated forecast keeps the share saved with the experiment's own:
+        # restating the number of people says nothing about how many see it.
+        forecast = forecast.model_copy(update={"share": saved.share})
     if forecast is None and options.arrival_rate is None and options.from_history is not None:
         # The experiment's own forecast is a PRE-LAUNCH default, like its
         # `audience:` — consulted by a history plan, never in place of a

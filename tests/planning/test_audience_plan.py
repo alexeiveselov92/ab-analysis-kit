@@ -542,6 +542,19 @@ class TestTrafficCheck:
         assert replanned["people_needed"] == pytest.approx(
             result["comparisons"][0]["people_needed"], rel=1e-12
         )
+        # ...and a RESTATED forecast (same people, no share) keeps the saved share
+        restated = plan_experiment(
+            experiment,
+            project=context.project,
+            project_root=context.root,
+            metrics_by_name=context.metrics_by_name,
+            manager=warehouse,
+            options=PlanOptions(
+                mde=0.1, from_history=f"{DAYS}d", forecast=TrafficForecast(total=900, days=3)
+            ),
+            audiences_by_name=audiences,
+        ).to_dict()["comparisons"][0]
+        assert restated["people_needed"] == pytest.approx(replanned["people_needed"], rel=1e-12)
 
     def test_the_read_sums_every_arm_per_look(self):
         from types import SimpleNamespace
@@ -612,3 +625,16 @@ class TestTrafficCheck:
 
         assert _traffic_line(experiment, broken) == "traffic: not read (ConnectionError)"
         assert _traffic_line(SimpleNamespace(forecast=None), broken) is None
+
+    def test_a_restated_forecast_keeps_the_saved_share_and_a_draft_saves_what_it_used(self):
+        from abkit.config.experiment_config import TrafficForecast
+        from abkit.planning.draft import DraftExperiment
+
+        draft = DraftExperiment.model_construct(
+            forecast=TrafficForecast(total=10_000, days=5, share=0.5), traffic_share=1.0
+        )
+        assert "share" not in DraftExperiment._saved_forecast(draft)
+        draft = DraftExperiment.model_construct(
+            forecast=TrafficForecast(total=10_000, days=5, share=0.5), traffic_share=0.3
+        )
+        assert DraftExperiment._saved_forecast(draft)["share"] == 0.3

@@ -617,7 +617,9 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   function paintTraffic(host: HTMLElement, reply: TrafficReply): void {
     const c = reply.check;
     if (!c) return;
-    const state = c.status === 'behind' ? 'warn' : 'ok';
+    // nothing to compare yet is neither good nor bad: a neutral clock, no colour
+    const state = c.status === 'behind' ? 'warn' : c.status === 'ahead' || c.status === 'on_track' ? 'ok' : 'wait';
+    const tone = state === 'ok' ? 'p-check-ok' : state === 'warn' ? 'p-check-warn' : '';
     const title =
       c.status === 'behind'
         ? 'Fewer people came than forecast'
@@ -632,11 +634,11 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     clear(host);
     host.removeAttribute('hidden');
     host.append(
-      h('span', { class: `p-icon ${state === 'ok' ? 'p-check-ok' : 'p-check-warn'}` }, icon(state === 'ok' ? 'check' : 'alert', 20)),
+      h('span', { class: `p-icon ${tone}` }, icon(state === 'ok' ? 'check' : state === 'warn' ? 'alert' : 'clock', 20)),
       h(
         'div',
         { style: 'flex:1' },
-        h('div', { style: 'font-weight:600' }, h('span', { class: state === 'ok' ? 'p-check-ok' : 'p-check-warn' }, title), hint(`${forecastWords} The people counted are everyone in every version at each look.`)),
+        h('div', { style: 'font-weight:600' }, h('span', { class: tone }, title), hint(`${forecastWords} The people counted are everyone in every version at each look.`)),
         h('div', { class: 'p-muted', style: 'font-size:14px' }, c.words),
         c.ratio !== null && c.came !== null && c.expected !== null
           ? h(

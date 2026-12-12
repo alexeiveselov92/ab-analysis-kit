@@ -303,7 +303,7 @@ def get_traffic_check(handle: ProjectHandle, name: str) -> dict[str, Any]:
     """After launch: the enrolled cohort against the experiment's saved ``forecast:``.
 
     The cohort is ``_ab_cohort_looks`` — every arm's units at each look, written
-    by the ``readout`` step — and the forecast is taken after its ``share``.
+    by every run that loads the cohort — and the forecast is taken after its ``share``.
     ``check`` is ``null`` when nothing was forecast (the plan read history).
     """
     experiment = _experiment(handle, name)

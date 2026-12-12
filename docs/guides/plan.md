@@ -179,14 +179,14 @@ abk plan --select onboarding_v2 --from-history 28d --audience paid_installs \
 
 ### After launch: did the people come?
 
-An experiment with a saved `forecast:` is checked against it once the
-`readout` step has written its looks: every `abk run` prints a `traffic:` line,
+An experiment with a saved `forecast:` is checked against it once a run has
+written its looks (`_ab_cohort_looks`): every `abk run` prints a `traffic:` line,
 the web shows a check on the experiment's **Checks** tab, and agents call
 `get_traffic_check`.
 
 ```
 traffic: By day 2: 2,800 came of the 4,000 forecast (70%). At this pace the
-10,000 forecast arrive in about 7.1 days instead of 5.
+10,000 people forecast arrive in about 7.1 days instead of 5.
 ```
 
 "Came" is every version's people at each look (the people who saw the change);

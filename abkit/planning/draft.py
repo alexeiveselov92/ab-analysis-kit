@@ -189,8 +189,11 @@ class DraftExperiment(BaseModel):
         so the check after launch holds the cohort against the right number."""
         assert self.forecast is not None
         saved = self.forecast.model_dump(exclude_none=True)
-        if self.traffic_share is not None and self.traffic_share < 1.0:
-            saved["share"] = self.traffic_share
+        if self.traffic_share is not None:
+            # the share this plan used: an explicit one wins over the forecast's
+            saved.pop("share", None)
+            if self.traffic_share < 1.0:
+                saved["share"] = self.traffic_share
         return saved
 
     def config_data(self, project: ProjectConfig, metrics: Mapping[str, Any]) -> dict[str, Any]:
