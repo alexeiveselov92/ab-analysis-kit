@@ -60,7 +60,7 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
   }
 
   main.append(
-    h('h1', { class: 'p-h1' }, 'Metrics'),
+    libraryHeader('metrics'),
     h('p', { class: 'p-lead' }, 'Pick a metric to see every experiment that measured it — what moved it, by how much, and when.'),
   );
   const split = h('div', { class: 'p-split', style: 'margin-top:20px' });
@@ -409,3 +409,15 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
 }
 
 export { fmtDate };
+
+/** The page title with the Metrics | Audiences toggle: two libraries, one place. */
+export function libraryHeader(on: 'metrics' | 'audiences'): HTMLElement {
+  const tab = (id: 'metrics' | 'audiences', label: string): HTMLElement =>
+    h('a', { href: `#/${id}`, role: 'tab', 'aria-selected': id === on ? 'true' : 'false', class: 'p-lib-tab' }, label);
+  return h(
+    'div',
+    { style: 'display:flex;align-items:center;gap:16px;flex-wrap:wrap' },
+    h('h1', { class: 'p-h1' }, on === 'metrics' ? 'Metrics' : 'Audiences'),
+    h('div', { class: 'p-seg p-lib', role: 'tablist', 'aria-label': 'What to browse' }, tab('metrics', 'Metrics'), tab('audiences', 'Audiences')),
+  );
+}

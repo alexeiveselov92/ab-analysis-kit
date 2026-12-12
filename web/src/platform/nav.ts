@@ -1,7 +1,7 @@
 // The hash router. The server serves one page at `/`, so every place lives
 // after the `#` and a link can be shared or bookmarked.
 
-export type Place = 'experiments' | 'metrics' | 'plan' | 'activity';
+export type Place = 'experiments' | 'metrics' | 'audiences' | 'plan' | 'activity';
 
 export interface Route {
   place: Place;
@@ -18,7 +18,7 @@ export function parseRoute(hash: string): Route {
   const query = new URLSearchParams(qs);
   const head = parts[0];
   if (head === 'e') return { place: 'experiments', parts: parts.slice(1), query };
-  if (head === 'metrics' || head === 'plan' || head === 'activity') {
+  if (head === 'metrics' || head === 'audiences' || head === 'plan' || head === 'activity') {
     return { place: head, parts: parts.slice(1), query };
   }
   return { place: 'experiments', parts: [], query };

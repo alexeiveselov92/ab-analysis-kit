@@ -35,6 +35,12 @@ class ProjectContext:
     def metrics_by_name(self) -> dict[str, MetricConfig]:
         return {config.name: config for _, config in self.metrics}
 
+    def load_audiences(self) -> tuple[dict, list[str]]:
+        """The audience library and the files that did not load (``audiences/``)."""
+        from abkit.config.audience_config import load_audiences
+
+        return load_audiences(self.root, self.project.paths.audiences)
+
     def manager_factory(self, profile: str | None):
         """One manager per call (worker threads need their own connections)."""
         profiles = self.profiles

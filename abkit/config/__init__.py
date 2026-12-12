@@ -1,5 +1,6 @@
 """Declarative configuration for abkit (YAML models + validation)."""
 
+from abkit.config.audience_config import AudienceConfig, load_audiences
 from abkit.config.discovery import (
     find_project_root,
     select_configs,
@@ -33,6 +34,7 @@ from abkit.config.validator import (
 
 __all__ = [
     "AssignmentConfig",
+    "AudienceConfig",
     "CadenceSegment",
     "CohortCopyConfig",
     "ComparisonConfig",
@@ -49,6 +51,7 @@ __all__ = [
     "discover_config_files",
     "find_project_root",
     "is_discoverable_config_file",
+    "load_audiences",
     "select_configs",
     "select_experiments",
     "validate_config_uniqueness",

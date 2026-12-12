@@ -48,6 +48,7 @@ from abkit.planning.sizing import (
     FRACTION,
     SAMPLE,
     SUSPICIOUS_RESIDUAL_VARIANCE_SHARE,
+    ArrivalCurve,
     AsnResult,
     BaselineMoments,
     ComparisonPlan,
@@ -128,6 +129,12 @@ class PlanOptions:
     arrival_rate: float | None = None
     #: How the runtime line names *arrival_rate* (default: ``--arrival-rate X/day``).
     arrival_rate_source: str | None = None
+    #: Plan on this audience (``audiences/<name>.yml``) instead of the population:
+    #: needs ``from_history``. ``None`` falls back to the experiment's own
+    #: ``audience:``; ``"all"`` forces the population read.
+    audience: str | None = None
+    #: The share of the audience (or population) the change reaches, in (0, 1].
+    traffic_share: float | None = None
 
 
 def validate_plan_inputs(
@@ -190,6 +197,16 @@ def validate_options(options: PlanOptions, limits: PlanLimits | None = None) -> 
     )
     if options.from_history is not None:
         _validate_history_interval(options.from_history, limits)
+    share = options.traffic_share
+    if share is not None and not (math.isfinite(share) and 0.0 < share <= 1.0):
+        raise PlanningError(
+            f"--traffic-share must be in (0, 1], got {share}", param_hint="--traffic-share"
+        )
+    if options.audience is not None and options.from_history is None:
+        raise PlanningError(
+            "--audience reads the audience's history: pass --from-history <days> with it",
+            param_hint="--audience",
+        )
 
 
 def resolved_correction(experiment: ExperimentConfig, project: ProjectConfig) -> str:
@@ -326,9 +343,9 @@ def comparison_plan_dict(plan: ComparisonPlan, horizon_days: float | None = None
             out["required_n_total"] = _json_num(
                 needed * (1.0 + sum(ratios)) if math.isfinite(needed) else needed
             )
-            rate = None if plan.runtime is None else plan.runtime.rate_control_per_day
-            if rate is not None and rate > 0 and horizon_days is not None:
-                out["fits_horizon"] = bool(needed / rate <= horizon_days)
+            days = _days_for(plan, needed)
+            if days is not None and horizon_days is not None:
+                out["fits_horizon"] = bool(days <= horizon_days)
         out["contrasts"] = [
             {
                 "pair": list(contrast.pair),
@@ -359,8 +376,30 @@ def comparison_plan_dict(plan: ComparisonPlan, horizon_days: float | None = None
             ),
             "asn_note": rt.asn_note,
             "asn_below_required": rt.asn_below_required,
+            "inflow": (
+                None
+                if rt.arrival is None
+                else {
+                    "cumulative_control": [_json_num(v) for v in rt.arrival.cumulative],
+                    "tail_rate_control": _json_num(rt.arrival.tail_rate),
+                    "source": rt.arrival.source,
+                }
+            ),
         }
     return out
+
+
+def _days_for(plan: ComparisonPlan, needed: float) -> float | None:
+    """Days to *needed* control units: the measured inflow when there is one, else N/rate."""
+    rt = plan.runtime
+    if rt is None:
+        return None
+    if rt.arrival is not None:
+        return rt.arrival.days_for(needed)
+    rate = rt.rate_control_per_day
+    if rate is None or rate <= 0:
+        return None
+    return needed / rate
 
 
 def _binding_required_n(plan: ComparisonPlan) -> float | None:
@@ -379,14 +418,14 @@ def tradeoff_curve(plan: ComparisonPlan, mdes: Sequence[float]) -> list[dict[str
     the SAME solve the line itself made (``size_comparison`` on the line's
     baseline, alpha, power and every declared contrast's ratio — the binding
     one wins, as in ``required_n_control``) at another target; only the target
-    differs, so the history is read once. ``days`` divides by the line's own
-    arrival rate and is ``None`` without one. An unreachable target is ``"inf"``.
+    differs, so the history is read once. ``days`` reads the line's own measured
+    inflow (an audience plan) or divides by its arrival rate, and is ``None``
+    without either. An unreachable target is ``"inf"``.
     """
     if plan.refused or plan.baseline is None or plan.result is None:
         return []
     if plan.test_type is None or plan.alpha is None or plan.power is None:
         return []
-    rate = None if plan.runtime is None else plan.runtime.rate_control_per_day
     ratios = [plan.plan_ratio, *(c.plan_ratio for c in plan.contrasts)]
     points: list[dict[str, Any]] = []
     for mde in mdes:
@@ -408,10 +447,9 @@ def tradeoff_curve(plan: ComparisonPlan, mdes: Sequence[float]) -> list[dict[str
         finite = math.isfinite(needed)
         if not finite:
             days: Any = "inf"
-        elif rate is not None and rate > 0:
-            days = _json_num(needed / rate)
         else:
-            days = None
+            reached = _days_for(plan, needed)
+            days = None if reached is None else _json_num(reached)
         points.append(
             {
                 "mde": _json_num(mde),
@@ -550,7 +588,8 @@ def plan_experiment(
     manager: Any,
     options: PlanOptions = PlanOptions(),
     limits: PlanLimits | None = None,
-    history: _HistoryBaselines | None = None,
+    history: Any = None,
+    audiences_by_name: Mapping[str, Any] | None = None,
 ) -> ExperimentPlan:
     """Plan one experiment (m5 WP6, m6 WP-A, m14 DEC-5(b); m17 APP-2 as an API).
 
@@ -595,24 +634,34 @@ def plan_experiment(
     plans: list[ComparisonPlan] = []
     tables = InternalTablesManager(manager)
     has_results = tables.results_table_exists()
-    rate_control, rate_source = resolve_arrival_rate(
-        experiment,
-        options.arrival_rate,
-        tables,
-        manager,
-        project_root,
-        grid,
-        source_label=options.arrival_rate_source,
-    )
     if history is None and options.from_history is not None:
-        history = _HistoryBaselines(
+        audience = resolve_audience(experiment, options.audience, audiences_by_name)
+        history = history_reader(
             experiment,
             metrics_by_name,
             project_root,
             manager,
             grid,
             options.from_history,
+            audience=audience,
             expose_errors=limits is None or limits.expose_errors,
+        )
+    arrival = None
+    if options.arrival_rate is None and hasattr(history, "arrival_curve"):
+        # An audience plan's traffic is the audience's measured inflow — read before
+        # the assignment, which for a planned experiment does not exist yet.
+        arrival = history.arrival_curve(_control_share(experiment), options.traffic_share or 1.0)
+    if arrival is not None:
+        rate_control, rate_source = arrival.mean_rate, arrival.source
+    else:
+        rate_control, rate_source = resolve_arrival_rate(
+            experiment,
+            options.arrival_rate,
+            tables,
+            manager,
+            project_root,
+            grid,
+            source_label=options.arrival_rate_source,
         )
     for comparison in comparisons:
         plans.append(
@@ -629,6 +678,7 @@ def plan_experiment(
                 look_days,
                 horizon_days,
                 history,
+                arrival,
             )
         )
 
@@ -668,11 +718,7 @@ def resolve_arrival_rate(
     """
     variants = experiment.assignment.variants
     control = experiment.control
-    split = experiment.assignment.expected_split
-    total_weight = sum(split.values()) or float(len(variants))
-    control_share = (split.get(control, 0.0) or 0.0) / total_weight
-    if control_share <= 0.0:
-        control_share = 1.0 / len(variants)
+    control_share = _control_share(experiment)
 
     if override is not None:
         label = source_label if source_label is not None else f"--arrival-rate {override:g}/day"
@@ -745,6 +791,74 @@ def resolve_arrival_rate(
     return rate_control, source
 
 
+def _control_share(experiment) -> float:
+    """The control arm's normalized share of ``expected_split`` (even when silent)."""
+    variants = experiment.assignment.variants
+    split = experiment.assignment.expected_split
+    total_weight = sum(split.values()) or float(len(variants))
+    share = (split.get(experiment.control, 0.0) or 0.0) / total_weight
+    return share if share > 0.0 else 1.0 / len(variants)
+
+
+def resolve_audience(
+    experiment, requested: str | None, audiences_by_name: Mapping[str, Any] | None
+) -> Any:
+    """The audience a history read uses, or ``None`` for the population.
+
+    *requested* wins (``"all"`` forces the population); otherwise the
+    experiment's own ``audience:``. A named audience the library lacks is a
+    refusal, never a silent fall-back to the population — that would print a
+    plan for different people under the name the planner asked for.
+    """
+    name = requested if requested is not None else getattr(experiment, "audience", None)
+    if name is None or name == "all":
+        return None
+    library = audiences_by_name or {}
+    if name not in library:
+        known = ", ".join(sorted(library)) or "none"
+        raise PlanningError(
+            f"audience '{name}' is not in the project's audiences/ (known: {known})",
+            param_hint="--audience",
+        )
+    return library[name]
+
+
+def history_reader(
+    experiment,
+    metrics_by_name,
+    project_root,
+    manager,
+    grid,
+    interval: str,
+    *,
+    audience: Any = None,
+    expose_errors: bool = True,
+) -> Any:
+    """The history read for one plan: the audience's when there is one, else the population's."""
+    if audience is not None:
+        from abkit.planning.audience import AudienceBaselines
+
+        return AudienceBaselines(
+            experiment,
+            metrics_by_name,
+            audience,
+            project_root,
+            manager,
+            grid,
+            interval,
+            expose_errors=expose_errors,
+        )
+    return _HistoryBaselines(
+        experiment,
+        metrics_by_name,
+        project_root,
+        manager,
+        grid,
+        interval,
+        expose_errors=expose_errors,
+    )
+
+
 def plan_comparison(
     experiment,
     comparison,
@@ -757,7 +871,8 @@ def plan_comparison(
     rate_source: str = "",
     look_days: list[float] | None = None,
     horizon_days: float = 0.0,
-    history: _HistoryBaselines | None = None,
+    history: Any = None,
+    arrival: ArrivalCurve | None = None,
 ) -> ComparisonPlan:
     role = (
         "main"
@@ -879,6 +994,7 @@ def plan_comparison(
         look_days=look_days,
         horizon_days=horizon_days,
         asymmetric_ci=asymmetric_ci,
+        arrival=arrival,
     )
     return ComparisonPlan(
         metric=comparison.metric,
@@ -913,6 +1029,7 @@ def build_runtime(
     look_days: list[float] | None,
     horizon_days: float,
     asymmetric_ci: bool = False,
+    arrival: ArrivalCurve | None = None,
 ) -> RuntimePlan:
     """Days-to-required-N + the always-valid ASN for one sized comparison (WP-A).
 
@@ -924,7 +1041,11 @@ def build_runtime(
     if rate_control is None:
         return RuntimePlan(None, rate_source, None, horizon_days, None, None)
 
-    days_to_required_n = runtime_for(result.required_n, rate_control)
+    days_to_required_n = (
+        arrival.days_for(result.required_n)
+        if arrival is not None
+        else runtime_for(result.required_n, rate_control)
+    )
     asn: AsnResult | None = None
     asn_note: str | None = None
     if asymmetric_ci:
@@ -965,6 +1086,7 @@ def build_runtime(
         asn,
         asn_note,
         asn_below_required,
+        arrival,
     )
 
 
@@ -1055,6 +1177,9 @@ class _HistoryBaselines:
     def label(self) -> str:
         return f"history {self.interval}"
 
+    def notes_for(self, experiment: Any) -> list[str]:
+        return _history_notes(experiment, self)
+
     def moments(self, comparison: Any, kind: str) -> BaselineMoments | None:
         """Population moments for one comparison, or ``None`` with a recorded reason.
 
@@ -1137,7 +1262,7 @@ def _history_notes(experiment: Any, history: _HistoryBaselines) -> list[str]:
     return notes
 
 
-def _no_baseline_refusal(comparison: Any, history: _HistoryBaselines | None) -> str:
+def _no_baseline_refusal(comparison: Any, history: Any) -> str:
     """The SKIPPED reason, naming the history render's own failure when there was one."""
     if history is not None and comparison.metric in history.failures:
         return (
@@ -1186,7 +1311,7 @@ def _resolve_moments(
     override,
     tables,
     notes: list[str],
-    history: _HistoryBaselines | None = None,
+    history: Any = None,
 ) -> BaselineMoments | None:
     if override is not None:
         try:
@@ -1216,7 +1341,7 @@ def _resolve_moments(
     if history is not None:
         from_history = history.moments(comparison, kind)
         if from_history is not None:
-            notes.extend(_history_notes(experiment, history))
+            notes.extend(history.notes_for(experiment))
             return from_history
         if comparison.metric in history.failures:
             return None  # the SKIPPED line names the render failure

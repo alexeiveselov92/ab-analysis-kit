@@ -220,15 +220,33 @@ def validate_experiment_level2(
     experiment_path: Path | None = None,
     *,
     render_smoke: bool = True,
+    audiences: Any = None,
 ) -> ValidationReport:
     """The §8 battery for one experiment (no DB, no compute).
 
     ``render_smoke=False`` skips the SQL render (m17 APP-2): a DRAFT's
     assignment is a placeholder that must never be rendered, and every other
     rule still applies to it.
+
+    ``audiences`` is the audience library by name; ``None`` reads it from
+    *project_root* when the experiment names one (and skips the check when there
+    is no root to read from).
     """
     report = ValidationReport()
     where = f"experiment '{experiment.name}'" + (f" ({experiment_path})" if experiment_path else "")
+
+    if experiment.audience is not None:
+        library = audiences
+        if library is None and project_root is not None:
+            from abkit.config.audience_config import load_audiences
+
+            library, _problems = load_audiences(project_root, project.paths.audiences)
+        if library is not None and experiment.audience not in library:
+            report.errors.append(
+                f"{where}: audience '{experiment.audience}' is not in "
+                f"{project.paths.audiences}/ (or its file does not parse) — "
+                "`abk audience list` shows the library"
+            )
 
     # ── the declared baseline (m14 DEC-1) ──────────────────────────────────
     # Only a control that is NOT the first declared variant re-orients pairs;

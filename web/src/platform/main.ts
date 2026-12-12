@@ -23,6 +23,7 @@ import type { Me, PlatformConfig, ProjectsReply } from './types';
 import { renderActivity } from './views/activity';
 import { renderExperiment } from './views/experiment';
 import { renderExperiments } from './views/experiments';
+import { renderAudiences } from './views/audiences';
 import { renderMetrics } from './views/metrics';
 import { renderPlan } from './views/plan';
 
@@ -211,7 +212,8 @@ async function boot(config: PlatformConfig, mount: HTMLElement): Promise<void> {
   let current: (() => void) | null = null;
   const render = (): void => {
     const route = parseRoute(window.location.hash);
-    frame.mark(route.place);
+    // Audiences live under Metrics (a toggle on that page), not in the nav.
+    frame.mark(route.place === 'audiences' ? 'metrics' : route.place);
     // each place reads at the width its mockup drew
     const width =
       route.place === 'plan'
@@ -228,7 +230,9 @@ async function boot(config: PlatformConfig, mount: HTMLElement): Promise<void> {
     const view =
       route.place === 'metrics'
         ? renderMetrics
-        : route.place === 'plan'
+        : route.place === 'audiences'
+          ? renderAudiences
+          : route.place === 'plan'
           ? renderPlan
           : route.place === 'activity'
             ? renderActivity
