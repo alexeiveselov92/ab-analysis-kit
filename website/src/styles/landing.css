@@ -15,6 +15,44 @@
    Only neutral color-mix modifiers (#000 / #fff / transparent) appear as literals.
    ========================================================================== */
 
+/* ---------- theme ----------
+   The landing follows the docs' theme: Starlight's `data-theme` on <html>,
+   from the same `starlight-theme` key (set before paint by the head script).
+   Light is the brand.css default; dark flips only the page tokens. Text on a
+   coloured surface (--on-color) and the dark bands (--slab) never flip. */
+:root {
+  --on-color: #fbf9f3;
+  --slab: #1b1916;
+}
+:root.landing-root[data-theme='dark'] {
+  --paper: #171513;
+  --surface: #211e1a;
+  --ink: #f1ece2;
+  --muted: #b3ab9c;
+  --subtle: #8a8373;
+  --faint: #8a8373;
+  --border: #36312a;
+  --grid: #2a2621;
+  --zero-line: #5d574c;
+  --iris: #8466dc;
+  --iris-700: #9d84e6;
+  --iris-tint: rgba(150, 120, 230, 0.2);
+  --slab: #0e0c0b;
+  color-scheme: dark;
+}
+.theme-light-only {
+  display: block;
+}
+.theme-dark-only {
+  display: none;
+}
+:root.landing-root[data-theme='dark'] .theme-light-only {
+  display: none;
+}
+:root.landing-root[data-theme='dark'] .theme-dark-only {
+  display: block;
+}
+
 .landing {
   /* font stacks (fonts, not colors): prefer brand.css tokens, keep a fallback */
   --sans: var(--sl-font, 'Schibsted Grotesk', system-ui, -apple-system, sans-serif);
@@ -33,9 +71,11 @@
 }
 .landing ::selection {
   background: var(--iris);
-  color: var(--surface);
+  color: var(--on-color);
 }
-.landing a {
+/* :where() keeps this reset at zero specificity — `.landing a` (0,1,1) beat
+   `.btn-primary` (0,1,0) and painted the purple buttons' text dark */
+.landing :where(a) {
   color: inherit;
 }
 .brand-logo {
@@ -48,10 +88,10 @@
   fill: var(--iris);
 }
 .brand-logo polyline {
-  stroke: var(--surface);
+  stroke: var(--on-color);
 }
 .brand-logo circle {
-  fill: var(--surface);
+  fill: var(--on-color);
 }
 .wrap {
   max-width: 1180px;
@@ -117,15 +157,15 @@
   font-family: var(--mono);
   font-size: 13px;
   font-weight: 600;
-  background: var(--ink);
-  color: var(--surface) !important;
+  background: var(--slab);
+  color: var(--on-color) !important;
   padding: 9px 15px;
   border-radius: 9px;
   text-decoration: none;
   white-space: nowrap;
 }
 .pip:hover {
-  background: color-mix(in srgb, var(--ink) 88%, #000);
+  background: color-mix(in srgb, var(--slab) 88%, #000);
 }
 
 /* ---------- buttons ---------- */
@@ -140,7 +180,7 @@
 }
 .btn-primary {
   background: var(--iris);
-  color: var(--surface);
+  color: var(--on-color);
 }
 .btn-primary:hover {
   background: var(--iris-700);
@@ -178,6 +218,18 @@
   padding: 6px 12px;
   border-radius: 20px;
   margin-bottom: 26px;
+}
+a.badge {
+  text-decoration: none;
+}
+a.badge:hover {
+  border-color: var(--iris);
+}
+.badge-arrow {
+  padding-left: 10px;
+  margin-left: 2px;
+  border-left: 1px solid color-mix(in srgb, var(--iris) 25%, transparent);
+  font-weight: 600;
 }
 .badge .dot {
   width: 7px;
@@ -298,7 +350,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--surface);
+  color: var(--on-color);
   padding: 7px 13px;
   border-radius: 9px;
   font-weight: 700;
@@ -357,7 +409,7 @@
   font-weight: 700;
   font-size: 12.5px;
   white-space: nowrap;
-  color: var(--surface);
+  color: var(--on-color);
 }
 .abk-demo-verdict.abk-v-win {
   background: var(--win);
@@ -401,7 +453,45 @@
 }
 .abk-demo-ctl input[type='range'] {
   width: 100%;
-  accent-color: var(--iris);
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+/* drawn, not native: the native track is a light bar in a dark colour scheme */
+.abk-demo-ctl input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(var(--iris), var(--iris)) 0 / var(--fill, 50%) 100% no-repeat, var(--border);
+}
+.abk-demo-ctl input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.abk-demo-ctl input[type='range']::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--iris);
+}
+.abk-demo-ctl input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--iris);
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--iris);
+}
+.abk-demo-ctl input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--iris);
+  border: 2px solid var(--surface);
 }
 .abk-demo-actions {
   display: flex;
@@ -442,7 +532,7 @@
 .hd-badge.verdict-win,
 .sig-badge.verdict-win,
 .cockpit-badge.verdict-win {
-  color: var(--surface);
+  color: var(--on-color);
   background: var(--win);
 }
 
@@ -573,13 +663,19 @@
   font-family: var(--mono);
   font-size: 11px;
   font-weight: 800;
-  color: var(--surface);
+  color: var(--on-color);
 }
 
 /* ---------- generic section scaffolding ---------- */
 .section {
   padding-block: 84px;
   border-top: 1px solid var(--border);
+}
+.section-plan {
+  background: var(--surface);
+}
+.section-share {
+  background: var(--surface);
 }
 .section-declare {
   background: var(--paper);
@@ -741,6 +837,67 @@
 }
 .declare-grid > * {
   min-width: 0;
+}
+
+/* ---------- 01 plan / 08 share — the real web, as screenshots ---------- */
+.shot-grid {
+  display: grid;
+  grid-template-columns: 0.8fr 1.2fr;
+  gap: 56px;
+  align-items: center;
+}
+.shot-grid-flip {
+  grid-template-columns: 1.2fr 0.8fr;
+}
+.shot-grid > * {
+  min-width: 0;
+}
+.shot {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 30px 70px -34px color-mix(in srgb, var(--ink) 40%, transparent);
+}
+.shot img {
+  width: 100%;
+  height: auto;
+}
+.shot-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--paper) 60%, var(--surface));
+}
+.shot-bar .b {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--border);
+}
+.shot-url {
+  margin-left: 10px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--subtle);
+}
+.text-link {
+  display: inline-block;
+  margin-top: 22px;
+  font-weight: 600;
+  color: var(--iris) !important;
+  text-decoration: none;
+}
+.text-link:hover {
+  text-decoration: underline;
+}
+.sub code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  color: var(--ink);
 }
 .declare-list {
   list-style: none;
@@ -917,7 +1074,7 @@
 
 /* ---------- 04 decide — dark verdict grid ---------- */
 .section-decide {
-  background: var(--ink);
+  background: var(--slab);
   color: var(--fg-on-dark);
   border-top: 1px solid var(--border-dark);
 }
@@ -1060,7 +1217,7 @@
   font-family: var(--mono);
   font-size: 10.5px;
   font-weight: 600;
-  color: var(--surface);
+  color: var(--on-color);
   text-align: center;
   padding: 7px 0;
   border-radius: 5px;
@@ -1310,7 +1467,7 @@
   margin-left: 8px;
 }
 .term-plain {
-  background: var(--ink);
+  background: var(--slab);
 }
 
 /* ---------- features grid ---------- */
@@ -1384,11 +1541,11 @@
   letter-spacing: -0.03em;
   font-weight: 800;
   margin: 0 0 10px;
-  color: var(--surface);
+  color: var(--on-color);
 }
 .cta-copy p {
   font-size: 16px;
-  color: color-mix(in srgb, var(--surface) 88%, var(--iris));
+  color: color-mix(in srgb, var(--on-color) 88%, var(--iris));
   margin: 0;
   max-width: 52ch;
 }
@@ -1407,20 +1564,20 @@
   font-size: 14px;
 }
 .cta-band .pip:hover {
-  background: #fff;
+  background: var(--paper);
 }
 .cta-ghost {
   font-size: 15px;
   font-weight: 600;
-  color: var(--surface);
+  color: var(--on-color);
   padding: 13px 20px;
   border-radius: 11px;
-  border: 1px solid color-mix(in srgb, var(--surface) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--on-color) 45%, transparent);
   text-align: center;
   text-decoration: none;
 }
 .cta-ghost:hover {
-  border-color: var(--surface);
+  border-color: var(--on-color);
 }
 
 /* ---------- footer ---------- */
@@ -1560,6 +1717,8 @@
   /* hero / two-col sections collapse to one column */
   .hero,
   .declare-grid,
+  .shot-grid,
+  .shot-grid-flip,
   .validate-grid,
   .cli-grid {
     grid-template-columns: 1fr;
@@ -1650,5 +1809,61 @@
   .footer .legal {
     flex-direction: column;
     gap: 6px;
+  }
+}
+
+/* ---------- the theme toggle + stars (nav) ---------- */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, var(--ink));
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.theme-toggle:hover {
+  color: var(--ink);
+  border-color: var(--iris);
+}
+.theme-toggle .tt-sun {
+  display: none;
+}
+:root.landing-root[data-theme='dark'] .theme-toggle .tt-sun {
+  display: block;
+}
+:root.landing-root[data-theme='dark'] .theme-toggle .tt-moon {
+  display: none;
+}
+.gh-stars {
+  margin-left: 7px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--subtle);
+}
+:root.landing-root[data-theme='dark'] .pip {
+  border: 1px solid var(--border);
+}
+@media (max-width: 880px) {
+  .shot-grid-flip > .shot {
+    order: 2;
+  }
+}
+
+:root.landing-root[data-theme='dark'] .db-badge {
+  color: var(--ink);
+}
+:root.landing-root[data-theme='dark'] .db-clickhouse {
+  --db-chip: var(--slab) !important;
+}
+@media (max-width: 880px) {
+  /* the strip wraps into rows on a phone, where a vertical rule between
+     "reads from" and "feeds" ends up dangling on a line of its own */
+  .io-div {
+    display: none;
   }
 }

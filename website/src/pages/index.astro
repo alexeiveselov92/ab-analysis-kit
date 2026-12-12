@@ -16,7 +16,17 @@
 import '../styles/brand.css';
 import '../styles/landing.css';
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 const repo = 'https://github.com/alexeiveselov92/ab-analysis-kit';
+// The latest RELEASED version, read at build time from the CHANGELOG's first
+// dated heading (the Docker build copies CHANGELOG.md, not the package), so the
+// hero chip can never name a stale release. Build cwd is website/.
+const version =
+  readFileSync(resolve(process.cwd(), '../CHANGELOG.md'), 'utf8').match(
+    /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}/m,
+  )?.[1] ?? '';
 const pypi = 'https://pypi.org/project/ab-analysis-kit/';
 const docsHref = '/overview/';
 const startHref = '/getting-started/installation/';
@@ -135,8 +145,8 @@ const declareHtml = declareLines.map((l) => `<div class="ln">${l || '&nbsp;'}</d
 // ---- CLI walkthrough (mirrors abk run / _output tree style) ----
 const cliLines = [
   '<span class="tk-cmd">$ abk init</span>                      <span class="tk-c"># scaffold the project</span>',
-  '<span class="tk-cmd">$ abk explore</span>                   <span class="tk-c"># open the live cockpit</span>',
-  '  <span class="tk-p">▸</span> <span class="tk-path">http://127.0.0.1:…</span> <span class="tk-c"># opens in your browser</span>',
+  '<span class="tk-cmd">$ abk plan --select checkout_v2 --from-history 28d</span>',
+  '  <span class="tk-p">└─</span> runtime ≈ 14d to required-N · <span class="tk-ok">fits the horizon</span>',
   '',
   '<span class="tk-cmd">$ abk run --select checkout_v2 --report</span>',
   '  <span class="tk-p">┌─ LOAD</span>    96,090 exposures',
@@ -145,6 +155,8 @@ const cliLines = [
   '  <span class="tk-p">└─ READOUT</span> checkout ▸ <span class="tk-ok">WIN +4.2%</span>',
   '',
   '  <span class="tk-arrow">→</span> report.html written (self-contained)',
+  '',
+  '<span class="tk-cmd">$ abk serve</span>                     <span class="tk-c"># the web + MCP for the team</span>',
 ];
 const cliHtml = cliLines.map((l) => `<div class="ln">${l || '&nbsp;'}</div>`).join('');
 
@@ -155,7 +167,7 @@ const methods = [
   { tag: '// cuped', kind: 'variance ↓', name: 'CUPED', desc: 'Pre-experiment covariate adjustment — same power, less sample.' },
   { tag: '// ratio', kind: 'delta-method', name: 'Ratio metrics', desc: 'Per-session ratios with the delta-method variance.' },
   { tag: '// bootstrap', kind: 'vectorised', name: 'Bootstrap family', desc: 'Plain, paired, Poisson & post-normed — numpy-vectorised.' },
-  { tag: '// correction', kind: 'family-wise', name: 'Multiple testing', desc: 'Two-tier Bonferroni + read-time Benjamini-Hochberg across a metric family.' },
+  { tag: '// correction', kind: 'family-wise', name: 'Multiple testing', desc: 'Two-tier Bonferroni, Holm or Benjamini–Hochberg across a metric family.' },
 ];
 
 const verdictCards = [
@@ -184,14 +196,14 @@ const features = [
   { tag: '// gate', title: 'SRM checked first', desc: 'Blocking-but-non-dropping: loud flag, preserved row.' },
   { tag: '// bi-agnostic', title: 'One clean table', desc: '_ab_results for Grafana, Lightdash, Metabase, Superset.' },
   { tag: '// ai-native', title: 'abk mcp', desc: 'Any MCP agent reads the guides for your version, then scaffolds and tunes with you.' },
-  { tag: '// for the team', title: 'abk serve', desc: 'A web for everyone: experiments by status and tag, a metric across tests, plan, activity.' },
-  { tag: '// sized first', title: 'Plan before launch', desc: 'How many days for the change you care about — and how to make it shorter.' },
+  { tag: '// after launch', title: 'Did the people come?', desc: 'The saved traffic forecast against who really came, look by look.' },
+  { tag: '// multi-arm', title: 'A/B/C/n, honestly', desc: 'A verdict per declared pair and a leader only when it separated.' },
   { tag: '// in the warehouse', title: 'The decision as data', desc: '_ab_readouts: every verdict per look, for BI and scheduled reports.' },
 ];
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" class="landing-root" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -212,6 +224,18 @@ const features = [
       href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <!-- Before paint: the docs' theme (Starlight's `starlight-theme` key), so the
+         landing and the docs never disagree. Auto follows the system. -->
+    <script is:inline>
+      (() => {
+        let t = '';
+        try {
+          t = localStorage.getItem('starlight-theme') || '';
+        } catch {}
+        if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
   </head>
   <body class="landing">
     <!-- ===== header ===== -->
@@ -234,13 +258,18 @@ const features = [
         <div class="nav-panel">
           <div class="nav-links">
             <a href={docsHref}>Docs</a>
+            <a href="/guides/plan/">Planning</a>
+            <a href="/guides/serve/">Web app</a>
+            <a href="/getting-started/ai-agents/">Agents</a>
             <a href="/guides/compute-methods/">Methods</a>
-            <a href="/guides/explore/">Explore</a>
-            <a href="/guides/validate/">Validate</a>
             <a href="/changelog/">Changelog</a>
           </div>
           <div class="nav-right">
-            <a class="ghost-link" href={repo}>GitHub</a>
+            <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch light / dark">
+              <svg class="tt-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"></path></svg>
+              <svg class="tt-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+            </button>
+            <a class="ghost-link" href={repo}>GitHub<span class="gh-stars" id="gh-stars" hidden></span></a>
             <a class="pip" href={pypi}>pip install ab-analysis-kit</a>
           </div>
         </div>
@@ -250,7 +279,7 @@ const features = [
     <!-- ===== hero ===== -->
     <section class="wrap hero">
       <div class="hero-copy">
-        <div class="badge"><span class="dot"></span>open source · python · declarative</div>
+        <a class="badge" href="/changelog/"><span class="dot"></span>v{version} · open source · python<span class="badge-arrow">What’s new →</span></a>
         <h1>Call it once<br /><span class="accent">it stabilizes.</span></h1>
         <p class="lede">
           Define an experiment in YAML + SQL. A rigorous engine computes the cumulative effect, its
@@ -265,6 +294,7 @@ const features = [
           <span class="ht-item"><span class="ht-dot"></span>SRM-gated</span>
           <span class="ht-item"><span class="ht-dot"></span>peeking-honest</span>
           <span class="ht-item"><span class="ht-dot"></span>BI-agnostic</span>
+          <span class="ht-item"><span class="ht-dot"></span>a web for the team</span>
         </div>
       </div>
 
@@ -291,7 +321,6 @@ const features = [
             <canvas id="abk-demo-canvas" aria-label="cumulative effect and confidence interval converging over the experiment"></canvas>
             <noscript><div set:html={heroChart}></div></noscript>
           </div>
-          <div class="hd-axis"><span>day 1</span><span>horizon</span><span>day 28</span></div>
           <div class="hd-stats">
             <div class="hd-stat"><div class="hd-stat-k">p-value</div><div class="hd-stat-v" id="abk-demo-p">p —</div></div>
             <div class="hd-stat"><div class="hd-stat-k">n / arm</div><div class="hd-stat-v" id="abk-demo-n">—</div></div>
@@ -349,11 +378,37 @@ const features = [
       </div>
     </section>
 
+
+    <!-- ===== 01 · plan ===== -->
+    <section class="section section-plan">
+      <div class="wrap shot-grid">
+        <div>
+          <div class="eyebrow">01 · Plan</div>
+          <h2>Know how long<br />before you launch.</h2>
+          <p class="sub">
+            Pick the metric and the people the change reaches, drag the smallest change worth
+            catching — the run time follows at once, with what would make it shorter. Numbers come
+            from your warehouse; nothing is created until you say so.
+          </p>
+          <ul class="declare-list">
+            <li><strong>Audiences</strong> — plan on who the change reaches, not everyone the metric sees</li>
+            <li><strong>Forecast</strong> — a campaign, a new market, a season: say how many people will come</li>
+            <li><strong>After launch</strong> — the forecast is checked against who really came</li>
+          </ul>
+          <a class="text-link" href="/guides/plan/">How planning works →</a>
+        </div>
+        <figure class="shot">
+          <div class="shot-bar"><span class="b b-r"></span><span class="b b-y"></span><span class="b b-g"></span><span class="shot-url">abk serve · Plan</span></div>
+          <img class="theme-light-only" src="/shots/web-plan-light.jpg" width="1280" height="760" loading="lazy" alt="The Plan page: an audience is picked and the run time reads 20 days, with a curve of run time against the smallest change worth catching" />
+          <img class="theme-dark-only" src="/shots/web-plan-dark.jpg" width="1280" height="760" loading="lazy" alt="" />
+        </figure>
+      </div>
+    </section>
     <!-- ===== 01 · declare ===== -->
     <section class="section section-declare">
       <div class="wrap declare-grid">
         <div>
-          <div class="eyebrow">01 · Declare</div>
+          <div class="eyebrow">02 · Declare</div>
           <h2>An experiment is<br />YAML + SQL.</h2>
           <p class="sub">
             Assignment, variants and comparisons in one file, referencing a reusable library of
@@ -381,7 +436,7 @@ const features = [
     <section class="section section-compute">
       <div class="wrap">
         <div class="section-head-center">
-          <div class="eyebrow">02 · Compute</div>
+          <div class="eyebrow">03 · Compute</div>
           <h2>A statistical engine you can trust.</h2>
           <p class="sub">
             Ported from a battle-tested legacy engine and improved deliberately — never a number
@@ -410,7 +465,7 @@ const features = [
     <section class="section section-stabilize">
       <div class="wrap">
         <div class="section-head">
-          <div class="eyebrow">03 · Stabilize</div>
+          <div class="eyebrow">04 · Stabilize</div>
           <h2>Watch the estimate converge.</h2>
           <p class="sub">
             The signature chart: cumulative effect + CI, one point per day since launch. The band
@@ -447,7 +502,7 @@ const features = [
     <section class="section section-decide">
       <div class="wrap">
         <div class="section-head">
-          <div class="eyebrow eyebrow-dark">04 · Decide</div>
+          <div class="eyebrow eyebrow-dark">05 · Decide</div>
           <h2>Five states. One contract.</h2>
           <p class="sub">
             Every metric resolves to exactly one state — colored from the same five tokens across
@@ -476,7 +531,7 @@ const features = [
     <section class="section section-validate">
       <div class="wrap validate-grid">
         <div>
-          <div class="eyebrow">05 · Validate</div>
+          <div class="eyebrow">06 · Validate</div>
           <h2>Prove your method is calibrated.</h2>
           <p class="sub">
             <code>abk validate</code> runs an A/A false-positive + power matrix that measures your
@@ -521,7 +576,7 @@ const features = [
     <section class="section section-explore">
       <div class="wrap">
         <div class="section-head">
-          <div class="eyebrow">06 · Explore</div>
+          <div class="eyebrow">07 · Explore</div>
           <h2>The cockpit is the point.</h2>
           <p class="sub">
             <code>abk explore</code> is a local, chart-first cockpit: turn method knobs — CUPED,
@@ -571,22 +626,50 @@ const features = [
       </div>
     </section>
 
+
+    <!-- ===== 08 · share ===== -->
+    <section class="section section-share">
+      <div class="wrap shot-grid shot-grid-flip">
+        <figure class="shot">
+          <div class="shot-bar"><span class="b b-r"></span><span class="b b-y"></span><span class="b b-g"></span><span class="shot-url">abk serve · Experiments</span></div>
+          <img class="theme-light-only" src="/shots/web-list-light.jpg" width="1280" height="760" loading="lazy" alt="The experiments list: tabs by status, tag filters, and a row per experiment with its result in plain words" />
+          <img class="theme-dark-only" src="/shots/web-list-dark.jpg" width="1280" height="760" loading="lazy" alt="" />
+        </figure>
+        <div>
+          <div class="eyebrow">08 · Share</div>
+          <h2>One web for<br />the whole team.</h2>
+          <p class="sub">
+            <code>abk serve</code> puts every experiment in front of product and analysts: what to
+            decide today, a metric across all its tests, the plan for the next one, who ran what.
+            Results in plain words; the statistics one click away.
+          </p>
+          <ul class="declare-list">
+            <li><strong>Tabs, tags, owners</strong> — a hundred experiments stay findable</li>
+            <li><strong>Agents</strong> — the same reads over MCP, for any AI client</li>
+            <li><strong>Reviewed changes</strong> — config edits arrive as proposals, never straight to prod</li>
+          </ul>
+          <a class="text-link" href="/guides/serve/">Host it for your team →</a>
+        </div>
+      </div>
+    </section>
+
     <!-- ===== CLI ===== -->
     <section class="section section-cli">
       <div class="wrap cli-grid">
         <div>
           <div class="eyebrow eyebrow-dark">The CLI is the unit of automation</div>
-          <h2>Five commands,<br />start to decision.</h2>
+          <h2>From plan<br />to decision.</h2>
           <p class="sub">
             Idempotent and re-runnable — an experiment is a finite, deterministic recomputation. Run
-            it by hand or schedule it with Prefect.
+            it by hand or schedule it with Prefect; the web and the agents call the same commands.
           </p>
           <div class="cli-list">
-            <div><span class="cli-cmd">abk init</span><span class="cli-note">· scaffold experiments/ + metrics/</span></div>
-            <div><span class="cli-cmd">abk dashboard</span><span class="cli-note">· every experiment, one row each</span></div>
+            <div><span class="cli-cmd">abk plan</span><span class="cli-note">· how long, before launch</span></div>
+            <div><span class="cli-cmd">abk run --report</span><span class="cli-note">· compute, decide, self-contained HTML</span></div>
             <div><span class="cli-cmd">abk explore</span><span class="cli-note">· the live cockpit</span></div>
-            <div><span class="cli-cmd">abk run --report</span><span class="cli-note">· self-contained HTML</span></div>
             <div><span class="cli-cmd">abk validate</span><span class="cli-note">· the A/A matrix</span></div>
+            <div><span class="cli-cmd">abk serve</span><span class="cli-note">· the web for the team</span></div>
+            <div><span class="cli-cmd">abk mcp</span><span class="cli-note">· your AI agent, with the guides</span></div>
           </div>
         </div>
         <div class="term term-plain">
@@ -664,10 +747,11 @@ const features = [
         <div>
           <h4>Guides</h4>
           <ul>
+            <li><a href="/guides/plan/">Planning</a></li>
+            <li><a href="/guides/serve/">The web (abk serve)</a></li>
+            <li><a href="/getting-started/ai-agents/">AI agents</a></li>
             <li><a href="/guides/compute-methods/">Compute methods</a></li>
-            <li><a href="/guides/explore/">Explore cockpit</a></li>
             <li><a href="/guides/validate/">Validate — A/A</a></li>
-            <li><a href="/guides/sequential/">Sequential</a></li>
           </ul>
         </div>
         <div>
@@ -691,6 +775,7 @@ const features = [
          it no-ops on any page without an #abk-demo block. -->
     <script>
       import '../scripts/demo/main.ts';
+      import '../scripts/chrome.ts';
     </script>
   </body>
 </html>

@@ -63,7 +63,6 @@ export default defineConfig({
             { label: 'Agents over MCP', link: '/guides/mcp/' },
             { label: 'Exploring locally', link: '/guides/local/' },
             { label: 'Hosting (abk serve)', link: '/guides/serve/' },
-            { label: 'Exploring locally', link: '/guides/local/' },
             { label: 'Visualizing results', link: '/guides/visualizing-results/' },
             { label: 'Notification channels', link: '/guides/notification-channels/' },
           ],
