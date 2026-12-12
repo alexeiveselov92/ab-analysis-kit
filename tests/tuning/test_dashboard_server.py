@@ -551,7 +551,16 @@ class TestBootPage:
         assert entry["main_metric"] == "revenue"
         # the CONFIGURED comparisons (DASH-2 as-built (7)): the per-metric Run
         # button must exist for a secondary metric, which has no verdict ever
-        assert entry["comparisons"] == [{"metric": "revenue", "is_main_metric": True}]
+        # (+ the config's guardrail flag and test type, so the hosted web can
+        # format an effect without a second read — still declarations)
+        assert entry["comparisons"] == [
+            {
+                "metric": "revenue",
+                "is_main_metric": True,
+                "is_guardrail": False,
+                "test_type": "relative",
+            }
+        ]
         # …and not one statistic anywhere: the rows arrive over /api/stats
         stat_keys = {"verdict", "verdicts", "effect", "spark", "srm_flag", "pvalue", "ci"}
         assert stat_keys.isdisjoint(_all_keys(payload))

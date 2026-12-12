@@ -54,7 +54,8 @@ name: signup_redesign_v2         # required — globally unique DB key (alnum / 
 description: "Onboarding redesign for the signup funnel"   # optional
 status: running                  # design | running | concluded | archived (default: running)
 is_actual: true                  # catalog flag persisted to _ab_experiments (default: true)
-tags: [growth, onboarding]       # optional — selectable via --select tag:<tag>
+tags: [growth, onboarding]       # optional — selectable via --select tag:<tag>; the web filters by them
+owner: ana                       # optional — who runs it (a name or handle); the web filters by it
 
 start_ts:   2024-07-01           # required — PINNED left edge of every cumulative window
 horizon_ts: 2024-07-15           # required — the horizon, EXCLUSIVE (also drives the power plan)

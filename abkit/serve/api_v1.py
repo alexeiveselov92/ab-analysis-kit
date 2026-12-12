@@ -225,6 +225,28 @@ _ROUTES: tuple[_Route, ...] = (
         "get_metric",
     ),
     _Route(
+        (*_P, "metrics", "{metric}", "history"),
+        (),
+        lambda c: reads.query_metric_history(c.handle, c.args["metric"]),
+        "query_metric_history",
+    ),
+    _Route(
+        (*_P, "plan"),
+        (
+            ("metric", "str", None),
+            ("arms", "int", 2),
+            ("days", "int", 14),
+            ("start", "str", None),
+            ("mde", "float", None),
+            ("power", "float", None),
+            ("alpha", "float", None),
+            ("traffic", "float", None),
+        ),
+        lambda c: _plan_draft(c.handle, c.params),
+        "plan_draft",
+        warehouse_cost=True,
+    ),
+    _Route(
         (*_P, "jobs"),
         (("limit", "int", 20),),
         lambda c: _w("list_jobs")(c.handle, c.ctx(), c.who, c.params["limit"]),
@@ -391,6 +413,46 @@ _ROUTES: tuple[_Route, ...] = (
         lambda c: _w("refresh_project")(c.handle, c.ctx(), c.who, cancelled=c.cancelled),
     ),
 )
+
+
+#: The web's plan form names arms, not variants; these are the draft's names.
+_DRAFT_ARMS = ("control", "b", "c", "d", "e")
+
+
+def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
+    """``plan_draft`` from the web's plan form: one main metric, N even arms.
+
+    The form asks what a person planning knows (the metric, how many versions,
+    how long, the smallest change worth catching); everything else is the
+    draft's default. The baseline always comes from the metric's history over
+    the planned duration before the start; ``traffic``, when given, replaces
+    the traffic that history would supply (a draft takes both).
+    """
+    from datetime import date  # noqa: PLC0415
+
+    metric = _required(params, "metric")
+    arms = params["arms"]
+    if not 2 <= arms <= len(_DRAFT_ARMS):
+        raise InvalidRequestError(f"arms must be in 2..{len(_DRAFT_ARMS)}, got {arms}")
+    start = params["start"] or date.today().isoformat()
+    draft: dict[str, Any] = {
+        "name": "draft",
+        "variants": list(_DRAFT_ARMS[:arms]),
+        "start_ts": start,
+        "duration_days": params["days"],
+        "comparisons": [{"metric": metric, "is_main_metric": True}],
+        "from_history": True,
+    }
+    if params["traffic"] is not None:
+        draft["traffic_per_day"] = params["traffic"]
+    return reads.plan_draft(
+        handle,
+        draft,
+        metric=metric,
+        mde=params["mde"],
+        power=params["power"],
+        alpha=params["alpha"],
+    )
 
 
 def _board(handle: Any) -> Any:

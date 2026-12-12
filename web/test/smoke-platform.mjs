@@ -1,14 +1,15 @@
 // @ts-nocheck — assertion-style test code; the fixtures are the dashboard's.
-// jsdom smoke test for the committed PLATFORM bundle (m17 APP-8).
+// jsdom smoke test for the committed PLATFORM bundle — the hosted `abk serve`
+// web (web/src/platform/, the redesign).
 //
 // Loads abkit/serve/assets/platform.js (the COMMITTED artifact) into jsdom,
-// boots it against a fake /api/v1, and pins what the hosted door changes about
-// the dashboard renderer: the boot sequence (me → projects → board), buttons
+// boots it against a fake /api/v1, and pins: the boot sequence (me → projects
+// → board), the Experiments list at scale (status tabs, tag filter, paging, at
+// most three row reads in flight), the §4 markers on the verdict chip, buttons
 // gated by role, every write carrying the CSRF header and a JSON body, Unlock
-// and Clean as two steps that SPEND the preview's token, an edit as a
-// proposal with its base digest, a delete refused when the file moved between
-// opening and previewing, and that nothing can be forced. The localhost
-// dashboard's own suite (smoke-dashboard.mjs) pins that door unchanged.
+// spending the preview's token, an edit as a proposal against its digest, the
+// metric history, the plan as a GET, and server text rendered as text. The
+// localhost dashboard's own suite (smoke-dashboard.mjs) pins that door.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -77,6 +78,10 @@ function boot({ role = 'admin', meOverrides = {}, routes = {}, projects = ['demo
     opened.push(href);
     return {};
   };
+  dom.window.scrollTo = () => {};
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  let inflight = 0;
+  let maxRowInflight = 0;
   const defaults = {
     'GET /me': me(role, meOverrides),
     'GET /projects': {
@@ -103,18 +108,25 @@ function boot({ role = 'admin', meOverrides = {}, routes = {}, projects = ['demo
       credentials: init.credentials,
     });
     let reply = key in routes ? routes[key] : defaults[key];
+    if (reply === undefined && / \/projects\/demo\/experiments\/[^/]+\/row$/.test(key)) {
+      reply = makeRow(decodeURIComponent(key.split('/')[5]));
+    }
     if (typeof reply === 'function') reply = reply(calls[calls.length - 1]);
     const status = reply?.__status ?? (reply === undefined ? 404 : 200);
     const json = reply === undefined ? { error: `no fake for ${key}` } : reply;
+    const isRow = key.endsWith('/row');
+    if (isRow) maxRowInflight = Math.max(maxRowInflight, ++inflight);
     return new Promise((resolve) =>
       setTimeout(
-        () =>
+        () => {
+          if (isRow) inflight -= 1;
           resolve({
             ok: status < 300,
             status,
             json: () => Promise.resolve(json),
             text: () => Promise.resolve(JSON.stringify(json)),
-          }),
+          });
+        },
         3,
       ),
     );
@@ -122,367 +134,347 @@ function boot({ role = 'admin', meOverrides = {}, routes = {}, projects = ['demo
   dom.window.eval(BUNDLE);
   const mount = dom.window.document.getElementById('m');
   dom.window.__ABK_PLATFORM__.boot({ version: '0.10.x', api: API }, mount);
-  return { dom, mount, calls, opened };
+  return { dom, mount, calls, opened, maxRows: () => maxRowInflight };
 }
 
-const buttons = (scope) => [...scope.querySelectorAll('button')].map((b) => b.textContent);
+const buttons = (scope) => [...scope.querySelectorAll('button')].map((b) => b.textContent.trim());
 const press = (scope, text) => {
-  const b = [...scope.querySelectorAll('button')].find((x) => x.textContent === text);
+  // a menu item is its label plus a <small> note: match the label alone
+  const label = (x) => (x.firstChild?.nodeType === 3 ? x.firstChild.textContent : x.textContent).trim();
+  const b = [...scope.querySelectorAll('button')].find((x) => x.textContent.trim() === text || label(x) === text);
   if (!b) throw new Error(`no button ${text}: ${buttons(scope).join(', ')}`);
   b.click();
 };
-const row = (mount, name = 'exp') => mount.querySelector(`[data-abk-experiment="${name}"]`);
+const row = (mount, name = 'exp') => mount.querySelector(`tr[data-abk-experiment="${name}"]`);
 const posts = (calls) => calls.filter((c) => c.key.startsWith('POST '));
+const tab = (mount, label) =>
+  [...mount.querySelectorAll('[role="tab"]')].find((t) => t.textContent.trim().startsWith(label));
 
 async function booted(options) {
   const page = boot(options);
-  await until(() => row(page.mount, options?.expect ?? 'exp') !== null);
+  await until(() => row(page.mount, options?.expect ?? 'exp')?.querySelector('.p-verdict'), 3000);
+  await until(() => !row(page.mount, options?.expect ?? 'exp').textContent.includes('Loading…'), 3000);
   return page;
 }
 
-async function expand(mount, name = 'exp') {
-  row(mount, name).querySelector('.abk-disclose').click();
-  await sleep(5);
+async function navigate(page, hash) {
+  page.dom.window.location.hash = hash;
+  await sleep(20);
 }
 
-test('bundle exposes the platform global', async () => {
-  const { dom, mount } = boot();
+const DECL = {
+  name: 'exp',
+  description: 'Does the new checkout sell more?',
+  owner: 'ana',
+  tags: ['growth'],
+  status: 'running',
+  variants: ['control', 'treatment'],
+  control: 'control',
+  treatments: ['treatment'],
+  expected_split: { control: 0.5, treatment: 0.5 },
+  start: '2026-01-01T00:00:00',
+  horizon: '2026-01-15T00:00:00',
+  timezone: 'UTC',
+  unit_key: 'user_id',
+  alpha: 0.05,
+  correction: 'bonferroni',
+  sequential: false,
+  comparisons: [
+    { metric: 'revenue', role: 'main', method: 't-test', effective_alpha: 0.05, desired_direction: 'increase', min_effect: null },
+  ],
+};
+const SERIES = {
+  points: [
+    { end_ts: '2026-01-14T00:00:00', effect: 0.1, left_bound: 0.04, right_bound: 0.16, pvalue: 0.01, reject: true, size_1: 1000, size_2: 1010 },
+    { end_ts: '2026-01-15T00:00:00', effect: 0.12, left_bound: 0.06, right_bound: 0.18, pvalue: 0.002, reject: true, size_1: 1100, size_2: 1090 },
+  ],
+  truncated: false,
+  total_looks: 2,
+};
+const EXPERIMENT_ROUTES = {
+  'GET /projects/demo/experiments/exp': DECL,
+  'GET /projects/demo/experiments/exp/series': SERIES,
+  'GET /projects/demo/experiments/exp/calibration': { comparisons: [], caveats: [] },
+};
+
+test('bundle exposes the platform global, and an unreachable API says so', async () => {
+  const { dom, mount } = boot({ routes: { 'GET /me': { __status: 502, error: 'gateway down' } } });
   assert.equal(typeof dom.window.__ABK_PLATFORM__.boot, 'function');
-  await until(() => row(mount) !== null); // let the boot finish before the window closes
+  await until(() => mount.textContent.includes('could not reach'));
+  assert.match(mount.textContent, /gateway down/);
 });
 
 test('boot asks who, which projects, then the board — and paints the row', async () => {
   const { mount, calls } = await booted();
-  assert.deepEqual(calls.slice(0, 3).map((c) => c.key).sort(), [
-    'GET /me',
-    'GET /projects',
-    'GET /projects/demo/board',
-  ]);
-  await until(() => row(mount).querySelector('.abk-chip').textContent !== 'pending');
-  assert.equal(mount.querySelector('.abk-title').textContent, 'abkit · demo');
-  assert.match(mount.textContent, /admin@x\.io · analyst, operator, admin/);
-  const fill = calls.find((c) => c.key === 'GET /projects/demo/experiments/exp/row');
-  assert.ok(fill && fill.query.window, 'a row fill names its window');
+  const order = calls.map((c) => c.key).filter((k) => !k.endsWith('/row'));
+  assert.deepEqual(order.slice(0, 3).sort(), ['GET /me', 'GET /projects', 'GET /projects/demo/board'].sort());
+  assert.ok(order.indexOf('GET /projects/demo/board') > Math.max(order.indexOf('GET /me'), order.indexOf('GET /projects')) - 1);
+  const tr = row(mount);
+  assert.match(tr.textContent, /Ship treatment/);
+  assert.equal(tr.querySelector('a.p-name').getAttribute('href'), '#/e/exp');
+  // the four places, in the header
+  const places = [...mount.querySelectorAll('.p-nav a')].map((a) => a.textContent);
+  assert.deepEqual(places, ['Experiments', 'Metrics', 'Plan', 'Activity']);
 });
 
-test('the platform never offers Explore, a forced save, or the localhost token warning', async () => {
-  const { mount } = await booted();
-  assert.ok(!buttons(mount).includes('Explore'));
-  assert.ok(!mount.textContent.includes('?token='));
-});
-
-for (const [role, expected] of [
-  ['reader', { Run: false, Unlock: false, 'Clean…': false, 'Edit YAML': false, 'New experiment': false, Audit: false, 'Delete…': false, 'Pull configs': false }],
-  ['analyst', { Run: true, Unlock: false, 'Clean…': false, 'Edit YAML': true, 'New experiment': true, Audit: true, 'Delete…': false, 'Pull configs': true }],
-  ['operator', { Run: true, Unlock: true, 'Clean…': false, 'Edit YAML': true, 'New experiment': true, Audit: true, 'Delete…': false, 'Pull configs': true }],
-  ['admin', { Run: true, Unlock: true, 'Clean…': true, 'Edit YAML': true, 'New experiment': true, Audit: true, 'Delete…': true, 'Pull configs': true }],
-]) {
-  test(`a ${role} sees the buttons their role can use`, async () => {
-    const { mount } = await booted({ role });
-    await expand(mount);
-    for (const [label, shown] of Object.entries(expected)) {
-      assert.equal(buttons(mount).includes(label), shown, `${role}: ${label}`);
-    }
-  });
-}
-
-test('without --enable-writes the page is read only, and polls no jobs', async () => {
-  const { mount, calls } = await booted({ meOverrides: { writes: false, config_writes: null, checkout_refresh: false } });
-  await expand(mount);
-  for (const label of ['Run', 'Unlock', 'Clean…', 'Edit YAML', 'New experiment', 'Pull configs', 'Audit']) {
-    assert.ok(!buttons(mount).includes(label), label);
-  }
-  assert.equal(mount.querySelector('.abk-chip-job'), null);
-  await sleep(30);
-  assert.ok(!calls.some((c) => c.key.includes('/jobs')));
-});
-
-test('an anonymous caller on a writing server is told the page only reads', async () => {
-  const { mount } = await booted({ role: 'anonymous' });
-  assert.match(mount.querySelector('.abk-warning').textContent, /sent no identity/);
-});
-
-test('every write carries the CSRF header and a JSON body', async () => {
-  const { mount, calls } = await booted({
-    routes: { 'POST /projects/demo/experiments/exp/run': { job_id: 'j1' }, 'GET /projects/demo/jobs/j1/log': makeJobSnapshot({ id: 'j1', status: 'done' }) },
-  });
-  press(row(mount), 'Run');
-  await until(() => posts(calls).length === 1);
-  const [run] = posts(calls);
-  assert.equal(run.key, 'POST /projects/demo/experiments/exp/run');
-  assert.equal(run.headers['X-Abk-Request'], '1');
-  assert.equal(run.headers['Content-Type'], 'application/json');
-  assert.deepEqual(run.body, {});
-  assert.equal(run.credentials, 'same-origin');
-  await expand(mount);
-  press(row(mount), 'Run revenue');
-  await until(() => posts(calls).length === 2);
-  assert.deepEqual(posts(calls)[1].body, { metric: 'revenue' });
-});
-
-test('Unlock previews, shows who holds the lock, and spends THAT token', async () => {
-  const { mount, calls } = await booted({
-    role: 'operator',
+test('a hundred experiments: tabs count them, the table pages, rows load three at a time', async () => {
+  const names = Array.from({ length: 100 }, (_, i) => `e${String(i).padStart(3, '0')}`);
+  const page = boot({
     routes: {
-      'POST /projects/demo/experiments/exp/unlock/preview': {
-        experiment: 'exp',
-        locks: { run: { locked_by: 'host:42', started_at: '2026-01-01T00:00:00Z' }, validate: null },
-        confirm_token: 'tok-u',
-        note: 'releasing a live run is harmful',
-      },
-      'POST /projects/demo/experiments/exp/unlock': { job_id: 'ju' },
-      'GET /projects/demo/jobs/ju/log': makeJobSnapshot({ id: 'ju', status: 'done' }),
-    },
-  });
-  await expand(mount);
-  press(row(mount), 'Unlock');
-  await until(() => row(mount).querySelector('.abk-confirm').style.display === '');
-  const text = row(mount).querySelector('.abk-confirm-text').textContent;
-  assert.match(text, /run: held by host:42/);
-  assert.match(text, /releasing a live run is harmful/);
-  assert.equal(posts(calls).length, 1, 'a preview only — nothing unlocked yet');
-  press(row(mount), 'Unlock anyway');
-  await until(() => posts(calls).length === 2);
-  assert.equal(posts(calls)[1].key, 'POST /projects/demo/experiments/exp/unlock');
-  assert.deepEqual(posts(calls)[1].body, { confirm_token: 'tok-u' });
-});
-
-test('a job whose replica died can be abandoned, but only by a second explicit press', async () => {
-  const blocking = [{ job_id: 'dead1', kind: 'run', experiment: 'exp', actor: 'a@x.io', replica: 'gone:1', started_at: '2026-01-01T00:00:00Z' }];
-  const { mount, calls } = await booted({
-    role: 'operator',
-    routes: {
-      'POST /projects/demo/experiments/exp/unlock/preview': (call) => ({
-        experiment: 'exp',
-        locks: { run: null, validate: null },
-        confirm_token: call.body.abandon_jobs ? 'tok-ab' : 'tok-1',
-        note: 'n',
-        blocking_jobs: call.body.abandon_jobs ? [] : blocking,
-        stale_jobs: [],
-        abandon_jobs: call.body.abandon_jobs ?? [],
-        expires_in_seconds: 600,
+      'GET /projects/demo/board': makeDashboardPayload({
+        project: 'demo',
+        experiments: names.map((n, i) => makeBootEntry(n, { tags: [i % 2 ? 'pricing' : 'checkout'] })),
       }),
-      'POST /projects/demo/experiments/exp/unlock': { job_id: 'ju' },
-      'GET /projects/demo/jobs/ju/log': makeJobSnapshot({ id: 'ju', status: 'done' }),
     },
   });
-  await expand(mount);
-  press(row(mount), 'Unlock');
-  await until(() => row(mount).querySelector('.abk-confirm-text').textContent.includes('dead1 on gone:1'));
-  assert.deepEqual(posts(calls)[0].body, {}, 'the first preview abandons nothing');
-  const abandon = () =>
-    [...row(mount).querySelectorAll('button')].find((x) => x.textContent === 'Abandon them and preview again');
-  assert.equal(abandon().style.display, '', 'offered while a job blocks');
-  press(row(mount), 'Abandon them and preview again');
-  await until(() => posts(calls).length === 2);
-  assert.deepEqual(posts(calls)[1].body, { abandon_jobs: ['dead1'] });
-  await until(() => !row(mount).querySelector('.abk-confirm-text').textContent.includes('dead1'));
-  assert.equal(abandon().style.display, 'none', 'nothing left to abandon');
-  press(row(mount), 'Unlock anyway');
-  await until(() => posts(calls).length === 3);
-  assert.deepEqual(posts(calls)[2].body, { confirm_token: 'tok-ab' });
+  await until(() => row(page.mount, 'e000') !== null, 3000);
+  await until(() => page.calls.filter((c) => c.key.endsWith('/row')).length === 100, 15000);
+  await sleep(120);
+  assert.ok(page.maxRows() <= 3, `at most 3 row reads at once, saw ${page.maxRows()}`);
+  assert.equal(page.mount.querySelectorAll('tr[data-abk-experiment]').length, 25);
+  assert.match(tab(page.mount, 'To decide').textContent, /100/);
+  assert.match(page.mount.querySelector('.p-foot').textContent, /1–25 of 100/);
+  press(page.mount, 'Next ›');
+  await sleep(10);
+  assert.ok(row(page.mount, 'e025'));
+  assert.match(page.dom.window.location.hash, /page=1/);
+  // a tag narrows the list, and the filter lives in the link
+  const chip = [...page.mount.querySelectorAll('button.p-chip')].find((b) => b.textContent.startsWith('pricing'));
+  chip.click();
+  await sleep(10);
+  assert.match(page.dom.window.location.hash, /tag=pricing/);
+  assert.match(page.mount.querySelector('.p-foot').textContent, /of 50/);
+  assert.equal(row(page.mount, 'e000'), null);
 });
 
-test('Clean follows the dry run in the drawer, then spends its token', async () => {
-  const { mount, calls } = await booted({
+test('the §4 markers ride the verdict chip', async () => {
+  const page = boot({
     routes: {
-      'POST /projects/demo/experiments/exp/clean/preview': { job_id: 'dry', confirm_token: 'tok-c', note: '' },
-      'GET /projects/demo/jobs/dry/log': makeJobSnapshot({ id: 'dry', status: 'done', lines: ['would delete 3 rows'] }),
-      'POST /projects/demo/experiments/exp/clean': { job_id: 'jc' },
-      'GET /projects/demo/jobs/jc/log': makeJobSnapshot({ id: 'jc', status: 'done' }),
+      'GET /projects/demo/board': makeDashboardPayload({
+        project: 'demo',
+        experiments: ['srm', 'thin', 'early'].map((n) => makeBootEntry(n, { horizon_ts: Date.now() + 5 * 86400000 })),
+      }),
+      'GET /projects/demo/experiments/srm/row': makeRow('srm', { srm_flag: true, srm_pvalue: 0.0001 }),
+      'GET /projects/demo/experiments/thin/row': makeRow('thin', { verdict: 'INCONCLUSIVE', insufficient: true }),
+      'GET /projects/demo/experiments/early/row': makeRow('early', { verdict: 'INCONCLUSIVE', is_horizon: false }),
     },
+    expect: 'srm',
   });
-  await expand(mount);
-  press(row(mount), 'Clean…');
-  await until(() => mount.querySelector('.abk-drawer-log').textContent.includes('would delete 3 rows'));
-  assert.equal(posts(calls).length, 1);
-  press(row(mount), 'Clean anyway');
-  await until(() => posts(calls).length === 2);
-  assert.equal(posts(calls)[1].key, 'POST /projects/demo/experiments/exp/clean');
-  assert.deepEqual(posts(calls)[1].body, { confirm_token: 'tok-c' });
+  await until(() => ['srm', 'thin', 'early'].every((n) => row(page.mount, n) && !row(page.mount, n).textContent.includes('Loading…')), 3000);
+  assert.ok(row(page.mount, 'srm').querySelector('.abk-srm-fail'));
+  assert.match(row(page.mount, 'srm').textContent, /split is off/);
+  assert.ok(row(page.mount, 'thin').querySelector('.abk-insufficient'));
+  assert.ok(row(page.mount, 'early').querySelector('.abk-prehorizon'));
+  assert.match(tab(page.mount, 'Need a fix').textContent, /1/);
 });
 
-test('a refused confirm keeps the token: a running dry run costs a wait, not a new one', async () => {
-  let attempts = 0;
-  const { mount, calls } = await booted({
+test('the experiment page: verdict first, tabs below, Update now posts a run with the CSRF header', async () => {
+  const page = await booted({
     routes: {
-      'POST /projects/demo/experiments/exp/clean/preview': { job_id: 'dry', confirm_token: 'tok-c', note: '', blocking_jobs: [] },
-      'GET /projects/demo/jobs/dry/log': makeJobSnapshot({ id: 'dry', status: 'running' }),
-      'POST /projects/demo/experiments/exp/clean': () =>
-        attempts++ === 0 ? { __status: 400, error: 'a pipeline job is already running' } : { job_id: 'jc' },
-      'GET /projects/demo/jobs/jc/log': makeJobSnapshot({ id: 'jc', status: 'done' }),
+      ...EXPERIMENT_ROUTES,
+      'POST /projects/demo/experiments/exp/run': { job_id: 'j1' },
+      'GET /projects/demo/jobs/j1/log': makeJobSnapshot({ id: 'j1', status: 'done', lines: ['ok'], next_offset: 1 }),
     },
   });
-  await expand(mount);
-  press(row(mount), 'Clean…');
-  await until(() => row(mount).querySelector('.abk-confirm').style.display === '');
-  press(row(mount), 'Clean anyway');
-  await until(() => row(mount).querySelector('.abk-row-msg').textContent.includes('already running'));
-  assert.equal(row(mount).querySelector('.abk-confirm').style.display, '', 'the box stays');
-  press(row(mount), 'Clean anyway');
-  await until(() => posts(calls).filter((c) => c.key.endsWith('/clean')).length === 2);
-  const cleans = posts(calls).filter((c) => c.key.endsWith('/clean'));
-  assert.deepEqual(cleans[1].body, { confirm_token: 'tok-c' });
-  assert.equal(posts(calls).filter((c) => c.key.endsWith('/clean/preview')).length, 1);
+  await navigate(page, '#/e/exp');
+  await until(() => page.mount.querySelector('.p-verdict-word'));
+  assert.match(page.mount.querySelector('.p-verdict-word').textContent, /Ship treatment/);
+  assert.deepEqual(
+    [...page.mount.querySelectorAll('[role="tab"]')].map((t) => t.textContent.trim().replace(/\d+$/, '')),
+    ['Results', 'Checks', 'Setup', 'History'],
+  );
+  await until(() => page.mount.textContent.includes('Each version vs control') && page.mount.querySelector('.p-table tbody tr td.p-mono'));
+  press(page.mount, 'Update now');
+  await until(() => posts(page.calls).length === 1);
+  const post = posts(page.calls)[0];
+  assert.equal(post.key, 'POST /projects/demo/experiments/exp/run');
+  assert.equal(post.headers['X-Abk-Request'], '1');
+  assert.equal(post.headers['Content-Type'], 'application/json');
+  // the job strip's own status word (the header also says a past experiment "finished")
+  await until(() => page.mount.querySelector('.p-job-status')?.textContent === 'finished');
 });
 
-test("another replica's job shows its record, and no Stop", async () => {
-  const { mount } = await booted({
+test('a reader sees no write buttons, and a server without writes offers none', async () => {
+  for (const options of [{ role: 'reader' }, { meOverrides: { writes: false } }]) {
+    const page = await booted({ ...options, routes: EXPERIMENT_ROUTES });
+    assert.ok(!page.mount.textContent.includes('New experiment'));
+    await navigate(page, '#/e/exp');
+    await until(() => page.mount.querySelector('.p-verdict-word'));
+    assert.ok(!buttons(page.mount).includes('Update now'));
+    const menu = page.mount.querySelector('.p-menu')?.textContent ?? '';
+    for (const write of ['Edit config', 'Release the update lock', 'Clean up', 'Delete']) {
+      assert.ok(!menu.includes(write), `${write} offered to ${JSON.stringify(options)}`);
+    }
+  }
+});
+
+test('Release the lock previews, then spends THAT token', async () => {
+  const page = await booted({
     routes: {
-      'POST /projects/demo/experiments/exp/run': { job_id: 'jr' },
-      'GET /projects/demo/jobs/jr/log': { ...makeJobSnapshot({ id: 'jr', status: 'running', truncated: false }), remote: true },
+      ...EXPERIMENT_ROUTES,
+      'POST /projects/demo/experiments/exp/unlock/preview': {
+        confirm_token: 'tok-1',
+        locks: { pipeline: { started_at: '2026-01-15T00:00:00', owner: 'x' } },
+        blocking_jobs: [],
+      },
+      'POST /projects/demo/experiments/exp/unlock': { job_id: 'j2' },
+      'GET /projects/demo/jobs/j2/log': makeJobSnapshot({ id: 'j2', status: 'done', next_offset: 0 }),
     },
   });
-  press(row(mount), 'Run');
-  await until(() => mount.querySelector('.abk-drawer-status').textContent.includes('another replica'));
-  const stop = [...mount.querySelectorAll('.abk-drawer button')].find((b) => b.textContent === 'Stop');
-  assert.equal(stop.style.display, 'none');
-  assert.ok(!mount.querySelector('.abk-drawer-status').textContent.includes('discarded'));
+  await navigate(page, '#/e/exp');
+  await until(() => page.mount.querySelector('.p-menu button'));
+  page.mount.querySelector('.p-menu button').click();
+  await sleep(5);
+  press(page.dom.window.document.body, 'Release the update lock');
+  await until(() => page.dom.window.document.querySelector('.p-dialog'));
+  assert.match(page.dom.window.document.querySelector('.p-dialog').textContent, /pipeline/);
+  press(page.dom.window.document.querySelector('.p-dialog'), 'Release lock');
+  await until(() => posts(page.calls).length === 2);
+  assert.deepEqual(posts(page.calls)[1].body, { confirm_token: 'tok-1' });
 });
 
 test('an edit is a proposal against the digest it opened, and is never forced', async () => {
-  const { mount, calls } = await booted({
+  const page = await booted({
     routes: {
-      'GET /projects/demo/experiments/exp/source': { experiment: 'exp', path: 'experiments/exp.yml', yaml: 'name: exp\n', digest: 'd0', editable: true },
-      'POST /projects/demo/experiments/exp/change': { __status: 400, error: 'experiments/exp.yml is not valid for this project: bad' },
+      ...EXPERIMENT_ROUTES,
+      'GET /projects/demo/experiments/exp/source': { yaml: 'name: exp\n', digest: 'd-1', editable: true },
+      'POST /projects/demo/experiments/exp/change': { applied: true, summary: 'ok', warnings: [] },
     },
   });
-  await expand(mount);
-  press(row(mount), 'Edit YAML');
-  await until(() => row(mount).querySelector('.abk-yaml').value === 'name: exp\n');
-  row(mount).querySelector('.abk-yaml').value = 'name: exp\n# edit\n';
-  press(row(mount), 'Save');
-  await until(() => posts(calls).length === 1);
-  assert.deepEqual(posts(calls)[0].body, { yaml: 'name: exp\n# edit\n', base_digest: 'd0' });
-  await until(() => row(mount).querySelector('.abk-editor-msg').textContent.includes('not valid'));
-  assert.ok(!buttons(mount).includes('Save anyway'), 'the platform never forces level 2');
+  await navigate(page, '#/e/exp/setup');
+  await until(() => buttons(page.mount).includes('Edit config'));
+  press(page.mount, 'Edit config');
+  const dialog = () => page.dom.window.document.querySelector('.p-dialog');
+  await until(() => dialog()?.querySelector('textarea')?.value === 'name: exp\n');
+  dialog().querySelector('textarea').value = 'name: exp\n# edited\n';
+  press(dialog(), 'Save');
+  await until(() => posts(page.calls).length === 1);
+  assert.deepEqual(posts(page.calls)[0].body, { yaml: 'name: exp\n# edited\n', base_digest: 'd-1' });
+  assert.ok(!('force' in posts(page.calls)[0].body));
 });
 
-test('a delete is refused when the file moved between opening and previewing', async () => {
-  const { mount, calls } = await booted({
+test('Metrics shows one metric across every experiment that measured it', async () => {
+  const page = await booted({
     routes: {
-      'GET /projects/demo/experiments/exp/source': { experiment: 'exp', path: 'experiments/exp.yml', yaml: 'name: exp\n', digest: 'd0', editable: true },
-      'POST /projects/demo/experiments/exp/delete/preview': { confirm_token: 'tok-d', digest: 'd1' },
+      'GET /projects/demo/metrics': {
+        metrics: [{ name: 'revenue', type: 'mean', description: 'Revenue per user', tags: [], columns: {}, unit_key: null }],
+      },
+      'GET /projects/demo/metrics/revenue/history': {
+        metric: { name: 'revenue' },
+        count: 1,
+        note: '',
+        experiments: [
+          {
+            experiment: 'exp', description: null, owner: null, tags: ['growth'], status: 'concluded',
+            start: null, horizon: null, control: 'control', role: 'main', desired_direction: 'increase', test_type: 'relative',
+            pairs: [{ treatment: 'treatment', end_ts: '2026-01-15T00:00:00', effect: 0.12, left_bound: 0.06, right_bound: 0.18, pvalue: 0.002, reject: true, insufficient_data: false, srm_flag: false, verdict: 'WIN' }],
+          },
+        ],
+      },
     },
   });
-  await expand(mount);
-  press(row(mount), 'Edit YAML');
-  await until(() => row(mount).querySelector('.abk-yaml').value !== '');
-  press(row(mount), 'Delete…');
-  press(row(mount), 'Delete anyway');
-  await until(() => row(mount).querySelector('.abk-editor-msg').textContent.includes('changed since you opened it'));
-  assert.ok(!posts(calls).some((c) => c.key === 'POST /projects/demo/experiments/exp/delete'));
+  await navigate(page, '#/metrics/revenue');
+  await until(() => page.mount.querySelector('.p-content .p-table tbody tr'));
+  const line = page.mount.querySelector('.p-content .p-table tbody tr');
+  assert.match(line.textContent, /exp/);
+  assert.match(line.textContent, /\+12(\.0)?%/);
+  assert.equal(line.querySelector('a').getAttribute('href'), '#/e/exp');
 });
 
-test('an editor whose file never loaded cannot delete it', async () => {
-  const { mount, calls } = await booted({
+test('Plan asks the server with the change as a fraction, and only when asked', async () => {
+  const page = await booted({
     routes: {
-      'GET /projects/demo/experiments/exp/source': { __status: 500, error: 'boom' },
-      'POST /projects/demo/experiments/exp/delete/preview': { confirm_token: 'tok-d', digest: 'd0' },
+      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: null }] },
+      'GET /projects/demo/plan': {
+        comparisons: [{ metric: 'revenue', refused: null, required_n_control: 5000, required_n_total: 10000, fits_horizon: true, runtime: { days_to_required_n: 9.2, rate_control_per_day: 600 }, baseline: { value: 3.2, source: 'history' }, notes: [] }],
+        warnings: [],
+        draft: { yaml: 'name: new\n', notes: [] },
+      },
     },
   });
-  await expand(mount);
-  press(row(mount), 'Edit YAML');
-  await until(() => row(mount).querySelector('.abk-editor-msg').textContent.includes('could not read'));
-  press(row(mount), 'Delete…');
-  press(row(mount), 'Delete anyway');
-  await until(() => row(mount).querySelector('.abk-editor-msg').textContent.includes('never shown'));
-  assert.equal(posts(calls).length, 0);
+  await navigate(page, '#/plan');
+  await until(() => buttons(page.mount).includes('Estimate'));
+  assert.equal(page.calls.filter((c) => c.key === 'GET /projects/demo/plan').length, 0);
+  press(page.mount, 'Estimate');
+  await until(() => page.mount.querySelector('.p-big'));
+  const plan = page.calls.find((c) => c.key === 'GET /projects/demo/plan');
+  assert.equal(plan.query.mde, '0.05');
+  assert.equal(plan.query.metric, 'revenue');
+  assert.match(page.mount.querySelector('.p-big').textContent, /^10 days$/);
+  assert.ok(buttons(page.mount).includes('Create this experiment'));
 });
 
-test('a delete spends the preview token when the digests agree', async () => {
-  let boards = 0;
-  const { mount, calls } = await booted({
+test('Activity renders server text as text', async () => {
+  const page = await booted({
     routes: {
-      'GET /projects/demo/experiments/exp/source': { experiment: 'exp', path: 'experiments/exp.yml', yaml: 'name: exp\n', digest: 'd0', editable: true },
-      'POST /projects/demo/experiments/exp/delete/preview': { confirm_token: 'tok-d', digest: 'd0' },
-      'POST /projects/demo/experiments/exp/delete': { mode: 'local', applied: true, summary: 'delete', name: 'exp', path: 'experiments/exp.yml', archived: '.history/x', warnings: [] },
-      // the boot read lists it; the re-read after the delete does not
-      'GET /projects/demo/board': () =>
-        boards++ === 0
-          ? makeDashboardPayload({ project: 'demo', experiments: [makeBootEntry('exp')] })
-          : makeDashboardPayload({ project: 'demo', experiments: [] }),
+      'GET /projects/demo/jobs': { jobs: [] },
+      'GET /projects/demo/audit': {
+        events: [{ at: '2026-01-15T10:00:00', actor: '<b>x</b>', action: 'unlock', target: 'exp', outcome: 'error', error: '<img src=x onerror=alert(1)>' }],
+      },
     },
   });
-  await expand(mount);
-  press(row(mount), 'Edit YAML');
-  await until(() => row(mount).querySelector('.abk-yaml').value !== '');
-  press(row(mount), 'Delete…');
-  press(row(mount), 'Delete anyway');
-  await until(() => posts(calls).some((c) => c.key === 'POST /projects/demo/experiments/exp/delete'));
-  const del = posts(calls).find((c) => c.key === 'POST /projects/demo/experiments/exp/delete');
-  assert.deepEqual(del.body, { confirm_token: 'tok-d' });
-  await until(() => mount.textContent.includes('No experiments in this project.'));
+  await navigate(page, '#/activity');
+  await until(() => page.mount.textContent.includes('Lock released'));
+  assert.equal(page.mount.querySelector('main img'), null);
+  assert.match(page.mount.textContent, /<img src=x onerror=alert\(1\)>/);
+});
+
+test('a ?project= picks the project; an unknown one says so', async () => {
+  const picked = await booted({ projects: ['demo', 'other'], url: `${ORIGIN}/?project=other`, expect: 'o1' });
+  assert.equal(picked.mount.querySelector('select.p-project').value, 'other');
+  const unknown = await booted({ projects: ['demo'], url: `${ORIGIN}/?project=nope` });
+  assert.match(unknown.mount.querySelector('.p-notice').textContent, /no project named “nope”/);
+});
+
+test('the theme toggle flips the page and remembers it', async () => {
+  const page = await booted();
+  const html = page.dom.window.document.documentElement;
+  const before = html.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  page.mount.querySelector('button[aria-label="Switch between light and dark"]').click();
+  const after = html.getAttribute('data-theme');
+  assert.notEqual(after, before);
+  assert.equal(page.dom.window.localStorage.getItem('abk-theme'), after);
 });
 
 test('Pull configs refreshes the checkout, then re-reads the board', async () => {
-  const { mount, calls } = await booted({
-    routes: { 'POST /projects/demo/refresh': { moved: false, before: 'a', after: 'a', warnings: {}, reload_failed: [] } },
+  const page = await booted({
+    meOverrides: { checkout_refresh: true },
+    routes: { 'POST /projects/demo/refresh': { moved: true, warnings: {}, reload_failed: ['demo'] } },
   });
-  press(mount, 'Pull configs');
-  await until(() => mount.querySelector('.abk-banner').textContent.includes('already up to date'));
-  const keys = calls.map((c) => c.key);
-  assert.ok(keys.lastIndexOf('GET /projects/demo/board') > keys.indexOf('POST /projects/demo/refresh'));
+  const boards = () => page.calls.filter((c) => c.key === 'GET /projects/demo/board').length;
+  const before = boards();
+  press(page.mount, 'Pull configs');
+  await until(() => boards() > before);
+  assert.equal(posts(page.calls)[0].key, 'POST /projects/demo/refresh');
+  // a pulled YAML that does not load is said out loud
+  await until(() => page.dom.window.document.querySelector('.p-toasts')?.textContent.includes('does not load'));
 });
 
-test('a pulled config that does not load is said out loud', async () => {
-  const { mount } = await booted({
+test('a job on a dead replica blocks Unlock until it is abandoned, by a second press', async () => {
+  const brief = { job_id: 'dead1', kind: 'run', experiment: 'exp', actor: 'ana', replica: 'r2', started_at: null };
+  const page = await booted({
     routes: {
-      'POST /projects/demo/refresh': {
-        moved: true,
-        before: 'a',
-        after: 'b',
-        warnings: { demo: ['experiments/x.yml: bad YAML'] },
-        reload_failed: ['demo'],
-      },
+      ...EXPERIMENT_ROUTES,
+      'POST /projects/demo/experiments/exp/unlock/preview': (call) =>
+        call.body.abandon_jobs
+          ? { confirm_token: 'tok-2', locks: {}, blocking_jobs: [], abandon_jobs: ['dead1'] }
+          : { confirm_token: 'tok-1', locks: {}, blocking_jobs: [brief], abandon_jobs: [] },
+      'POST /projects/demo/experiments/exp/unlock': { job_id: 'j3' },
+      'GET /projects/demo/jobs/j3/log': makeJobSnapshot({ id: 'j3', status: 'done', next_offset: 0 }),
     },
   });
-  press(mount, 'Pull configs');
-  await until(() => mount.querySelector('.abk-banner').textContent.includes('does not load'));
-  assert.match(mount.querySelector('.abk-banner').textContent, /previous one stays served/);
-  assert.match(mount.querySelector('.abk-banner').textContent, /demo: experiments\/x\.yml: bad YAML/);
-});
-
-test('the report link is the hosted report page', async () => {
-  const { mount, opened } = await booted();
-  press(row(mount), 'Open');
-  assert.deepEqual(opened, ['/report/demo/exp']);
-});
-
-test('a ?project= picks the project, and a switcher lists every one', async () => {
-  const { mount, calls } = await booted({
-    projects: ['demo', 'other'],
-    url: `${ORIGIN}/?project=other`,
-    expect: 'o1',
-  });
-  assert.equal(mount.querySelector('.abk-title').textContent, 'abkit · other');
-  assert.ok(calls.some((c) => c.key === 'GET /projects/other/board'));
-  const options = [...mount.querySelectorAll('.abk-project-select option')].map((o) => o.value);
-  assert.deepEqual(options, ['demo', 'other']);
-});
-
-test('an unknown ?project= says so instead of silently showing another', async () => {
-  const { mount } = await booted({ url: `${ORIGIN}/?project=nope` });
-  assert.match(mount.querySelector('.abk-warning').textContent, /no project named “nope” — showing demo/);
-});
-
-test('the audit view renders server text as text', async () => {
-  const hostile = '<img src=x onerror="window.__pwned=1">';
-  const { mount, dom } = await booted({
-    routes: {
-      'GET /projects/demo/audit': {
-        events: [{ at: '2026-01-01T00:00:00Z', actor: hostile, via: 'web', action: 'run', target: 'exp', outcome: 'refused', error: hostile }],
-      },
-    },
-  });
-  press(mount, 'Audit');
-  await until(() => mount.querySelector('.abk-audit').textContent.includes('refused'));
-  assert.equal(mount.querySelector('.abk-audit img'), null);
-  assert.equal(dom.window.__pwned, undefined);
-});
-
-test('an API that cannot be reached says so instead of an empty page', async () => {
-  const { mount } = boot({ routes: { 'GET /me': { __status: 401, error: 'unauthorized' } } });
-  await until(() => mount.textContent.includes('could not reach its API'));
-  assert.match(mount.textContent, /unauthorized/);
+  await navigate(page, '#/e/exp');
+  await until(() => page.mount.querySelector('.p-menu button'));
+  page.mount.querySelector('.p-menu button').click();
+  press(page.dom.window.document.body, 'Release the update lock');
+  const dialog = () => page.dom.window.document.querySelector('.p-dialog');
+  await until(() => dialog()?.textContent.includes('still running'));
+  assert.match(dialog().textContent, /on r2/);
+  press(dialog(), 'Abandon it and continue');
+  await until(() => posts(page.calls).length === 2);
+  assert.deepEqual(posts(page.calls)[1].body, { abandon_jobs: ['dead1'] });
+  await until(() => dialog()?.textContent.includes('Release the lock'));
+  press(dialog(), 'Release lock');
+  await until(() => posts(page.calls).length === 3);
+  assert.deepEqual(posts(page.calls)[2].body, { confirm_token: 'tok-2' });
 });

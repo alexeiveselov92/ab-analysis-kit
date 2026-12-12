@@ -92,7 +92,8 @@ flag: a flag shows up in process listings.
   GET /api/v1/projects
   GET /api/v1/projects/{p}/board
   GET /api/v1/projects/{p}/experiments[/{e}[/row|/readout|/series|/calibration|/plan|/source]]
-  GET /api/v1/projects/{p}/metrics[/{m}]
+  GET /api/v1/projects/{p}/metrics[/{m}[/history]]
+  GET /api/v1/projects/{p}/plan?metric=…[&arms&days&start&mde&power&alpha&traffic]
   GET /api/v1/projects/{p}/jobs[/{id}[/log]]
   GET /api/v1/projects/{p}/proposals
   GET /api/v1/projects/{p}/audit
@@ -378,40 +379,60 @@ browser sent. The browser never sees the token.
 **The page is one shell for every project.** It asks `/api/v1/me` who you are
 and `/api/v1/projects` what exists, then loads one project's board. With
 several projects it shows a switcher, and `/?project=<name>` opens one
-directly. Rows, verdicts and sparklines are the localhost dashboard's own:
-the same row builder, over the same persisted results.
+directly. It has four places, each answering one question:
+
+| Place | Answers | What is on it |
+|---|---|---|
+| **Experiments** | What is going on, and what needs me? | Status tabs with counts (To decide · Need a fix · Running · Upcoming · Finished), search, tag chips, owner and metric filters, saved views, a table that pages at 25 rows (cards on a phone) |
+| **Metrics** | What did our experiments do to this metric? | The metric library; for one metric, every experiment that measured it on one shared scale, the same results over time, and its definition |
+| **Plan** | How long would this test take? | The metric, the number of versions, the smallest change worth catching, the duration and start date → the run time, with ways to make it shorter, and "Create this experiment" from the draft |
+| **Activity** | What ran, what changed, who did it? | Running jobs with their log, then one timeline of jobs and audited actions (Updates · Config changes · Problems, and the open pull requests in `pr` mode) |
+
+One experiment opens on its own page: the verdict first, in plain words
+("Ship one_page", "Safety metric got worse", "Too early"), each version's
+result beside it, then tabs — **Results** (each version against control per
+metric, and the day-by-day chart), **Checks** (traffic split, enough users,
+safety metrics, the false-alarm rate, a held lock; the tab's badge counts
+what is wrong), **Setup** and **History**. Technical terms sit behind the ⓘ
+hints. Every verdict is the readout's, over the same persisted results the
+localhost dashboard reads. Filters, tabs and the open experiment live in the
+URL, so a filtered list or a tab is a link someone can send.
+
+`tags:` and `owner:` in an experiment's YAML are what the list filters by.
+The page follows the system's light or dark setting (the moon button
+switches it) and can be installed as an app (`/manifest.webmanifest`).
 
 **What you can press follows your role.** A hidden button is only a
 convenience: every route checks the role again.
 
-| Button | Needs |
+| Action | Needs |
 |---|---|
-| Open (the report) | the web token |
-| Run, Run one metric | `--enable-writes`, analyst |
-| Unlock | `--enable-writes`, operator |
-| Clean | `--enable-writes`, admin |
-| Edit YAML, New experiment | `--config-writes`, analyst |
-| Delete (in the editor) | `--config-writes`, admin |
-| Pull configs | `--enable-writes`, analyst |
-| Audit | `--enable-writes`, analyst |
+| Full report | the web token |
+| Update now (an `abk run`) | `--enable-writes`, analyst |
+| Release the update lock | `--enable-writes`, operator |
+| Clean up stored results | `--enable-writes`, admin |
+| Edit config, New experiment, Create this experiment | `--config-writes`, analyst |
+| Delete experiment | `--config-writes`, admin |
+| Activity | `--enable-writes`, analyst |
 
 **Differences from `abk dashboard`:**
 
 - **There is no Explore.** The tuning cockpit is not hosted.
-- **Unlock and Clean take two steps.** Unlock first shows who holds the lock.
-  Clean first runs `abk clean` without `--execute` in the job drawer, so its
-  log lists what would be deleted. Confirming spends that preview's token; a
-  refused confirm (the dry run is still running) keeps it. If a running job
-  blocks the action and its replica is gone, the box lists it and offers to
-  preview again abandoning it.
-- **Pull configs says when the pulled YAML does not load.** git succeeded, the
-  previous config stays served, and the banner names the projects.
+- **Release the lock and Clean up take two steps.** Releasing first shows who
+  holds the lock. Clean-up first runs `abk clean` without `--execute`, and the
+  box shows its log, the list of what would be deleted. Confirming spends that
+  preview's token; a refused confirm keeps it. If a running job blocks the
+  action and the server that ran it is gone, the box names it and offers to
+  preview again, abandoning it.
+- **Pull configs** (on Experiments, with a config checkout) fast-forwards it
+  and re-reads the project. When the pulled YAML does not load, git still
+  succeeded and the previous config stays served; the message says so.
 - **An edit is a proposal.** It is never forced past a validation error:
   there is no "Save anyway".
 - **Stop is yours, or an operator's.** You may stop a job you started. Stopping
   someone else's needs the operator role. A job running on another replica is
   stopped there.
-- **The audit view** lists the project's last 50 actions. An error that is not
+- **Activity** lists the project's last 200 actions. An error that is not
   yours shows as `(withheld)` unless you are an admin.
 
 **Writes refuse a request another site could forge.** The proxy adds the

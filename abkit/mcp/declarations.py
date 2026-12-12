@@ -159,6 +159,17 @@ TOOLS: tuple[ToolDecl, ...] = (
         BOTH,
     ),
     ToolDecl(
+        "query_metric_history",
+        "One metric across every experiment that measures it: per experiment and "
+        "per control pair, the latest cumulative look's effect and interval, and "
+        "the verdict for a main comparison. Answers 'which experiments moved this "
+        "metric, and by how much'. Compare effects only on the same `test_type` "
+        "(relative = a fraction of the control)." + _PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
         "plan_experiment",
         "Pre-launch sizing of an EXISTING experiment, as data: per comparison the "
         "required units per control arm and across all arms, the achievable MDE, "

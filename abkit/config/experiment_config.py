@@ -523,7 +523,14 @@ class ExperimentConfig(BaseModel):
     """The experiment — see the module docstring and declarative-config.md §2."""
 
     name: str = Field(..., description="Globally unique experiment name (DB key)")
-    description: str | None = Field(default=None)
+    description: str | None = Field(
+        default=None, description="The question the experiment answers, in plain words"
+    )
+    owner: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Who runs it (a name or a handle) — the web filters by it",
+    )
     status: ExperimentStatus = Field(default="running")
     is_actual: bool = Field(default=True, description="Scheduled runs pick it up")
     tags: list[str] | None = Field(default=None)

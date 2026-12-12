@@ -41,7 +41,7 @@ from abkit.serve.api_v1 import PREFIX as API_PREFIX
 from abkit.serve.api_v1 import ApiV1
 from abkit.serve.budget import InflightLimit, PlanBudget
 from abkit.serve.settings import ServeSettings
-from abkit.serve.web import REPORT_PREFIX, ROOT_PATH, WebPages
+from abkit.serve.web import REPORT_PREFIX, ROOT_PATH, STATIC_PATHS, WebPages
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]
@@ -115,7 +115,9 @@ class Gate:
             name, door, expected = "mcp", self._mcp, self._mcp_token
         elif path == API_PREFIX or path.startswith(API_PREFIX + "/"):
             name, door, expected = "api", self._api, self._web_token
-        elif self._web is not None and (path == ROOT_PATH or path.startswith(REPORT_PREFIX)):
+        elif self._web is not None and (
+            path == ROOT_PATH or path in STATIC_PATHS or path.startswith(REPORT_PREFIX)
+        ):
             # the web door: the SAME token and identity header as /api/v1
             name, door, expected = "api", self._web, self._web_token
         else:

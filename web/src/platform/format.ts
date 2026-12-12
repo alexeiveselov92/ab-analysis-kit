@@ -1,0 +1,317 @@
+// Numbers and verdicts in plain words.
+//
+// The verdict itself is never decided here: it is `readout.evaluate()`'s word,
+// carried on the row (the launcher discipline — a surface computes nothing).
+// What this module does is SAY it: "Ship one_page" for a WIN whose leader is
+// one_page, "Too early" for an INCONCLUSIVE before the horizon. The technical
+// reason (the rationale, the p-value, the SRM test) goes into a hint beside it.
+
+import type { Entry, ExperimentRow, TestType } from './types';
+
+export type Tone = 'win' | 'lose' | 'flat' | 'wait' | 'hold' | 'muted';
+
+/** Where an experiment sits on the Experiments page. */
+export type Bucket = 'decide' | 'fix' | 'running' | 'soon' | 'done';
+
+export const BUCKETS: Array<{ id: Bucket; label: string; hint: string }> = [
+  { id: 'decide', label: 'To decide', hint: 'A result is in, or the planned end has passed.' },
+  { id: 'fix', label: 'Need a fix', hint: 'The traffic split is off, a safety metric got worse, or the update failed.' },
+  { id: 'running', label: 'Running', hint: 'Collecting data; no result yet.' },
+  { id: 'soon', label: 'Upcoming', hint: 'In design, or the start date is ahead.' },
+  { id: 'done', label: 'Finished', hint: 'Marked concluded or archived.' },
+];
+
+export interface Judgement {
+  bucket: Bucket;
+  /** the verdict in plain words — "Ship one_page", "Too early" */
+  word: string;
+  tone: Tone;
+  /** the §4 marker class (data-contract §4) the state carries, or '' */
+  marker: string;
+  /** one plain sentence: why this word */
+  sentence: string;
+  /** the technical detail for the hint */
+  detail: string;
+  /** the arm the headline numbers belong to */
+  arm: string | null;
+}
+
+const DAY = 86_400_000;
+
+function treatmentOf(row: ExperimentRow): string | null {
+  if (row.leader) return row.leader;
+  const first = row.verdicts.find((v) => (v.role ?? 'vs_control') === 'vs_control');
+  return first ? first.pair.t : null;
+}
+
+export function mainTestType(entry: Entry): TestType {
+  const main = entry.comparisons.find((c) => c.is_main_metric) ?? entry.comparisons[0];
+  return main?.test_type ?? null;
+}
+
+/** Judge one experiment from its board entry and (when loaded) its row. */
+export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.now()): Judgement {
+  const status = entry.status ?? 'running';
+  const base = { marker: '', detail: '', arm: null as string | null };
+  const done = status === 'concluded' || status === 'archived';
+  const future = entry.start_ts !== null && entry.start_ts > now;
+  if (!done && (status === 'design' || future)) {
+    const when = entry.start_ts !== null ? `Starts ${fmtDate(entry.start_ts)}` : 'In design';
+    return { ...base, bucket: 'soon', word: when, tone: 'muted', sentence: 'Not collecting data yet.' };
+  }
+  if (row === undefined) {
+    return { ...base, bucket: done ? 'done' : 'running', word: 'Loading…', tone: 'muted', sentence: '' };
+  }
+  const bucketOf = (b: Bucket): Bucket => (done ? 'done' : b);
+  if (row.error !== null) {
+    return {
+      ...base,
+      bucket: bucketOf('fix'),
+      word: "Couldn't compute",
+      tone: 'hold',
+      sentence: 'The last update failed — open it to see why.',
+      detail: row.error,
+    };
+  }
+  if (row.verdict === null) {
+    return {
+      ...base,
+      bucket: bucketOf('running'),
+      word: 'No data yet',
+      tone: 'muted',
+      sentence: 'Nothing has been computed for it yet.',
+    };
+  }
+  const arm = treatmentOf(row);
+  const metric = entry.main_metric ?? 'the main metric';
+  const range = fmtRange(row.ci[0], row.ci[1], mainTestType(entry));
+  const detail = [...row.rationale, ...row.caveats].join(' · ');
+  if (row.srm_flag) {
+    return {
+      ...base,
+      arm,
+      bucket: bucketOf('fix'),
+      word: 'On hold: split is off',
+      tone: 'hold',
+      marker: 'abk-srm-fail',
+      sentence: 'Versions got a different share of users than planned, so the numbers can’t be trusted.',
+      detail: `SRM check failed (p ${fmtP(row.srm_pvalue)}). ${detail}`,
+    };
+  }
+  if (row.guardrail_regressed) {
+    const safety = entry.comparisons.filter((c) => c.is_guardrail).map((c) => c.metric);
+    const where = [...new Set(row.rollups.flatMap((r) => r.guardrail_regressed))];
+    const what = safety.length ? [...new Set(safety)].join(', ') : 'A safety metric';
+    return {
+      ...base,
+      arm,
+      bucket: bucketOf('fix'),
+      word: 'Safety metric got worse',
+      tone: 'lose',
+      sentence: `${what} got worse${where.length ? ` in ${where.join(', ')}` : ''} — look at it before shipping${
+        row.verdict === 'WIN' && arm ? `, even though ${arm} won on ${metric}` : ''
+      }.`,
+      detail,
+    };
+  }
+  const effect = fmtEffect(row.effect, mainTestType(entry));
+  if (row.verdict === 'WIN') {
+    return {
+      ...base,
+      arm,
+      bucket: bucketOf('decide'),
+      word: arm ? `Ship ${arm}` : 'Better',
+      tone: 'win',
+      sentence: `${metric} ${effect} vs control${range ? `, likely ${range}` : ''}.`,
+      detail,
+    };
+  }
+  if (row.verdict === 'LOSE') {
+    return {
+      ...base,
+      arm,
+      bucket: bucketOf('decide'),
+      word: 'Worse — roll back',
+      tone: 'lose',
+      sentence: `${metric} ${effect} vs control${range ? `, likely ${range}` : ''}.`,
+      detail,
+    };
+  }
+  if (row.verdict === 'FLAT') {
+    return {
+      ...base,
+      arm,
+      bucket: bucketOf('decide'),
+      word: 'No difference',
+      tone: 'flat',
+      sentence: `No change worth acting on in ${metric}.`,
+      detail,
+    };
+  }
+  // INCONCLUSIVE: say WHY no decision was taken from these numbers.
+  if (row.insufficient) {
+    return {
+      ...base,
+      arm,
+      bucket: bucketOf('running'),
+      word: 'Not enough data',
+      tone: 'wait',
+      marker: 'abk-insufficient',
+      sentence: 'Too few users so far to compare the versions.',
+      detail,
+    };
+  }
+  if (!row.is_horizon) {
+    const left =
+      entry.horizon_ts !== null ? Math.max(0, Math.ceil((entry.horizon_ts - now) / DAY)) : null;
+    return {
+      ...base,
+      arm,
+      bucket: bucketOf('running'),
+      word: 'Too early',
+      tone: 'wait',
+      marker: 'abk-prehorizon',
+      sentence:
+        left === null
+          ? 'No clear result yet.'
+          : `No clear result yet — ${left} day${left === 1 ? '' : 's'} to the planned end.`,
+      detail,
+    };
+  }
+  return {
+    ...base,
+    arm,
+    bucket: bucketOf('decide'),
+    word: 'No clear winner',
+    tone: 'flat',
+    sentence: `The planned end has passed and ${metric} did not separate.`,
+    detail,
+  };
+}
+
+/**
+ * A pair verdict word (per arm, per metric) in plain words. `ended`: the
+ * experiment is past its planned end, where an INCONCLUSIVE is no longer
+ * "not clear yet" — the time to separate has run out.
+ */
+export function pairWord(verdict: string | null, ended = false): { word: string; tone: Tone } {
+  switch (verdict) {
+    case 'WIN':
+      return { word: 'Better', tone: 'win' };
+    case 'LOSE':
+      return { word: 'Worse', tone: 'lose' };
+    case 'FLAT':
+      return { word: 'No difference', tone: 'flat' };
+    case 'INCONCLUSIVE':
+      return ended ? { word: 'No clear difference', tone: 'flat' } : { word: 'Not clear yet', tone: 'wait' };
+    default:
+      return { word: '—', tone: 'muted' };
+  }
+}
+
+// ── numbers ─────────────────────────────────────────────────────────────────
+
+const signed = (text: string, v: number): string => (v > 0 ? `+${text}` : v < 0 ? `−${text}` : text);
+
+function sig(v: number): string {
+  const a = Math.abs(v);
+  if (a === 0) return '0';
+  if (a >= 100) return a.toFixed(0);
+  if (a >= 10) return a.toFixed(1);
+  if (a >= 1) return a.toFixed(2);
+  return a.toPrecision(2);
+}
+
+/** An effect: a relative one as a percent of the control, an absolute one in
+ * the metric's unit. */
+export function fmtEffect(v: number | null | undefined, type: TestType): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  if (type === 'relative') {
+    const pct = v * 100;
+    const a = Math.abs(pct);
+    return signed(`${a >= 10 ? a.toFixed(0) : a.toFixed(1)}%`, pct);
+  }
+  return signed(sig(v), v);
+}
+
+export function fmtRange(lo: number | null, hi: number | null, type: TestType): string {
+  if (lo === null || hi === null || !Number.isFinite(lo) || !Number.isFinite(hi)) return '';
+  return `${fmtEffect(lo, type)} to ${fmtEffect(hi, type)}`;
+}
+
+export function fmtP(p: number | null | undefined): string {
+  if (p === null || p === undefined || !Number.isFinite(p)) return '—';
+  if (p < 0.0001) return '<0.0001';
+  return p < 0.01 ? p.toFixed(4) : p.toFixed(3);
+}
+
+export function fmtInt(v: number | string | null | undefined): string {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'string') return v === 'inf' ? '∞' : v;
+  if (!Number.isFinite(v)) return '∞';
+  return Math.round(v).toLocaleString('en-US');
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function fmtDate(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return '—';
+  const d = new Date(ms);
+  const now = new Date();
+  const base = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return d.getFullYear() === now.getFullYear() ? base : `${base} ${d.getFullYear()}`;
+}
+
+/** "06:10", "yesterday", "3 Nov" — how long ago, at a glance. */
+export function fmtWhen(ms: number | null | undefined, now = Date.now()): string {
+  if (ms === null || ms === undefined) return '—';
+  const d = new Date(ms);
+  const today = new Date(now);
+  if (d.toDateString() === today.toDateString()) {
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+  const yesterday = new Date(now - DAY);
+  if (d.toDateString() === yesterday.toDateString()) return 'yesterday';
+  return fmtDate(ms);
+}
+
+export const isoMs = (iso: string | null | undefined): number | null => {
+  if (!iso) return null;
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? null : parsed;
+};
+
+/** Day N of M, from the entry's resolved window. */
+export interface Progress {
+  /** the full words, e.g. "ended 29 Jul 2024" */
+  text: string;
+  /** what a row has room for: "done", "day 3 of 14", "not started" */
+  short: string;
+  /** the dates behind `short`, for a tooltip */
+  title: string | null;
+  pct: number;
+  over: boolean;
+}
+
+export function progress(entry: Entry, now = Date.now()): Progress {
+  const { start_ts: start, horizon_ts: end } = entry;
+  if (start === null || end === null || end <= start) return { text: '', short: '', title: null, pct: 0, over: false };
+  const total = Math.max(1, Math.round((end - start) / DAY));
+  const span = `${fmtDate(start)} → ${fmtDate(end)}`;
+  if (now < start)
+    return { text: `starts ${fmtDate(start)}`, short: 'not started', title: `starts ${fmtDate(start)}`, pct: 0, over: false };
+  const day = Math.min(total, Math.floor((now - start) / DAY) + 1);
+  const over = now >= end;
+  return {
+    text: over ? `ended ${fmtDate(end)}` : `day ${day} of ${total}`,
+    short: over ? 'done' : `day ${day} of ${total}`,
+    title: span,
+    pct: Math.min(100, (100 * (now - start)) / (end - start)),
+    over,
+  };
+}
+
+/** Past the planned end, or marked concluded/archived. */
+export function isOver(status: string | null | undefined, horizonMs: number | null, now = Date.now()): boolean {
+  return status === 'concluded' || status === 'archived' || (horizonMs !== null && horizonMs <= now);
+}

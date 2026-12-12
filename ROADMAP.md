@@ -1256,6 +1256,20 @@ semantics, not a flag on this one.
 - **Outside abkit:** the consumer's warehouse view over the `_ab_*` tables, and
   upgrading the deployed abkit to a version that writes them.
 
+### Interstitial — the hosted web redesign ✅ BUILT (added 2026-12-11)
+
+The owner saw the APP-8 page on a demo stand and rejected it as a product.
+Mockups in Claude Design (on detectkit's redesign, in abkit's Iris palette),
+then one PR: `web/src/platform/` — four places (Experiments, Metrics, Plan,
+Activity), an experiment page with tabs, light/dark, a phone layout, an
+installable app; tags and a new `owner:` field filter the list; two new reads
+(`query_metric_history`, `GET …/plan`). Contract:
+[cli-and-dx.md](docs/specs/cli-and-dx.md) "The hosted web redesign". No
+statistical number moved. **Named follow-ups:** the localhost `abk dashboard`
+in the same design (the cockpit's `Backend` hosted knobs are dead code until
+then); segment breakdowns and notification settings in the web; the Plan
+page's flow, which the owner found "not obvious" and accepted for now.
+
 ### M15 — new methods (bucket C, statistics) → `0.12.0` 📐 contour
 Student-t (Welch–Satterthwaite), BCa bootstrap, Mann-Whitney, cross-fitted
 CUPED/CUPAC, cluster-robust SE — each through the plugin checklist

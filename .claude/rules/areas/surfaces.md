@@ -389,3 +389,53 @@ paths:
   in the MAIN thread after the worker pool joins, so `--workers N` does not
   reintroduce the race. `run` and `validate` CAN overlap (different locks, m4
   D5) but write disjoint state rows.
+
+### The web redesign facts (the hosted `abk serve` web, `web/src/platform/`)
+
+- **Its own renderer, not the cockpit.** Four places (Experiments, Metrics,
+  Plan, Activity) and an experiment page with tabs; hash-routed (`#/e/<name>/
+  <tab>`, `#/metrics/<m>`), every filter in the hash query so a view is a
+  link. It still computes NOTHING: a verdict is the row's
+  (`readout.evaluate()` on the server), and `format.judge` only maps it to a
+  status bucket and plain words. Keep the §4 markers on the chip
+  (`abk-srm-fail`/`abk-insufficient`/`abk-prehorizon`): `build.mjs` greps
+  the bundle for them.
+- **Rows load client-side, three at a time** (`api.RowStore`): one `/row` is
+  one `evaluate()`, the hosted pool answers 503 rather than queue, so the store
+  retries 503/429 with backoff and lets the rows on screen jump the queue. The
+  board (metadata) is one call; a hundred experiments are a hundred `/row`s.
+- **Colour a change by its OWN verdict, never the experiment's.** A +23% that
+  won on the main metric is green even when a safety metric put the experiment
+  on hold — the chip says why. The first build coloured it red.
+- **An INCONCLUSIVE past the planned end is "No clear difference"**, not "Not
+  clear yet" (`pairWord(verdict, ended)`): the time to separate has run out.
+- **The day-by-day chart scales to the later 70% of looks** and clips earlier
+  bands at the edge: the first looks' intervals (a few users) otherwise
+  flattened everything a reader came for. Charts size their viewBox to the
+  viewport (`chartWidth`), because a 900-unit box on a phone draws 5px labels.
+- **The plan form always reads the baseline from history** (`from_history`),
+  and a typed traffic only replaces the rate — a draft takes both. A metric
+  with no data before the start date is the commonest refusal, so the page
+  words it instead of printing the CLI's `--baseline` advice. The start date
+  is a field because the history window ends there.
+- **`tags:` and `owner:` are what the list filters by**; `owner` is a plain
+  `ExperimentConfig` field (no hash, no table column) carried on the board
+  entry and `get_experiment`. Saved views live in the browser's
+  `localStorage`, per project.
+- **The web's two reads beyond the dashboard's**: `GET …/metrics/{m}/history`
+  (`reads.query_metric_history`, also the MCP tool — each pair's LATEST look
+  and its readout verdict, one entry per experiment measuring the metric) and
+  `GET …/plan` (`plan_draft` from the form, `warehouse_cost`).
+- **The base resets are `:where(.p-app) …`, zero specificity, on purpose.**
+  `.p-app button{font:inherit}` (0,1,1) out-ranked every one-class component
+  rule (0,1,0), so each button-based chip, tag and small button rendered at
+  the body's 15px, and `.p-app a{color:inherit}` turned the Iris logo black.
+  A new reset goes inside `:where()` too. Compare a change against the mockup
+  screenshots side by side, never from the code alone — this and the fonts were
+  both invisible to every test.
+- **PWA + fonts**: `/manifest.webmanifest`, `/icon.svg` and `/fonts/<file>`
+  (a fixed `web.FONT_FILES` list; the woff2 + `OFL.txt` are wheel package
+  data) are web-door paths behind the web token (`web.STATIC_PATHS`). Without
+  the bundled fonts `system-ui` falls back to DejaVu on Linux — the first
+  build shipped that and it read as a different design; the shell sets `data-theme` from
+  `localStorage` or the system before the bundle runs, so dark never flashes.

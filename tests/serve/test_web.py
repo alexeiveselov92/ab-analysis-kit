@@ -9,11 +9,13 @@ identity is the web identity header, and the audit must say ``via web``.
 from __future__ import annotations
 
 import dataclasses
+import re
 import sys
 import threading
 import time
 import warnings
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -31,7 +33,7 @@ from abkit.serve import api_v1  # noqa: E402
 from abkit.serve.app import build_app  # noqa: E402
 from abkit.serve.projects import enable_writes, open_projects  # noqa: E402
 from abkit.serve.settings import ServeSettings  # noqa: E402
-from abkit.serve.web import platform_js  # noqa: E402
+from abkit.serve.web import FONT_FILES, platform_js  # noqa: E402
 from tests.serve.test_writes import STUB, audit_rows, wait_done  # noqa: E402
 
 runner = CliRunner()
@@ -682,3 +684,78 @@ def test_a_timed_out_web_write_says_it_may_have_started(project, monkeypatch):
     finally:
         gate.set()
         client.__exit__(None, None, None)
+
+
+# ── the redesigned web's own reads ───────────────────────────────────────────
+
+
+def test_the_pwa_files_are_behind_the_web_token(world):
+    client, *_ = world
+    for path, kind in (
+        ("/manifest.webmanifest", "application/manifest+json"),
+        ("/icon.svg", "image/svg+xml"),
+        ("/fonts/schibsted-grotesk-400.woff2", "font/woff2"),
+    ):
+        assert client.get(path).status_code == 401
+        reply = client.get(path, headers=headers())
+        assert reply.status_code == 200
+        assert reply.headers["content-type"].startswith(kind)
+    manifest = client.get("/manifest.webmanifest", headers=headers()).json()
+    assert manifest["display"] == "standalone"
+    assert manifest["start_url"] == "/"
+    # every font the page's CSS names is in the wheel, and only those are served
+    css = (Path(__file__).parents[2] / "web" / "src" / "platform" / "style.ts").read_text()
+    named = set(re.findall(r"url\(fonts/([\w.-]+)\)", css))
+    assert named and named == set(FONT_FILES)
+    for name in FONT_FILES:
+        assert client.get(f"/fonts/{name}", headers=headers()).content[:4] == b"wOF2"
+    assert client.get("/fonts/../web.py", headers=headers()).status_code == 404
+
+
+def test_a_metrics_history_is_every_experiments_latest_look_on_it(world):
+    client, _store, _warehouse, registry = world
+    decl = get(client, E).json()
+    main = next(c["metric"] for c in decl["comparisons"] if c["role"] == "main")
+    history = get(client, f"{P}/metrics/{main}/history").json()
+    assert history["metric"]["name"] == main
+    (entry,) = [e for e in history["experiments"] if e["experiment"] == EXP]
+    assert entry["role"] == "main"
+    assert entry["control"] == decl["control"]
+    assert entry["pairs"], "the seeded demo has a computed series — an empty list proves nothing"
+    assert decl["owner"] is None  # the declared field, unset in the scaffold
+    # each pair's number is the persisted series' LAST look — the same row
+    # `query_series` ends on — and its verdict is the readout's word
+    for pair in entry["pairs"]:
+        series = get(
+            client, f"{E}/series", metric=main, pair=f"{decl['control']},{pair['treatment']}"
+        ).json()
+        last = series["points"][-1]
+        assert (pair["end_ts"], pair["effect"], pair["left_bound"]) == (
+            last["end_ts"],
+            last["effect"],
+            last["left_bound"],
+        )
+        assert pair["verdict"] in {"WIN", "LOSE", "FLAT", "INCONCLUSIVE"}
+    assert get(client, f"{P}/metrics/no_such_metric/history").status_code == 404
+
+
+def test_the_plan_route_drafts_without_creating_anything(world):
+    client, _store, _warehouse, registry = world
+    decl = get(client, E).json()
+    main = next(c["metric"] for c in decl["comparisons"] if c["role"] == "main")
+    before = sorted(
+        p.name for p in (registry.get("demo").project_root / "experiments").rglob("*.yml")
+    )
+    reply = get(client, f"{P}/plan", metric=main, arms="3", days="21", mde="0.05", traffic="5000")
+    assert reply.status_code == 200, reply.text
+    plan = reply.json()
+    assert plan["variants"] == ["control", "b", "c"]
+    (comparison,) = plan["comparisons"]
+    assert comparison["metric"] == main
+    assert comparison["target_mde"] == pytest.approx(0.05)
+    assert "draft" in plan and main in plan["draft"]["yaml"]
+    after = sorted(
+        p.name for p in (registry.get("demo").project_root / "experiments").rglob("*.yml")
+    )
+    assert after == before
+    assert get(client, f"{P}/plan", metric=main, arms="9").status_code == 400

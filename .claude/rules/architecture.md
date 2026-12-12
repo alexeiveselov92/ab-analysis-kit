@@ -19,7 +19,7 @@
 | [areas/pipeline.md](areas/pipeline.md) | `abkit/{pipeline,compute,loaders,core,config,database}/`, `tests/e2e/` | M2 pipeline, M8 cohort, M9 STATE/incremental, M10 timestamps, PERF-1, STAT-1b contrast set, DEC-1 control, M18 RO-2 cohort per look, RO-3 catalog readout inputs |
 | [areas/decisions.md](areas/decisions.md) | `readout.py`, `abkit/{reporting,tuning,notify,validate,planning}/`, `web/src/` | M14 DEC-2…DEC-6 (pair verdicts, the rollup, every surface that reads them), M18 RO-1 (the readout snapshot in the warehouse), RO-4 (the M18 exit gate) |
 | [areas/surfaces.md](areas/surfaces.md) | `abkit/{reporting,tuning,notify,cli}/`, `web/` | M3 report/explore, M11 dashboard, UI-1/UI-2 editor, M12 notifications |
-| [areas/serve.md](areas/serve.md) | `abkit/{control,serve,mcp,local}/`, `web/src/dashboard/`, the serve/mcp guides | M17 APP-1…APP-9 (control layer, MCP, `abk serve`, local path, writes, proposals, the web, the exit gate) |
+| [areas/serve.md](areas/serve.md) | `abkit/{control,serve,mcp,local}/`, `web/src/{dashboard,platform}/`, the serve/mcp guides | M17 APP-1…APP-9 (control layer, MCP, `abk serve`, local path, writes, proposals, the web, the exit gate) |
 | [areas/history.md](areas/history.md) | `ROADMAP.md`, `CHANGELOG.md`, `docs/specs/m*-implementation-plan.md` | the milestone status narrative and what shipped when |
 | [areas/milestones.md](areas/milestones.md) | same as history | the per-milestone "Done" record that used to sit in CLAUDE.md |
 
@@ -198,10 +198,13 @@ web/                     # ✅ M3: the dev-only TS toolchain (never wheel-shippe
                          #   THE brand-token layer), payload.ts (lockstep types)
   src/report/ src/explore/  # the renderers → committed assets (build.mjs)
   src/dashboard/         #   ✅ M11 DASH-5: the third renderer + its payload
-                         #   types; ✅ m17 APP-8: cockpit.ts (the renderer,
-                         #   over a Backend) + two entries — dashboard.ts →
-                         #   abkit/tuning/assets/dashboard.js (localhost) and
-                         #   platform.ts → abkit/serve/assets/platform.js
+                         #   types; cockpit.ts (over a Backend) + dashboard.ts
+                         #   → abkit/tuning/assets/dashboard.js (localhost)
+  src/platform/          #   ✅ the web redesign: the hosted `abk serve` web —
+                         #   main.ts (shell, hash router) → abkit/serve/assets/
+                         #   platform.js; views/{experiments,experiment,
+                         #   metrics,plan,activity}.ts, api.ts (RowStore),
+                         #   format.ts (judge: buckets + plain words), charts.ts
   test/                  #   jsdom smoke suites + type-checked fixtures
 tests/
   stats/ golden/         # M1 (incl. test_purity.py; golden rel-1e-9)

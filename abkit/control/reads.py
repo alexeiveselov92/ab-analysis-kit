@@ -107,6 +107,7 @@ def get_experiment(handle: ProjectHandle, name: str) -> dict[str, Any]:
             "name": experiment.name,
             "status": experiment.status,
             "description": experiment.description,
+            "owner": experiment.owner,
             "tags": experiment.tags or [],
             "unit_key": experiment.unit_key,
             "variants": list(experiment.assignment.variants),
@@ -318,6 +319,111 @@ def get_metric(handle: ProjectHandle, name: str) -> dict[str, Any]:
             summary["sql"] = None
             summary["sql_error"] = type(exc).__name__
     return to_jsonable(summary)
+
+
+def query_metric_history(handle: ProjectHandle, name: str) -> dict[str, Any]:
+    """One metric across every served experiment that measures it.
+
+    Per experiment and per declared CONTROL pair: the latest look's effect and
+    interval (the series' current estimate — looks are cumulative), and, for a
+    main comparison, ``readout.evaluate()``'s verdict over the full series —
+    the same readout ``get_readout`` returns, never one re-derived here. An
+    experiment that measures the metric but has no rows yet is listed with
+    ``pairs: []``, so the page can say "not computed" instead of hiding it.
+
+    ``test_type`` says how to read ``effect``: ``relative`` is a fraction of
+    the control, ``absolute`` is in the metric's own unit. Effects of
+    different experiments are comparable only on the same scale.
+    """
+    if name not in handle.metrics:
+        raise NotFoundError(f"unknown metric {name!r}")
+    from abkit.notify.dispatch import load_experiment_readout
+    from abkit.tuning.overview import comparison_test_type
+
+    measuring = [
+        (experiment, comparison)
+        for _path, experiment in handle.served_experiments()
+        for comparison in experiment.comparisons
+        if comparison.metric == name
+    ]
+    entries: list[dict[str, Any]] = []
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
+        for experiment, comparison in measuring:
+            loaded = load_experiment_readout(experiment, slot.tables, project=handle.project)
+            verdicts: dict[tuple[str, str], Any] = {}
+            rows: list[dict] = []
+            if loaded is not None:
+                readout, rows = loaded
+                verdicts = {
+                    (v.name_1, v.name_2): v
+                    for v in readout.verdicts
+                    if v.metric == name and v.role == "vs_control"
+                }
+            control = experiment.control
+            series_id = comparison.method.method_config_id
+            latest: dict[tuple[str, str], dict] = {}
+            for row in rows:
+                pair = (str(row["name_1"]), str(row["name_2"]))
+                if (
+                    row.get("metric") != name
+                    or row.get("method_config_id") != series_id
+                    or pair[0] != control
+                    or row.get("end_ts") is None
+                ):
+                    continue
+                if pair not in latest or row["end_ts"] > latest[pair]["end_ts"]:
+                    latest[pair] = row
+            pairs = []
+            for treatment in experiment.treatments:
+                row = latest.get((control, treatment))
+                if row is None:
+                    continue
+                verdict = verdicts.get((control, treatment))
+                pairs.append(
+                    {
+                        "treatment": treatment,
+                        "end_ts": row["end_ts"],
+                        "effect": row.get("effect"),
+                        "left_bound": row.get("left_bound"),
+                        "right_bound": row.get("right_bound"),
+                        "pvalue": row.get("pvalue"),
+                        "reject": row.get("reject"),
+                        "insufficient_data": row.get("insufficient_data"),
+                        "srm_flag": row.get("srm_flag"),
+                        "verdict": None if verdict is None else verdict.verdict,
+                    }
+                )
+            entries.append(
+                {
+                    "experiment": experiment.name,
+                    "description": experiment.description,
+                    "owner": experiment.owner,
+                    "tags": list(experiment.tags or []),
+                    "status": experiment.status,
+                    "start": experiment.start_instant(),
+                    "horizon": experiment.horizon_instant(),
+                    "control": control,
+                    "role": (
+                        "main"
+                        if comparison.is_main_metric
+                        else "guardrail" if comparison.is_guardrail else "secondary"
+                    ),
+                    "desired_direction": comparison.desired_direction,
+                    "test_type": comparison_test_type(comparison),
+                    "pairs": pairs,
+                }
+            )
+    return to_jsonable(
+        {
+            "metric": _metric_summary(handle, handle.metrics[name]),
+            "count": len(entries),
+            "experiments": entries,
+            "note": (
+                "each pair is the latest cumulative look against the control; a verdict is "
+                "given for main comparisons only; compare effects only on the same test_type"
+            ),
+        }
+    )
 
 
 def _metric_summary(handle: ProjectHandle, metric: Any) -> dict[str, Any]:

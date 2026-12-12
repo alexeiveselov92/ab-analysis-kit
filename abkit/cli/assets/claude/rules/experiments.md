@@ -16,7 +16,8 @@ name: signup_redesign_v2         # required, globally unique (DB key; alnum/_/-)
 description: "Onboarding redesign for the signup funnel"   # optional
 status: running                  # design | running | concluded | archived (default running)
 is_actual: true                  # catalog flag only (persisted to _ab_experiments); NOT read for selection (default true)
-tags: [growth, onboarding]       # optional — selectable via `--select tag:<t>` (e.g. tag:actual matches this list)
+tags: [growth, onboarding]       # optional — selectable via `--select tag:<t>` (e.g. tag:actual matches this list); the web filters by them
+owner: ana                       # optional — who runs it (name or handle); the `abk serve` web filters by it
 
 start_ts:   2024-07-01           # required — PINNED left edge of every cumulative window
                                  # (bare date = local midnight; a timestamp is exact)
