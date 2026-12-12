@@ -235,6 +235,22 @@ textarea.p-code{width:100%;min-height:340px;border:1px solid var(--p-line);borde
 .p-plan{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:24px;align-items:start;}
 .p-plan-aside{position:sticky;top:84px;}
 .p-big{font-size:40px;font-weight:700;line-height:1.15;color:var(--p-text);}
+.p-plan-mde{color:var(--p-accent-text);}
+.p-plan-concrete{font-size:13px;margin-top:2px;}
+.p-range-ends{display:flex;justify-content:space-between;font-size:13px;color:var(--p-muted);}
+.p-plan-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:16px;}
+.p-plan-row .p-field{margin-bottom:0;}
+.p-plan-row .p-input{width:100%;min-width:0;}
+.p-plan-more{margin-top:18px;border-top:1px solid var(--p-line);padding-top:14px;}
+.p-plan-more summary{cursor:pointer;font-weight:600;font-size:14px;}
+.p-plan-chart{display:block;margin-top:12px;cursor:pointer;}
+.p-plan-tips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
+.p-pill{border-radius:999px;}
+.p-plan-details{margin-top:14px;font-size:14px;}
+.p-plan-details summary{cursor:pointer;}
+.p-plan-actions{margin-top:18px;padding-top:16px;border-top:1px solid var(--p-line);}
+.p-stale{opacity:.6;transition:opacity .2s;}
+.p-plan-bar{display:none;}
 .p-note{font-size:14px;border-radius:8px;padding:6px 10px;display:inline-block;}
 .p-note-warn{background:var(--p-wait-soft);color:var(--p-wait);}
 
@@ -251,6 +267,14 @@ textarea.p-code{width:100%;min-height:340px;border:1px solid var(--p-line);borde
   .p-dock a[aria-current=page]{color:var(--p-accent-text);font-weight:600;}
   .p-dock a:hover{text-decoration:none;}
   .p-plan{grid-template-columns:minmax(0,1fr);}
+  .p-plan-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+  .p-plan-bar:not(:empty){display:flex;align-items:center;gap:8px;position:fixed;left:12px;right:12px;z-index:19;
+    bottom:calc(64px + env(safe-area-inset-bottom));padding:10px 14px;border:1px solid var(--p-line);border-radius:12px;
+    background:var(--p-surface);box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:15px;}
+  .p-plan-bar b{font-size:17px;}
+  .p-plan{margin-bottom:64px;}
+  .p-plan-bar .p-note{padding:2px 8px;font-size:13px;}
+  .p-plan-row .p-field:first-child{grid-column:1/-1;}
   .p-plan-aside{position:static;}
   .p-grid3{grid-template-columns:minmax(0,1fr);}
   .p-dl{grid-template-columns:minmax(0,1fr);}

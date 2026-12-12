@@ -381,27 +381,45 @@ test('Metrics shows one metric across every experiment that measured it', async 
   assert.equal(line.querySelector('a').getAttribute('href'), '#/e/exp');
 });
 
-test('Plan asks the server with the change as a fraction, and only when asked', async () => {
+test('Plan answers at once, and the slider moves along the server’s curve without asking again', async () => {
+  const curve = [
+    { mde: 0.02, required_n_control: 30000, required_n_total: 60000, days: 50 },
+    { mde: 0.05, required_n_control: 6000, required_n_total: 12000, days: 9.2 },
+    { mde: 0.1, required_n_control: 1500, required_n_total: 3000, days: 2.5 },
+  ];
   const page = await booted({
     routes: {
       'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: null }] },
-      'GET /projects/demo/plan': {
-        comparisons: [{ metric: 'revenue', refused: null, required_n_control: 5000, required_n_total: 10000, fits_horizon: true, runtime: { days_to_required_n: 9.2, rate_control_per_day: 600 }, baseline: { value: 3.2, source: 'history' }, notes: [] }],
+      'GET /projects/demo/plan': (call) => ({
+        experiment: call.query.name ?? 'draft',
+        power: 0.8,
+        variants: ['control', 'b'],
+        comparisons: [{ metric: 'revenue', refused: null, test_type: 'relative', required_n_control: 6000, required_n_total: 12000, fits_horizon: true, runtime: { days_to_required_n: 9.2, rate_control_per_day: 650 }, baseline: { kind: 'sample', value: 3.2, source: 'history' }, notes: [], curve }],
         warnings: [],
-        draft: { yaml: 'name: new\n', notes: [] },
-      },
+        draft: { yaml: `name: ${call.query.name ?? 'draft'}\n`, notes: [] },
+      }),
     },
   });
   await navigate(page, '#/plan');
-  await until(() => buttons(page.mount).includes('Estimate'));
-  assert.equal(page.calls.filter((c) => c.key === 'GET /projects/demo/plan').length, 0);
-  press(page.mount, 'Estimate');
   await until(() => page.mount.querySelector('.p-big'));
-  const plan = page.calls.find((c) => c.key === 'GET /projects/demo/plan');
-  assert.equal(plan.query.mde, '0.05');
-  assert.equal(plan.query.metric, 'revenue');
+  const plans = () => page.calls.filter((c) => c.key === 'GET /projects/demo/plan');
+  assert.equal(plans().length, 1);
+  assert.equal(plans()[0].query.mde, '0.05');
+  assert.equal(plans()[0].query.metric, 'revenue');
   assert.match(page.mount.querySelector('.p-big').textContent, /^10 days$/);
-  assert.ok(buttons(page.mount).includes('Create this experiment'));
+  assert.match(page.mount.textContent, /3\.2 now → 3\.36 in the new version/);
+  const slider = page.mount.querySelector('input[type="range"]');
+  slider.value = '2';
+  slider.dispatchEvent(new page.dom.window.Event('input'));
+  assert.match(page.mount.querySelector('.p-big').textContent, /^3 days$/);
+  assert.equal(plans().length, 1, 'the slider reads the curve, it does not re-plan');
+  const name = page.mount.querySelector('input[aria-label="Name"]');
+  name.value = 'paywall_copy';
+  name.dispatchEvent(new page.dom.window.Event('input'));
+  press(page.mount, 'Create this experiment');
+  await until(() => plans().length === 2);
+  assert.equal(plans()[1].query.name, 'paywall_copy');
+  await until(() => [...page.dom.window.document.querySelectorAll('textarea')].some((t) => t.value.includes('name: paywall_copy')));
 });
 
 test('Activity renders server text as text', async () => {

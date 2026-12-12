@@ -394,6 +394,12 @@ failed). The contract:
   `ExperimentConfig` field (metadata: no identity hash, no table column).
 - **Two reads were added for it, on both doors**: `query_metric_history` (MCP) / `GET
   …/metrics/{m}/history`, and `GET …/plan` (the plan form over `plan_draft`).
+- **The plan page answers as you type** (follow-up, after the owner found the first
+  form "not obvious"): no Estimate button; the reply carries a per-comparison `curve`
+  (`planning.plan.tradeoff_curve` — the run time at each `api_v1.PLAN_CURVE` stop,
+  the plan's own solve at another target), so the slider and a days-vs-change chart
+  move without a request; the smallest change is shown concretely ("24.6% now →
+  25.8%"); one-click tips shorten the test; a name field feeds the draft's YAML.
 - **Light and dark, a phone layout (bottom navigation, cards), installable**
   (`/manifest.webmanifest`).
 - **The launcher discipline holds**: every verdict is the server's `readout.evaluate()`;

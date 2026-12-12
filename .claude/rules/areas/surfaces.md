@@ -413,6 +413,17 @@ paths:
   bands at the edge: the first looks' intervals (a few users) otherwise
   flattened everything a reader came for. Charts size their viewBox to the
   viewport (`chartWidth`), because a 900-unit box on a phone draws 5px labels.
+- **The plan page answers without a button and the slider asks nothing.**
+  Every input that changes the numbers re-plans (debounced, the newest reply
+  wins); the reply's per-comparison `curve` (`planning.plan.tradeoff_curve`,
+  stops = `api_v1.PLAN_CURVE`) is the run time at each slider stop — the
+  line's own solve at another target, the binding contrast's N, over the
+  history already read — so the slider and the chart read it locally and the
+  web still computes nothing. `days` is both "the longest it can run" and the
+  history window (a draft has one `duration_days`), which is why a server's
+  `--max-history-days` refusal is worded as a run-time limit. The name is sent
+  only when Create/Copy needs the YAML (one more plan), never per keystroke:
+  every plan spends the warehouse budget.
 - **The plan form always reads the baseline from history** (`from_history`),
   and a typed traffic only replaces the rate — a draft takes both. A metric
   with no data before the start date is the commonest refusal, so the page

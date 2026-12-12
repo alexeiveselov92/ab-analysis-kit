@@ -19,9 +19,12 @@ number change).
   use it: four places — **Experiments** (status tabs with counts, search, tag /
   owner / metric filters, saved views, paging; cards on a phone), **Metrics**
   (every experiment that measured a metric, on one scale and over time, plus
-  its definition), **Plan** (pick a metric, the number of versions, the
-  smallest change worth catching, the duration and start → how many days, with
-  ways to shorten it and "Create this experiment") and **Activity** (running
+  its definition), **Plan** (pick a metric and the number of versions and the
+  run time appears at once; a slider for the smallest change worth catching
+  moves along a days-vs-change curve with no further request, shows the change
+  concretely — "24.6% now → 25.8% in the new version" — and offers one-click
+  ways to shorten the test; then "Create this experiment" under the name you
+  gave) and **Activity** (running
   jobs with their log, one timeline of jobs and audited actions, open pull
   requests). An experiment opens on its own page with the verdict first, in
   plain words, then Results / Checks / Setup / History tabs. Light and dark
@@ -36,9 +39,13 @@ number change).
   /api/v1/projects/{p}/metrics/{m}/history`: one metric across every
   experiment that measures it — each pair's latest look and its verdict.
 - **`GET /api/v1/projects/{p}/plan`**: the plan form's read — a draft plan for
-  one main metric and N even versions (`metric`, `arms`, `days`, `start`,
-  `mde`, `power`, `alpha`, `traffic`). The baseline comes from the metric's
-  history before `start`; `traffic` replaces only the rate.
+  one main metric and N even versions (`metric`, `name`, `arms`, `days`,
+  `start`, `mde`, `power`, `alpha`, `traffic`). The baseline comes from the
+  metric's history before `start`; `traffic` replaces only the rate. Each
+  comparison carries a `curve`: the run time (and users per version) at every
+  slider stop from 0.5% to 30%, the same solve the plan made at another target
+  over the history it already read (`planning.plan.tradeoff_curve`). No number
+  moves.
 
 ### Changed
 

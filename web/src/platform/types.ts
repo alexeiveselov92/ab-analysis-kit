@@ -182,6 +182,14 @@ export interface MetricHistory {
   experiments: HistoryEntry[];
 }
 
+/** One slider stop: the run time at another target, the line's own solve (`plan.tradeoff_curve`). */
+export interface PlanCurvePoint {
+  mde: number;
+  required_n_control: number | string | null;
+  required_n_total: number | string | null;
+  days: number | string | null;
+}
+
 export interface PlanComparison {
   metric: string;
   refused: string | null;
@@ -198,10 +206,12 @@ export interface PlanComparison {
     horizon_days: number | null;
   } | null;
   notes: string[];
+  curve?: PlanCurvePoint[];
 }
 
 export interface PlanReply {
   experiment: string;
+  alpha?: { raw: number | null; main: number | null };
   power: number | null;
   variants: string[];
   start: string;

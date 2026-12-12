@@ -234,6 +234,7 @@ _ROUTES: tuple[_Route, ...] = (
         (*_P, "plan"),
         (
             ("metric", "str", None),
+            ("name", "str", None),
             ("arms", "int", 2),
             ("days", "int", 14),
             ("start", "str", None),
@@ -418,13 +419,22 @@ _ROUTES: tuple[_Route, ...] = (
 #: The web's plan form names arms, not variants; these are the draft's names.
 _DRAFT_ARMS = ("control", "b", "c", "d", "e")
 
+#: The targets the plan page's slider stops at (relative changes): the reply
+#: carries the run time at each, so the slider moves without a request.
+PLAN_CURVE = (
+    0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08,
+    0.1, 0.12, 0.15, 0.2, 0.25, 0.3,
+)  # fmt: skip
+
 
 def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
     """``plan_draft`` from the web's plan form: one main metric, N even arms.
 
     The form asks what a person planning knows (the metric, how many versions,
-    how long, the smallest change worth catching); everything else is the
-    draft's default. The baseline always comes from the metric's history over
+    how long, the smallest change worth catching, a name); everything else is
+    the draft's default. The reply carries each comparison's ``curve`` — the
+    run time at every ``PLAN_CURVE`` target — so the page's slider needs no
+    further request. The baseline always comes from the metric's history over
     the planned duration before the start; ``traffic``, when given, replaces
     the traffic that history would supply (a draft takes both).
     """
@@ -436,7 +446,7 @@ def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
         raise InvalidRequestError(f"arms must be in 2..{len(_DRAFT_ARMS)}, got {arms}")
     start = params["start"] or date.today().isoformat()
     draft: dict[str, Any] = {
-        "name": "draft",
+        "name": params["name"] or "draft",
         "variants": list(_DRAFT_ARMS[:arms]),
         "start_ts": start,
         "duration_days": params["days"],
@@ -448,6 +458,7 @@ def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
     return reads.plan_draft(
         handle,
         draft,
+        curve=PLAN_CURVE,
         metric=metric,
         mde=params["mde"],
         power=params["power"],
