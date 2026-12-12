@@ -78,6 +78,7 @@ workflows as prompts, for clients that list them.
 | `get_readout` | Every declared pair's verdict, the per-metric rollup (the leader), guardrails, SRM. |
 | `query_series` | One comparison's cumulative looks for one declared pair (≤500, newest kept). |
 | `get_calibration` | Whether each comparison is calibrated by an `abk validate` run at its alpha. |
+| `get_traffic_check` | After launch: the enrolled cohort against the experiment's saved `forecast:` ("by day 5, 14 000 came of the 20 000 forecast"); `null` when nothing was forecast. |
 | `list_metrics` / `get_metric` | The metric library (SQL only with `--expose-sql`). |
 | `query_metric_history` | One metric across every experiment that measures it: each control pair's latest effect + interval, and the verdict where the metric is main. |
 | `list_audiences` / `get_audience` | The audience library — who a change reaches, with the experiments that name each one (SQL only with `--expose-sql`). |

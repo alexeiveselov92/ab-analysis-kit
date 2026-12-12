@@ -13,6 +13,29 @@ number change).
 
 ## [Unreleased]
 
+The two planning follow-ups of `0.13.0`. No statistical number moved: the
+sizing formulas are untouched.
+
+### Added
+
+- **`maturity_days` on a metric** — the days after a person's entry before
+  their value is final (day-7 retention: 7). Every run time a plan gives adds
+  them: the headline, the slider's curve, "fits the horizon" (`abk plan`
+  prints `incl. 7d to mature`; JSON `runtime.maturity_days`; the web's Plan
+  page says so under the run time). Planning metadata: no hash, no state
+  identity. The sequential ASN's days do not include them, and a note says so.
+- **The traffic check after launch** — an experiment with a saved `forecast:`
+  is held against the people who really came, look by look (every arm's units
+  in `_ab_cohort_looks`, written by every run that loads the cohort): "By day 2: 2,800 came
+  of the 4,000 forecast (70%). At this pace … in about 7.1 days instead of 5."
+  `abk run` prints it as a `traffic:` line after the readout; MCP and
+  `/api/v1/…/experiments/{e}/traffic` serve it as `get_traffic_check`; the
+  web shows it on the experiment's Checks tab. Descriptive: no verdict reads
+  it.
+- **`forecast.share`** — a draft now saves the share of people who see the
+  change inside its `forecast:`, so the check compares like with like; a later
+  plan of the experiment uses it unless `--traffic-share` is given.
+
 ## [0.13.0] - 2026-12-12
 
 Audiences for planning: a pre-launch plan can now measure the people a change

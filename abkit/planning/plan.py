@@ -404,6 +404,7 @@ def comparison_plan_dict(plan: ComparisonPlan, horizon_days: float | None = None
             "rate_source": rt.rate_source,
             "days_to_required_n": _json_num(rt.days_to_required_n),
             "horizon_days": _json_num(rt.horizon_days),
+            "maturity_days": rt.maturity_days,
             "asn": (
                 None
                 if rt.asn is None
@@ -432,17 +433,28 @@ def comparison_plan_dict(plan: ComparisonPlan, horizon_days: float | None = None
     return out
 
 
+def _maturity_days(metrics_by_name, metric: str) -> int:
+    """The metric's declared ``maturity_days`` (0 when it declares none)."""
+    config = (metrics_by_name or {}).get(metric)
+    return int(getattr(config, "maturity_days", None) or 0)
+
+
 def _days_for(plan: ComparisonPlan, needed: float) -> float | None:
     """Days to *needed* control units: the measured inflow when there is one, else N/rate."""
     rt = plan.runtime
     if rt is None:
         return None
     if rt.arrival is not None:
-        return rt.arrival.days_for(needed)
-    rate = rt.rate_control_per_day
-    if rate is None or rate <= 0:
+        days = rt.arrival.days_for(needed)
+    else:
+        rate = rt.rate_control_per_day
+        if rate is None or rate <= 0:
+            return None
+        days = needed / rate
+    if days is None:
         return None
-    return needed / rate
+    # the metric's maturity: the last person needed must also be measured
+    return days + rt.maturity_days if math.isfinite(days) else days
 
 
 def _binding_required_n(plan: ComparisonPlan) -> float | None:
@@ -695,6 +707,16 @@ def plan_experiment(
             until=options.history_until,
         )
     forecast = options.forecast
+    saved = getattr(experiment, "forecast", None)
+    if (
+        forecast is not None
+        and forecast.share is None
+        and saved is not None
+        and saved.share is not None
+    ):
+        # A restated forecast keeps the share saved with the experiment's own:
+        # restating the number of people says nothing about how many see it.
+        forecast = forecast.model_copy(update={"share": saved.share})
     if forecast is None and options.arrival_rate is None and options.from_history is not None:
         # The experiment's own forecast is a PRE-LAUNCH default, like its
         # `audience:` — consulted by a history plan, never in place of a
@@ -722,7 +744,8 @@ def plan_experiment(
         arrival, rate_control, rate_source = _forecast_traffic(
             experiment,
             forecast,
-            options.traffic_share,
+            # an explicit share wins; else the one saved with the forecast
+            options.traffic_share if options.traffic_share is not None else forecast.share,
             tables,
             manager,
             project_root,
@@ -783,6 +806,7 @@ def plan_experiment(
                 horizon_days,
                 history,
                 arrival,
+                maturity_days=_maturity_days(metrics_by_name, comparison.metric),
             )
         )
 
@@ -1053,6 +1077,7 @@ def plan_comparison(
     horizon_days: float = 0.0,
     history: Any = None,
     arrival: ArrivalCurve | None = None,
+    maturity_days: int = 0,
 ) -> ComparisonPlan:
     role = (
         "main"
@@ -1145,11 +1170,17 @@ def plan_comparison(
             rate_control, rate_source = arrival.mean_rate, arrival.source
         elif rate_control is not None:
             rate_control, rate_source = rate_control * coverage, f"{rate_source}, {with_data}"
-    if arrival is not None and arrival.supply is not None:
+    if maturity_days:
+        notes.append(
+            f"the run time includes the {maturity_days} day{'s' if maturity_days != 1 else ''} "
+            f"{comparison.metric} needs after a person's entry (its maturity_days): the "
+            "last person needed must also be measured"
+        )
+    elif arrival is not None and arrival.supply is not None:
         notes.append(
             f"the forecast's people stop coming after day {arrival.days}: a metric "
             "measured some days after entry (day-7 retention, say) needs those days on "
-            "top of the run time"
+            "top of the run time — declare maturity_days on the metric to count them"
         )
 
     plan_ratio = _plan_ratio(experiment)
@@ -1195,7 +1226,13 @@ def plan_comparison(
         horizon_days=horizon_days,
         asymmetric_ci=asymmetric_ci,
         arrival=arrival,
+        maturity_days=maturity_days,
     )
+    if maturity_days and runtime.asn is not None:
+        notes.append(
+            "the sequential ASN's days are the days to bring the people; add the "
+            f"{maturity_days} maturity days to read a decision off them"
+        )
     return ComparisonPlan(
         metric=comparison.metric,
         method_name=method_name,
@@ -1230,6 +1267,7 @@ def build_runtime(
     horizon_days: float,
     asymmetric_ci: bool = False,
     arrival: ArrivalCurve | None = None,
+    maturity_days: int = 0,
 ) -> RuntimePlan:
     """Days-to-required-N + the always-valid ASN for one sized comparison (WP-A).
 
@@ -1246,6 +1284,8 @@ def build_runtime(
         if arrival is not None
         else runtime_for(result.required_n, rate_control)
     )
+    if days_to_required_n is not None and math.isfinite(days_to_required_n):
+        days_to_required_n += maturity_days
     asn: AsnResult | None = None
     asn_note: str | None = None
     if asymmetric_ci:
@@ -1287,6 +1327,7 @@ def build_runtime(
         asn_note,
         asn_below_required,
         arrival,
+        maturity_days,
     )
 
 

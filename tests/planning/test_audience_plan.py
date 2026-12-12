@@ -441,3 +441,200 @@ class TestArrivalCurve:
     def test_a_curve_that_stopped_growing_never_reaches_more(self):
         assert math.isinf(ArrivalCurve((5.0, 5.0), "x").days_for(6.0))
         assert ArrivalCurve((), "x").days_for(1.0) is None
+
+
+class TestMaturity:
+    """A metric read days after entry: the run time adds its maturity_days."""
+
+    def test_every_day_count_adds_the_metrics_maturity(self, project):
+        from abkit.cli.commands.plan import _runtime_lines
+        from abkit.planning.plan import tradeoff_curve
+
+        context, warehouse, audiences = project
+        draft = _draft(forecast={"per_day": 40})
+
+        def run(metrics):
+            return plan_draft(
+                draft,
+                project=context.project,
+                project_root=context.root,
+                metrics_by_name=metrics,
+                manager=warehouse,
+                options=PlanOptions(mde=0.1),
+                audiences_by_name=audiences,
+            )
+
+        plain = run(context.metrics_by_name)
+        matured = dict(context.metrics_by_name)
+        matured[CR] = matured[CR].model_copy(update={"maturity_days": 7})
+        aged = run(matured)
+        base, late = plain.plan.comparisons[0], aged.plan.comparisons[0]
+        days = base.runtime.days_to_required_n
+        assert math.isfinite(days)
+        assert late.runtime.days_to_required_n == pytest.approx(days + 7, rel=1e-12)
+        assert late.runtime.maturity_days == 7
+        (p0,), (p1,) = tradeoff_curve(base, [0.1]), tradeoff_curve(late, [0.1])
+        assert p1["days"] == pytest.approx(p0["days"] + 7, rel=1e-12)
+        assert any("includes the 7 days" in n for n in late.notes)
+        assert "(incl. 7d to mature)" in _runtime_lines(late.runtime)[0]
+        # the metric without a declaration is untouched
+        assert aged.plan.comparisons[1].runtime.maturity_days == 0
+
+
+class TestTrafficCheck:
+    """After launch: the cohort against the forecast that was saved."""
+
+    START = datetime(2024, 7, 15)
+
+    def _looks(self, *pairs):
+        return [(self.START + timedelta(days=d), n) for d, n in pairs]
+
+    def test_a_batch_behind_says_how_far_and_what_it_means(self):
+        from abkit.config.experiment_config import TrafficForecast
+        from abkit.planning.forecast_check import check_forecast
+
+        forecast = TrafficForecast(total=20_000, days=5, share=0.5, note="a campaign")
+        mid = check_forecast(forecast, self.START, self._looks((1, 1_000), (2, 2_800)))
+        # expected after the share, evenly over the 5 days: 10 000 × 2/5
+        assert mid.latest.expected == pytest.approx(4_000)
+        assert (mid.status, mid.latest.came) == ("behind", 2_800)
+        assert "By day 2: 2,800 came of the 4,000 forecast (70%)" in mid.words
+        assert "in about 7.1 days instead of 5" in mid.words
+        over = check_forecast(forecast, self.START, self._looks((5, 7_000), (7, 7_200)))
+        assert over.latest.expected == pytest.approx(10_000)  # it stops after day 5
+        assert "2,800 people never came" in over.words
+
+    def test_on_track_ahead_and_too_early(self):
+        from abkit.config.experiment_config import TrafficForecast
+        from abkit.planning.forecast_check import check_forecast
+
+        steady = TrafficForecast(per_day=1_000)
+        assert check_forecast(steady, self.START, self._looks((3, 3_200))).status == "on_track"
+        assert check_forecast(steady, self.START, self._looks((3, 3_500))).status == "ahead"
+        early = check_forecast(steady, self.START, [(self.START + timedelta(hours=6), 90)])
+        assert early.status == "too_early" and "6 hours" in early.words
+        assert check_forecast(steady, self.START, []).status == "no_looks"
+        slow = check_forecast(steady, self.START, self._looks((4, 2_000)))
+        assert "500 a day against the 1,000 forecast" in slow.words
+
+    def test_a_draft_saves_the_share_with_its_forecast(self, project):
+        context, warehouse, audiences = project
+        draft = _draft(forecast={"total": 900, "days": 3}, traffic_share=0.4)
+        result = _plan(context, warehouse, audiences, draft)
+        assert result["comparisons"][0]["people_needed"] is not None
+        data = draft.config_data(context.project, context.metrics_by_name)
+        assert data["forecast"] == {"total": 900.0, "days": 3, "share": 0.4}
+        # the saved share is what a later plan of the experiment uses
+        experiment = build_draft_config(
+            draft, project=context.project, metrics=context.metrics_by_name, audiences=audiences
+        )
+        assert experiment.forecast.share == 0.4
+        # ...and a later plan of the experiment uses it: the same people as the draft's
+        replanned = plan_experiment(
+            experiment,
+            project=context.project,
+            project_root=context.root,
+            metrics_by_name=context.metrics_by_name,
+            manager=warehouse,
+            options=PlanOptions(mde=0.1, from_history=f"{DAYS}d"),
+            audiences_by_name=audiences,
+        ).to_dict()["comparisons"][0]
+        assert replanned["people_needed"] == pytest.approx(
+            result["comparisons"][0]["people_needed"], rel=1e-12
+        )
+        # ...and a RESTATED forecast (same people, no share) keeps the saved share
+        restated = plan_experiment(
+            experiment,
+            project=context.project,
+            project_root=context.root,
+            metrics_by_name=context.metrics_by_name,
+            manager=warehouse,
+            options=PlanOptions(
+                mde=0.1, from_history=f"{DAYS}d", forecast=TrafficForecast(total=900, days=3)
+            ),
+            audiences_by_name=audiences,
+        ).to_dict()["comparisons"][0]
+        assert restated["people_needed"] == pytest.approx(replanned["people_needed"], rel=1e-12)
+
+    def test_the_read_sums_every_arm_per_look(self):
+        from types import SimpleNamespace
+
+        from abkit.config.experiment_config import TrafficForecast
+        from abkit.control import reads
+
+        looks = [
+            {"end_ts": self.START + timedelta(days=2), "variant": arm, "units": n}
+            for arm, n in (("control", 1_400), ("treatment", 1_400))
+        ]
+
+        class Tables:
+            def cohort_looks_table_exists(self):
+                return True
+
+            def load_cohort_looks(self, name):
+                return looks
+
+        class Pool:
+            def checkout(self, wait):
+                from contextlib import nullcontext
+
+                return nullcontext(SimpleNamespace(tables=Tables()))
+
+        experiment = SimpleNamespace(
+            name="screen_test",
+            forecast=TrafficForecast(total=20_000, days=5, share=0.5),
+            grid=lambda: SimpleNamespace(start_ts=self.START),
+        )
+        handle = SimpleNamespace(require_pool=Pool, pool_wait=False)
+        original = reads._experiment
+        reads._experiment = lambda h, n: experiment
+        try:
+            reply = reads.get_traffic_check(handle, "screen_test")
+        finally:
+            reads._experiment = original
+        check = reply["check"]
+        assert (check["came"], check["expected"], check["status"]) == (2_800, 4_000.0, "behind")
+        experiment.forecast = None
+        reads._experiment = lambda h, n: experiment
+        try:
+            assert reads.get_traffic_check(handle, "screen_test")["check"] is None
+        finally:
+            reads._experiment = original
+
+    def test_abk_run_prints_the_check_and_never_fails_on_it(self):
+        from types import SimpleNamespace
+
+        from abkit.cli.commands.run import _traffic_line
+        from abkit.config.experiment_config import TrafficForecast
+
+        experiment = SimpleNamespace(
+            name="screen_test",
+            forecast=TrafficForecast(per_day=1_000),
+            grid=lambda: SimpleNamespace(start_ts=self.START),
+        )
+        rows = [{"end_ts": self.START + timedelta(days=3), "units": 1_600}] * 2
+        tables = SimpleNamespace(
+            cohort_looks_table_exists=lambda: True, load_cohort_looks=lambda n: rows
+        )
+        assert _traffic_line(experiment, lambda: tables) == (
+            "traffic: By day 3: 3,200 came of the 3,000 forecast — as planned."
+        )
+
+        def broken():
+            raise ConnectionError("warehouse down")
+
+        assert _traffic_line(experiment, broken) == "traffic: not read (ConnectionError)"
+        assert _traffic_line(SimpleNamespace(forecast=None), broken) is None
+
+    def test_a_restated_forecast_keeps_the_saved_share_and_a_draft_saves_what_it_used(self):
+        from abkit.config.experiment_config import TrafficForecast
+        from abkit.planning.draft import DraftExperiment
+
+        draft = DraftExperiment.model_construct(
+            forecast=TrafficForecast(total=10_000, days=5, share=0.5), traffic_share=1.0
+        )
+        assert "share" not in DraftExperiment._saved_forecast(draft)
+        draft = DraftExperiment.model_construct(
+            forecast=TrafficForecast(total=10_000, days=5, share=0.5), traffic_share=0.3
+        )
+        assert DraftExperiment._saved_forecast(draft)["share"] == 0.3

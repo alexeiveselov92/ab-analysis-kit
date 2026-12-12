@@ -148,6 +148,26 @@ def _verdict_note(payload: dict) -> str:
     return note
 
 
+def _traffic_line(experiment, readback) -> str | None:
+    """The saved forecast against the people who came, once the readout wrote the looks."""
+    if experiment.forecast is None:
+        return None
+    from abkit.planning.forecast_check import check_forecast
+
+    try:
+        tables = readback()
+        rows = (
+            tables.load_cohort_looks(experiment.name) if tables.cohort_looks_table_exists() else []
+        )
+    except Exception as exc:  # descriptive: never costs the run its exit code
+        return f"traffic: not read ({type(exc).__name__})"
+    came: dict = {}
+    for row in rows:
+        came[row["end_ts"]] = came.get(row["end_ts"], 0) + int(row["units"] or 0)
+    check = check_forecast(experiment.forecast, experiment.grid().start_ts, sorted(came.items()))
+    return f"traffic: {check.words}"
+
+
 def _emit_experiment_report(
     experiment: ExperimentConfig,
     tables,
@@ -466,6 +486,9 @@ def run_run(
                     children = []
                 if outcome.readout is not None:
                     children.append(f"readout: {outcome.readout}")
+                    traffic = _traffic_line(experiments_by_name[outcome.experiment], readback)
+                    if traffic is not None:
+                        children.append(traffic)
                 if cost_report:
                     # m9 WP5: the evidence for the incremental-reads
                     # default-flip decision. Counters are always collected;

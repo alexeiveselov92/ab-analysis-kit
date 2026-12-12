@@ -117,6 +117,17 @@ class MetricConfig(BaseModel):
         "max()/avg()/uniq()/DISTINCT metrics, constants, and ratios of aggregates — "
         "they are correct only when recomputed over the whole window.",
     )
+    # Planning metadata (no hash, no state identity): a value read some days
+    # after a person's entry is not final until then, so a plan's run time is
+    # the days to bring the people PLUS these.
+    maturity_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=366,
+        description="Days after a person's entry before their value is final "
+        "(day-7 retention: 7). A plan adds them to the run time: the last person "
+        "who is needed must also be measured.",
+    )
 
     @field_validator("name")
     @classmethod

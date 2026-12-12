@@ -407,6 +407,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const perArm = num(at?.required_n_control ?? null);
     const rate = num(comp.runtime?.rate_control_per_day);
     const reachable = days !== null && Number.isFinite(days);
+    const matures = comp.runtime?.maturity_days ?? 0;
     const fits = reachable ? (days as number) <= form.limit : null;
     // A forecast of a fixed number of people: the question is "enough?" first.
     const supply = num(comp.runtime?.inflow?.supply ?? null);
@@ -433,6 +434,13 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
         h('span', { class: 'p-big' }, reachable ? runTimeWords(days as number) : days === null ? 'Not known' : 'Out of reach'),
         reachable ? h('span', { class: 'p-muted' }, `until ${untilDate(form.start, days as number)}`) : null,
       ),
+      reachable && matures > 0
+        ? h(
+            'p',
+            { class: 'p-muted', style: 'margin:4px 0 0;font-size:14px' },
+            `Includes ${matures} day${matures === 1 ? '' : 's'} for ${comp.metric} to mature: the last person needed must also be measured.`,
+          )
+        : null,
       fits === false ? h('p', { class: 'p-note p-note-warn', style: 'margin:8px 0 0' }, `Longer than the ${form.limit} days it can run.`) : null,
       !reachable
         ? h(

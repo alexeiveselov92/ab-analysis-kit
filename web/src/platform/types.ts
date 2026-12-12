@@ -123,6 +123,20 @@ export interface SeriesReply {
   truncated: boolean;
 }
 
+export interface TrafficReply {
+  experiment: string;
+  check: null | {
+    forecast: { per_day?: number; total?: number; days?: number; note?: string; share?: number };
+    share: number;
+    status: 'no_looks' | 'too_early' | 'on_track' | 'behind' | 'ahead';
+    words: string;
+    day: number | null;
+    expected: number | null;
+    came: number | null;
+    ratio: number | null;
+  };
+}
+
 export interface CalibrationReply {
   experiment: string;
   comparisons: Array<{
@@ -235,6 +249,7 @@ export interface PlanComparison {
     rate_source: string | null;
     days_to_required_n: number | string | null;
     horizon_days: number | null;
+    maturity_days?: number;
     inflow?: { cumulative_control: Array<number | null>; tail_rate_control: number | null; supply?: number | null; source: string } | null;
   } | null;
   notes: string[];

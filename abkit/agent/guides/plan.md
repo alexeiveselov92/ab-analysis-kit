@@ -97,8 +97,12 @@ campaign) and state the traffic as a forecast: `--forecast-total N
 --forecast-days K` (or `--arrival-rate` per day). A total answers "enough
 people?": how many must come and how many more are needed. Ask the person for
 the forecast; never invent one. The forecast is saved in the experiment as
-`forecast:` and reused by later plans before launch. A metric measured days
-after entry (day-7 retention) needs those days on top of the run time.
+`forecast:` (with its `share`) and reused by later plans before launch. A
+metric measured days after entry (day-7 retention) declares `maturity_days: 7`
+on the metric, and every run time the plan gives adds them. After launch,
+`get_traffic_check` (and `abk run`'s `traffic:` line) holds the cohort against
+the saved forecast — "by day 2: 2,800 came of the 4,000 forecast" — so a short
+supply is caught while there is time to re-plan.
 
 ## Flags
 

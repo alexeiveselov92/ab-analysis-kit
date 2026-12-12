@@ -609,3 +609,40 @@ test('a job on a dead replica blocks Unlock until it is abandoned, by a second p
   await until(() => posts(page.calls).length === 3);
   assert.deepEqual(posts(page.calls)[2].body, { confirm_token: 'tok-2' });
 });
+
+test('a forecast is checked after launch, and a maturing metric says so under the run time', async () => {
+  const page = await booted({
+    routes: {
+      ...EXPERIMENT_ROUTES,
+      'GET /projects/demo/experiments/exp/traffic': {
+        experiment: 'exp',
+        check: {
+          forecast: { total: 20000, days: 5, note: 'a campaign' },
+          share: 0.5,
+          status: 'behind',
+          words: 'By day 2: 2,800 came of the 4,000 forecast (70%). At this pace the 10,000 people forecast arrive in about 7.1 days instead of 5.',
+          day: 2,
+          expected: 4000,
+          came: 2800,
+          ratio: 0.7,
+        },
+      },
+      'GET /projects/demo/metrics': { metrics: [{ name: 'd7', type: 'mean', description: null, tags: [], columns: {}, unit_key: null }] },
+      'GET /projects/demo/plan': () => ({
+        experiment: 'draft',
+        power: 0.8,
+        variants: ['control', 'b'],
+        comparisons: [{ metric: 'd7', refused: null, test_type: 'relative', required_n_control: 6000, required_n_total: 12000, fits_horizon: true, runtime: { days_to_required_n: 16.2, rate_control_per_day: 650, maturity_days: 7 }, baseline: { kind: 'fraction', value: 0.3, source: 'history' }, notes: [], curve: [{ mde: 0.05, required_n_control: 6000, required_n_total: 12000, days: 16.2 }] }],
+        warnings: [],
+        draft: { yaml: 'name: draft\n', notes: [] },
+      }),
+    },
+  });
+  await navigate(page, '#/e/exp/checks');
+  await until(() => page.mount.textContent.includes('Fewer people came than forecast'));
+  assert.match(page.mount.textContent, /2,800 came of the 4,000 forecast/);
+  assert.equal(page.mount.querySelector('.p-traffic-came').style.width, '70%');
+  await navigate(page, '#/plan');
+  await until(() => page.mount.querySelector('.p-big'));
+  assert.match(page.mount.textContent, /Includes 7 days for d7 to mature/);
+});

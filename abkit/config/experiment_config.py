@@ -526,7 +526,8 @@ class TrafficForecast(BaseModel):
     brings a different number of people than the period the baseline is read
     from. Either a steady ``per_day`` or a batch — ``total`` people over
     ``days`` — counted as people ENTERING (the audience, when the plan has
-    one); the share the change reaches is a separate plan input. Planning
+    one). ``share`` is the part of them the change reaches — a draft saves the
+    one its plan used, and the traffic check after launch reads it. Planning
     metadata only: it reaches no hash and no catalog column.
     """
 
@@ -539,6 +540,13 @@ class TrafficForecast(BaseModel):
     )
     note: str | None = Field(
         default=None, max_length=200, description="Why: a campaign, a market, a season…"
+    )
+    share: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description="Of them, the share the change reaches (the plan's traffic share) — "
+        "saved so the check after launch compares like with like",
     )
 
     @model_validator(mode="after")

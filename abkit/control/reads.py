@@ -299,6 +299,45 @@ def get_calibration(handle: ProjectHandle, name: str) -> dict[str, Any]:
     )
 
 
+def get_traffic_check(handle: ProjectHandle, name: str) -> dict[str, Any]:
+    """After launch: the enrolled cohort against the experiment's saved ``forecast:``.
+
+    The cohort is ``_ab_cohort_looks`` — every arm's units at each look, written
+    by every run that loads the cohort — and the forecast is taken after its ``share``.
+    ``check`` is ``null`` when nothing was forecast (the plan read history).
+    """
+    experiment = _experiment(handle, name)
+    forecast = experiment.forecast
+    if forecast is None:
+        return {
+            "experiment": experiment.name,
+            "check": None,
+            "reason": "no traffic forecast was saved with this experiment",
+        }
+    from abkit.planning.forecast_check import check_forecast
+
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
+        rows = (
+            slot.tables.load_cohort_looks(experiment.name)
+            if slot.tables.cohort_looks_table_exists()
+            else []
+        )
+    came: dict[Any, int] = {}
+    for row in rows:
+        came[row["end_ts"]] = came.get(row["end_ts"], 0) + int(row["units"] or 0)
+    check = check_forecast(forecast, experiment.grid().start_ts, sorted(came.items()))
+    return to_jsonable(
+        {
+            "experiment": experiment.name,
+            "check": check.to_dict(),
+            "note": (
+                "came = every arm's units at each look (the people who saw the change); "
+                "expected = the forecast times its share, accrued evenly over its days"
+            ),
+        }
+    )
+
+
 def list_metrics(handle: ProjectHandle) -> dict[str, Any]:
     """Every metric in the project's library: type, columns, description, tags."""
     metrics = [_metric_summary(handle, metric) for metric in handle.metrics.values()]
