@@ -10,10 +10,10 @@ paths:
 
 > Milestone history: what shipped when, the status narrative, the release record. Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists.
 
-## Status narrative as of `0.12.0` (moved from the core file)
+## Status narrative as of `0.13.0` (moved from the core file)
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M14, M17 and M18 shipped, plus the `0.12.0` interstitial (latest `0.12.0`)** and
+> Reflects: **M1–M14, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.13.0`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -55,7 +55,8 @@ paths:
 > **`0.12.0` is an interstitial** — the redesigned `abk serve` web (#145, the
 > Plan rework #146) and the agent guides over MCP, which replaced
 > `abk init-claude` (#147; facts in areas/agent.md).
-> **Audiences for planning** are merged for `0.13.0` (facts in areas/pipeline.md).
+> **`0.13.0` is the second interstitial** — audiences for planning (#149) and
+> the traffic forecast (#150; facts in areas/audiences.md).
 > Design contracts for what is being *built next* (M15, then M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
 > this file must never claim unbuilt code exists.
@@ -171,7 +172,7 @@ column `fpr_negative_share`, with **no default moved** and no
 
 **Next — the polish track continues: M17 is closed (`0.10.0`, `0.10.1`, `0.10.2`) and M18 is
 closed (`0.11.0`, the readout in the warehouse), the web + agent-guides
-interstitial shipped as `0.12.0`, audiences for planning are merged for `0.13.0`, then M15 → `0.14.0`, M16 → `0.15.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
+interstitial shipped as `0.12.0`, audiences for planning + the traffic forecast shipped as `0.13.0`, then M15 → `0.14.0`, M16 → `0.15.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
 approved 2026-07-18; it absorbs the whole "Post-baseline hardening" backlog —
 see the track section in [ROADMAP.md](../../../ROADMAP.md);
 [m7](../../../docs/specs/m7-implementation-plan.md),

@@ -407,7 +407,7 @@ failed). The contract:
 
 The localhost `abk dashboard` is unchanged; giving it the same design is a follow-up.
 
-### Audiences for planning (✅ built → `0.13.0`)
+### Audiences for planning (✅ shipped in `0.13.0`)
 
 The owner's question: a metric's SQL carries no experiment condition, so a pre-launch
 history read measures **everyone the metric sees** — the wrong people's level and
