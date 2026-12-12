@@ -79,3 +79,16 @@ class TestDocsSingleSource:
                 doc = _REPO_ROOT / rel
                 assert doc.is_file(), f"{rule}: missing docs page {rel}"
                 assert doc.read_text(encoding="utf-8").strip(), f"{rule}: empty docs page {rel}"
+
+    def test_every_user_docs_page_is_published_on_the_site(self):
+        # The site syncs an explicit page list; a page missing from it is
+        # written, linked to from other pages, and never served — which is
+        # what happened to docs/guides/local.md for two releases.
+        sync = (_REPO_ROOT / "website/scripts/sync-docs.mjs").read_text()
+        pages = sorted(
+            p.relative_to(_REPO_ROOT).as_posix()
+            for folder in ("getting-started", "guides", "reference")
+            for p in (_REPO_ROOT / "docs" / folder).glob("*.md")
+        )
+        missing = [p for p in pages if f"src: '{p}'" not in sync]
+        assert pages and not missing, f"not published on the site: {missing}"

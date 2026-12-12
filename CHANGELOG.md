@@ -86,6 +86,12 @@ number change).
   `description`, and per comparison `is_guardrail` and `test_type`, so the web
   formats an effect without a second read. The localhost `abk dashboard` page
   is unchanged.
+- The docs site redeploys on an edit to `docs/`, the contributor rules or this
+  changelog — it rebuilt only on `website/` changes, so the 0.11.0 and web
+  docs never reached it — and publishes the
+  [Exploring locally](docs/guides/local.md) guide, which was written in 0.10.0
+  and linked to but never served. The landing page gained the hosted web, the
+  plan and the readout tables.
 - The `workflow/feedback` guide's attribution marker on an assistant-filed
   issue reads "Filed via an AI agent with the abkit guides" (it named
   `abk init-claude`).
