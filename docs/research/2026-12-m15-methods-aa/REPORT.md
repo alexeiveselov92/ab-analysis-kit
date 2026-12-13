@@ -109,3 +109,33 @@ Readings:
    only the FPR column sees.
 
 Decision: `ci: bca` is not offered (statistics-changes §4.9).
+
+## MTH-5 / D7 — does CUPED's in-sample θ cost coverage at small n?
+
+```bash
+PYTHONPATH=. python docs/research/2026-12-m15-methods-aa/aa_cuped.py \
+  > docs/research/2026-12-m15-methods-aa/aa_cuped.json
+```
+
+10 000 exact-null draws per cell, α = 0.05 (σ ≈ 0.0022); covariate correlation
+ρ = 0.8, so CUPED removes 64% of the variance — the setting where θ's
+estimation matters most. `cuped-t-test` beside `t-test` on the SAME draws, both
+references:
+
+| Cell | t-test normal | CUPED normal | t-test student | CUPED student |
+|---|---|---|---|---|
+| n=10/10 normal | 0.078 | 0.099 | 0.048 | 0.063 |
+| n=20/20 normal | 0.064 | 0.072 | 0.049 | 0.057 |
+| n=50/50 normal | 0.056 | 0.055 | 0.051 | 0.051 |
+| n=200/200 normal | 0.051 | 0.052 | 0.049 | 0.051 |
+| n=30/30 lognormal | 0.053 | 0.056 | 0.039 | 0.043 |
+
+**Reading.** θ's in-sample optimism is real and is an O(1/n) term: +2.1 pp at
+10 units per arm, +0.8 pp at 20, nothing measurable from 50 on. Every row
+abkit draws a verdict from has at least `limits.min_units_per_arm` units per
+arm (default **100**), where the excess is below this instrument's resolution.
+**Decision (D7): cross-fitting is not built.** It would add a fold split, a
+second θ and a new identity to buy back a cost that the small-sample gate
+already keeps out of every verdict; a project that lowers the gate below ~50
+should pair CUPED with `reference: student`, which takes the bulk of it back.
+The sign column is flat (0.48–0.54) — the cost is symmetric width, not a lean.

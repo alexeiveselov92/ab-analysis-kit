@@ -79,7 +79,7 @@ default moves, so no published series moves.
 | MTH-2 ✅ | `requires_samples` (D3) + `mann-whitney` (D4) | as built §2 |
 | MTH-3 ✅ | `ci: bca` (D5) — **measured and withdrawn**: BCa doubles the false positives on skewed data | as built §2 |
 | MTH-4 ✅ | The cluster diagnosis + the CR0 equivalence (D6) | as built §2 |
-| MTH-5 | The exit gate: the `v0.13.1` compatibility capture, the A/A artifact (D9, D7's measurement), the docs | — |
+| MTH-5 ✅ | The exit gate: the `v0.13.1` compatibility capture, the A/A artifact (D9, D7's measurement), the docs | as built §2 |
 
 Each WP follows the plugin checklist ([contributing.md](../../.claude/rules/contributing.md)):
 known-answer tests against an independent reference (scipy/statsmodels or a
@@ -171,3 +171,31 @@ Authoritative record: [statistics-changes.md §4.10](statistics-changes.md).
 3. **The synthetic warehouse's `conversion` already was the case** (2–4 trials a
    unit per day — "the blocker fixture"), so the pipeline test needed no new
    fixture; `arpu` (sample) and `ctr` (ratio) prove the silence.
+
+### MTH-5 — the exit gate
+
+1. **D10 is measured against the RELEASE.** `tests/e2e/_m15_baseline.py` ran
+   unchanged in a `v0.13.1` worktree and captured every registered method over
+   fixed inputs — at its defaults and at each non-default value of every param it
+   declared, one at a time (12 methods, 49 cases, refusals included as their
+   exception type) — into `tests/e2e/fixtures/methods_golden_0_13_1.json`. At
+   HEAD `tests/e2e/test_m15_exit_gate.py` reproduces every case field for field
+   (discrete exact, floats at rel-1e-9, `method_config_id` exactly), asserts the
+   registry grew by exactly `mann-whitney` and each existing schema by exactly
+   `reference` (appended last, on the five mean methods), and asserts the
+   capture's case list is still HEAD's enumeration minus the added params — so a
+   knob value M15 touched cannot sit outside it. A 1e-8 shift in the CI quantile
+   turns 18 cases red.
+2. **Method-level, not pipeline-level, on purpose.** The pipeline surfaces are
+   reproduced against older releases by the m14 and m18 gates in the same suite;
+   what neither exercises is the methods across their PARAMS — the place every
+   M15 WP changed code (`df` through the four kernels, `requires_samples`,
+   `normal_test`'s warning order).
+3. **D7 is decided by measurement: no cross-fitting.** CUPED's in-sample θ costs
+   +2.1 pp FPR at 10 units an arm and nothing measurable from 50; the default
+   small-sample gate is 100
+   ([the A/A report](../research/2026-12-m15-methods-aa/REPORT.md)).
+4. **D9's arbitration, the whole milestone**: `reference: student` and
+   `mann-whitney` shipped on their A/A tables; BCa was refused on its own;
+   cluster-robust inference shipped as a diagnosis plus an equivalence, not an
+   estimator; cross-fitting was not built. No `ALGORITHM_VERSION` moved.

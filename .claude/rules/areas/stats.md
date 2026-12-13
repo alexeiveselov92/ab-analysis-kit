@@ -555,3 +555,11 @@ paths:
   acceleration, and the jackknife estimate is set by the same extreme unit that
   moved `θ̂`, so the correction pushes away from zero. The sign column cannot
   see it (symmetric error); only the FPR does.
+
+### M15 MTH-5 facts (the exit gate)
+
+- **`tests/e2e/test_m15_exit_gate.py` reproduces every method × param value
+  from a real `v0.13.1` capture** (`_m15_baseline.py`; regenerate only from the
+  tag). A new param on an existing method goes in `ADDED_PARAMS`, appended LAST.
+- **Cross-fitted CUPED was measured unnecessary** (`aa_cuped.py`): +2.1 pp at
+  10/arm, nil from 50; the small-sample gate is 100.

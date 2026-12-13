@@ -79,7 +79,11 @@ Quick decision:
 - Continuous mean per unit (revenue, duration, counts) → **`t-test`** — the
   general default.
 - Continuous **and** you have a pre-experiment covariate → **`cuped-t-test`** —
-  variance reduction gives a tighter CI and more power at the same N.
+  variance reduction gives a tighter CI and more power at the same N. Its
+  adjustment is estimated on the arms it adjusts, which costs a little coverage
+  below ~50 units per arm (measured: 9.9% vs 7.8% false positives at 10); the
+  default `min_units_per_arm: 100` keeps such rows out of every verdict, and if
+  you lower it, add `reference: student`.
 - Metric is a ratio of two sums (CTR = Σclicks / Σimpressions) with per-unit
   correlation → **`ratio-delta`** — delta-method variance.
 - Heavy tails, a non-mean statistic, or you distrust the normal approximation →

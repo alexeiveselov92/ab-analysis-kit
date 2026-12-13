@@ -1,0 +1,1793 @@
+{
+ "abkit_version": "0.13.1",
+ "methods": {
+  "bootstrap": {
+   "cases": [
+    {
+     "method_config_id": "e58bdf697960be877d3e94afc6988ecec9a5261707a785e24de6317c6d9daa36",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.36182695745408355,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": -0.0026436897973920984
+      },
+      "effect": -0.007555421557117081,
+      "left_bound": -0.16937366739017468,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "bootstrap",
+      "method_params": {
+       "n_samples": 300
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.8666666666666667,
+      "reject": false,
+      "right_bound": 0.19245329006390885,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "9785cbc0d2d6d7078c1f7057e003f6eeb460a6bc008614987d1623c160d4a7ac",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.8869866356750389,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": -0.016870282024647163
+      },
+      "effect": -0.0188113203603244,
+      "left_bound": -0.44774722125575006,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.8666666666666667,
+      "reject": false,
+      "right_bound": 0.43923941441928877,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "5bb218a351412907379fbf44cdc0469e12f08efbf0a50172bc3399d7d2b13075",
+     "params": {
+      "stratify": true
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3244160037966589,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": -0.005111051116992457
+      },
+      "effect": -0.007555421557117081,
+      "left_bound": -0.1611516666966087,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "stratify": true
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.9533333333333334,
+      "reject": false,
+      "right_bound": 0.1632643371000502,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "params": {
+      "weight_method": "mean"
+     },
+     "refused": "MethodParamError"
+    },
+    {
+     "method_config_id": "2c57f98b1509c6cc33d0cdcf1cdb7d15bf1b1d8661a860867d322daba70f5648",
+     "params": {
+      "pvalue_kind": "plugin"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.36182695745408355,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": -0.0026436897973920984
+      },
+      "effect": -0.007555421557117081,
+      "left_bound": -0.16937366739017468,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "pvalue_kind": "plugin"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.8704318936877077,
+      "reject": false,
+      "right_bound": 0.19245329006390885,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "n_samples",
+    "stratify",
+    "weight_method",
+    "stat",
+    "seed",
+    "max_block_bytes",
+    "pvalue_kind"
+   ]
+  },
+  "cuped-t-test": {
+   "cases": [
+    {
+     "method_config_id": "2f6933e95df9d2c055a3f9e9d49ee5561ee407456860ebcab75c82ac993f2424",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.2682877869299274,
+      "corr_coef_1": 0.60465933081649,
+      "corr_coef_2": 0.517054048074792,
+      "cov_std_1": 1.0440560701110047,
+      "cov_std_2": 0.9577979929105725,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "theta": 0.6696533832322555
+      },
+      "effect": 0.021467052934612898,
+      "left_bound": -0.11267684053035082,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "cuped-t-test",
+      "method_params": {},
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.7537845105575112,
+      "reject": false,
+      "right_bound": 0.1556109463995766,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "9d75a9e88dd29f4faa9474fefa995e5eeffb23786dc4bf9a244be1944868a241",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.661366437738734,
+      "corr_coef_1": 0.60465933081649,
+      "corr_coef_2": 0.517054048074792,
+      "cov_std_1": 1.0440560701110047,
+      "cov_std_2": 0.9577979929105725,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "theta": 0.6696533832322555
+      },
+      "effect": 0.05344819040105708,
+      "left_bound": -0.27723502846831,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "cuped-t-test",
+      "method_params": {
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.7514043493311731,
+      "reject": false,
+      "right_bound": 0.38413140927042405,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "e39dbbbfc710ddf53d03596842bbd0f78a0826035685d49b03787584aa4e3a6d",
+     "params": {
+      "calculate_mde": true
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.2682877869299274,
+      "corr_coef_1": 0.60465933081649,
+      "corr_coef_2": 0.517054048074792,
+      "cov_std_1": 1.0440560701110047,
+      "cov_std_2": 0.9577979929105725,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "theta": 0.6696533832322555
+      },
+      "effect": 0.021467052934612898,
+      "left_bound": -0.11267684053035082,
+      "mde_1": 0.1744,
+      "mde_2": 0.2119,
+      "method_name": "cuped-t-test",
+      "method_params": {
+       "calculate_mde": true
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.7537845105575112,
+      "reject": false,
+      "right_bound": 0.1556109463995766,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "a240cc1582ae196f7bec6d08151864d0228f2e13d45c78e6831a76cb3836fcef",
+     "params": {
+      "interval": "fieller"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.2705633860362775,
+      "corr_coef_1": 0.60465933081649,
+      "corr_coef_2": 0.517054048074792,
+      "cov_std_1": 1.0440560701110047,
+      "cov_std_2": 0.9577979929105725,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "theta": 0.6696533832322555
+      },
+      "effect": 0.021467052934612898,
+      "left_bound": -0.10531296173237906,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "cuped-t-test",
+      "method_params": {
+       "interval": "fieller"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.7514043493311731,
+      "reject": false,
+      "right_bound": 0.16525042430389847,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "calculate_mde",
+    "power",
+    "covariate_lookback",
+    "interval"
+   ]
+  },
+  "paired-bootstrap": {
+   "cases": [
+    {
+     "method_config_id": "5ffd6e61eb6350c3eaca09d12309dcdaecf4c9581c7cbde3a50a5b55e6e4e799",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.31866020382306687,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "boot_mean": -0.01950918744535664
+      },
+      "effect": -0.024938647665340152,
+      "left_bound": -0.16731437935369042,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-bootstrap",
+      "method_params": {
+       "n_samples": 300
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.76,
+      "reject": false,
+      "right_bound": 0.15134582446937644,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520814,
+      "std_2": 1.2943841380549024,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "ccf090e8362d50875a938cb0d89c405111537ad0f6d7c3391bf695b421d5174f",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.8688596601079978,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "boot_mean": -0.06142135160715796
+      },
+      "effect": -0.06590045730115435,
+      "left_bound": -0.49465971924323904,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.76,
+      "reject": false,
+      "right_bound": 0.3741999408647587,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520814,
+      "std_2": 1.2943841380549024,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "c623353065156bef00ea1224528106803987eae3efd1db7a2464dca32b7dff36",
+     "params": {
+      "stratify": true
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3033166644203921,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "boot_mean": -0.0250031366499953
+      },
+      "effect": -0.024938647665340152,
+      "left_bound": -0.17250857512002013,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "stratify": true
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.7866666666666666,
+      "reject": false,
+      "right_bound": 0.130808089300372,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520814,
+      "std_2": 1.2943841380549024,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    },
+    {
+     "params": {
+      "weight_method": "mean"
+     },
+     "refused": "MethodParamError"
+    },
+    {
+     "method_config_id": "8ca90fb8cb8eeccba0e520ae6fd25a9fabd54ae06d5a37dccc66833bac3d83dd",
+     "params": {
+      "pvalue_kind": "plugin"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.31866020382306687,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "boot_mean": -0.01950918744535664
+      },
+      "effect": -0.024938647665340152,
+      "left_bound": -0.16731437935369042,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "pvalue_kind": "plugin"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.7641196013289037,
+      "reject": false,
+      "right_bound": 0.15134582446937644,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520814,
+      "std_2": 1.2943841380549024,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "n_samples",
+    "stratify",
+    "weight_method",
+    "stat",
+    "seed",
+    "max_block_bytes",
+    "pvalue_kind"
+   ]
+  },
+  "paired-cuped-t-test": {
+   "cases": [
+    {
+     "method_config_id": "23f23bf2b8d2e9163a04a5d19d7340c8d82b2fd57a752a877f7a073cda26bd86",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": null,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "theta": null
+      },
+      "effect": null,
+      "left_bound": null,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-cuped-t-test",
+      "method_params": {},
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": null,
+      "reject": false,
+      "right_bound": null,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520812,
+      "std_2": 1.2943841380549022,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": [
+       "paired-cuped-t-test: theta is non-finite (zero covariate-difference variance); returning NaN test outputs",
+       "relative effect numerically unstable (near-zero control mean); returning NaN (see statistics-changes.md H5)"
+      ]
+     }
+    },
+    {
+     "method_config_id": "84be68870ddc32aad7d0bf051935543944e970ded8081208444b13aae671cd3d",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": null,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "theta": null
+      },
+      "effect": null,
+      "left_bound": null,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-cuped-t-test",
+      "method_params": {
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": null,
+      "reject": false,
+      "right_bound": null,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520812,
+      "std_2": 1.2943841380549022,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": [
+       "paired-cuped-t-test: theta is non-finite (zero covariate-difference variance); returning NaN test outputs",
+       "effect or its variance is non-finite; returning NaN test outputs"
+      ]
+     }
+    },
+    {
+     "method_config_id": "c126fdf22a78ebafefa5b681d8417ffa63c1c929e24c515875b5effde0d57ea4",
+     "params": {
+      "interval": "fieller"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": null,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "theta": null
+      },
+      "effect": null,
+      "left_bound": null,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-cuped-t-test",
+      "method_params": {
+       "interval": "fieller"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": null,
+      "reject": false,
+      "right_bound": null,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520812,
+      "std_2": 1.2943841380549022,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": [
+       "paired-cuped-t-test: theta is non-finite (zero covariate-difference variance); returning NaN test outputs",
+       "relative effect numerically unstable (near-zero control mean); returning NaN (see statistics-changes.md H5)"
+      ]
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "covariate_lookback",
+    "interval"
+   ]
+  },
+  "paired-poisson-bootstrap": {
+   "cases": [
+    {
+     "method_config_id": "7bd364cfe564272576ab8be7ca8f0190c3c8975ccb8eecb5c882e9de5537b3ae",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3455033920529277,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "boot_mean": -0.018917316706298544
+      },
+      "effect": -0.024938647665340152,
+      "left_bound": -0.1798101438523216,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-poisson-bootstrap",
+      "method_params": {
+       "n_samples": 300
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.82,
+      "reject": false,
+      "right_bound": 0.1656932482006061,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520814,
+      "std_2": 1.2943841380549024,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "870f898bd36da4c7dd55e3265592be2540fb2e7b7d2702b45b117d890a1914e9",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.9233127349989974,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "boot_mean": -0.06260163383210085
+      },
+      "effect": -0.06590045730115435,
+      "left_bound": -0.5260036734226812,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-poisson-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.82,
+      "reject": false,
+      "right_bound": 0.3973090615763162,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520814,
+      "std_2": 1.2943841380549024,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "79330499cf26be449c24d2a0e50cb3cbb8cf1d70fe6c33525cb7ee16d9c031c0",
+     "params": {
+      "stratify": true
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.34550339205292757,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "boot_mean": -0.01891731670629862
+      },
+      "effect": -0.024938647665340152,
+      "left_bound": -0.1798101438523215,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-poisson-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "stratify": true
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.82,
+      "reject": false,
+      "right_bound": 0.1656932482006061,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520814,
+      "std_2": 1.2943841380549024,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "76649cb4f83f71912212b7070ae7c48e26e84327abc0f9c8f71a8df9bf8c4935",
+     "params": {
+      "pvalue_kind": "plugin"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3455033920529277,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "boot_mean": -0.018917316706298544
+      },
+      "effect": -0.024938647665340152,
+      "left_bound": -0.1798101438523216,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-poisson-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "pvalue_kind": "plugin"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.8239202657807309,
+      "reject": false,
+      "right_bound": 0.1656932482006061,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520814,
+      "std_2": 1.2943841380549024,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "n_samples",
+    "stratify",
+    "stat",
+    "seed",
+    "max_block_bytes",
+    "pvalue_kind"
+   ]
+  },
+  "paired-post-normed-bootstrap": {
+   "cases": [
+    {
+     "params": {},
+     "refused": "QuarantinedMethodError"
+    },
+    {
+     "method_config_id": "7cd359da08081099df8dec5c9e4c402c15564868f7684e71d37455712cd71db4",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 4.544063981054073,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {
+       "boot_mean": -3.2240876635114545e-15
+      },
+      "effect": -3.2240876635114545e-15,
+      "left_bound": -2.2533890051236174,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-post-normed-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 1.0,
+      "reject": false,
+      "right_bound": 2.290674975930455,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520814,
+      "std_2": 1.2943841380549024,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": [
+       "paired-post-normed-bootstrap standardises each arm's bootstrap distribution (z-scores); its effect is the mean standardised difference with NO real-data point estimate (documented H9 exception) \u2014 prefer 'post-normed-bootstrap' or 'ratio-delta' for ratio metrics"
+      ]
+     }
+    },
+    {
+     "params": {
+      "stratify": true
+     },
+     "refused": "QuarantinedMethodError"
+    },
+    {
+     "params": {
+      "weight_method": "mean"
+     },
+     "refused": "MethodParamError"
+    },
+    {
+     "params": {
+      "pvalue_kind": "plugin"
+     },
+     "refused": "QuarantinedMethodError"
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "n_samples",
+    "stratify",
+    "weight_method",
+    "stat",
+    "seed",
+    "max_block_bytes",
+    "pvalue_kind"
+   ]
+  },
+  "paired-t-test": {
+   "cases": [
+    {
+     "method_config_id": "5efe621914f2133389f334e095072b89a1acdea8e11803d54a4e9252ce9ff28e",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.33930727338511824,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {},
+      "effect": -0.024938647665340184,
+      "left_bound": -0.19459228435789933,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-t-test",
+      "method_params": {},
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.7732627999181799,
+      "reject": false,
+      "right_bound": 0.1447149890272189,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520812,
+      "std_2": 1.2943841380549022,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "4df6f04b89276cca2423a310edd593198a89aa5d105288567e1908381586eb3f",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.882526663638905,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {},
+      "effect": -0.06590045730115435,
+      "left_bound": -0.5071637891206069,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-t-test",
+      "method_params": {
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.7697432487213964,
+      "reject": false,
+      "right_bound": 0.3753628745182981,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520812,
+      "std_2": 1.2943841380549022,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "7de4ec1286b973b43b157ee4632de46481fa10592a67a6fc83f8c83a080cab9f",
+     "params": {
+      "interval": "fieller"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.34519081282595154,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.4619299604777645,
+      "diagnostics": {},
+      "effect": -0.024938647665340184,
+      "left_bound": -0.2162289176058845,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "paired-t-test",
+      "method_params": {
+       "interval": "fieller"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.7697432487213964,
+      "reject": false,
+      "right_bound": 0.12896189522006704,
+      "size_1": 60,
+      "size_2": 60,
+      "std_1": 1.5605042422520812,
+      "std_2": 1.2943841380549022,
+      "value_1": 2.642503241775336,
+      "value_2": 2.5766027844741815,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "interval"
+   ]
+  },
+  "poisson-bootstrap": {
+   "cases": [
+    {
+     "method_config_id": "54b00130e2de9e995c9390b6711cdf15628b71c1d9948a743f7c998252ede705",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3039000208770799,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": 0.000869388577270566
+      },
+      "effect": -0.007555421557117081,
+      "left_bound": -0.15050787379492642,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "poisson-bootstrap",
+      "method_params": {
+       "n_samples": 300
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.98,
+      "reject": false,
+      "right_bound": 0.1533921470821535,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "abb2a7c061934d375122ae97c72f124a272a6bd9f90b6f5e279287450a3f2b07",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.7609548549535958,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": -0.005457267580639454
+      },
+      "effect": -0.0188113203603244,
+      "left_bound": -0.4028417589473432,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "poisson-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.98,
+      "reject": false,
+      "right_bound": 0.3581130960062526,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "c9f08607aa529feb2bd7be6d09ed9d8fd443e849d540f9e0c26549542f6d76a4",
+     "params": {
+      "stratify": true
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3039000208770797,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": 0.0008693885772703332
+      },
+      "effect": -0.007555421557117081,
+      "left_bound": -0.15050787379492642,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "poisson-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "stratify": true
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.98,
+      "reject": false,
+      "right_bound": 0.1533921470821533,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "0a61177748f10a90ca1eb9015ab8cb6226c2a29051a5034ba45f6ceafa90d4ba",
+     "params": {
+      "pvalue_kind": "plugin"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3039000208770799,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": 0.000869388577270566
+      },
+      "effect": -0.007555421557117081,
+      "left_bound": -0.15050787379492642,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "poisson-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "pvalue_kind": "plugin"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.9833887043189369,
+      "reject": false,
+      "right_bound": 0.1533921470821535,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "n_samples",
+    "stratify",
+    "stat",
+    "seed",
+    "max_block_bytes",
+    "pvalue_kind"
+   ]
+  },
+  "post-normed-bootstrap": {
+   "cases": [
+    {
+     "method_config_id": "76013cea7f0d45811f35b41551ea37acccbd93569eeb0eef539ab14b24db0407",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3593844189546194,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": 0.06519468266753686
+      },
+      "effect": 0.07153516786924463,
+      "left_bound": -0.11074374405202785,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "post-normed-bootstrap",
+      "method_params": {
+       "n_samples": 300
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.5266666666666666,
+      "reject": false,
+      "right_bound": 0.2486406749025916,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "params": {
+      "test_type": "absolute"
+     },
+     "refused": "QuarantinedMethodError"
+    },
+    {
+     "method_config_id": "f29b4c207c37d81f0eeaa101479463dafd4712822b2f03dc35d2b770b8b1796e",
+     "params": {
+      "stratify": true
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.40356445492192705,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": 0.077731850700552
+      },
+      "effect": 0.07153516786924463,
+      "left_bound": -0.12903491108061094,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "post-normed-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "stratify": true
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.46,
+      "reject": false,
+      "right_bound": 0.2745295438413161,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "params": {
+      "weight_method": "mean"
+     },
+     "refused": "MethodParamError"
+    },
+    {
+     "method_config_id": "fc54d069d7d3308157fc5e59962d81460b538acfa63907a697cd341defeab6a4",
+     "params": {
+      "pvalue_kind": "plugin"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3593844189546194,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {
+       "boot_mean": 0.06519468266753686
+      },
+      "effect": 0.07153516786924463,
+      "left_bound": -0.11074374405202785,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "post-normed-bootstrap",
+      "method_params": {
+       "n_samples": 300,
+       "pvalue_kind": "plugin"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.53156146179402,
+      "reject": false,
+      "right_bound": 0.2486406749025916,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "n_samples",
+    "stratify",
+    "weight_method",
+    "stat",
+    "seed",
+    "max_block_bytes",
+    "pvalue_kind"
+   ]
+  },
+  "ratio-delta": {
+   "cases": [
+    {
+     "method_config_id": "6dec5920d993252f87c547cf9862703f8f9212b7898cbda95bbc2a63b631f27b",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.5874370890885152,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": null,
+      "cov_value_2": null,
+      "diagnostics": {},
+      "effect": 0.09769670734784508,
+      "left_bound": -0.19602183719641253,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "ratio-delta",
+      "method_params": {},
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.5144505104070073,
+      "reject": false,
+      "right_bound": 0.39141525189210263,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.5727078367073573,
+      "std_2": 1.8936613227149592,
+      "value_1": 2.083456542536457,
+      "value_2": 2.2870033866445945,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "ab1a2bf0e2438a6d3685a6d99499c928e29356a8f49e670fa14b05b742069b57",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 1.1696647863449527,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": null,
+      "cov_value_2": null,
+      "diagnostics": {},
+      "effect": 0.2035468441081374,
+      "left_bound": -0.381285549064339,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "ratio-delta",
+      "method_params": {
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.4951429540008002,
+      "reject": false,
+      "right_bound": 0.7883792372806137,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.5727078367073573,
+      "std_2": 1.8936613227149592,
+      "value_1": 2.083456542536457,
+      "value_2": 2.2870033866445945,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "5f1f37fd67336e481c4667b8f7cb8e440e1558ad8a3e84aa7c94e90bda9985f9",
+     "params": {
+      "interval": "fieller"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.6041999936336027,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": null,
+      "cov_value_2": null,
+      "diagnostics": {},
+      "effect": 0.09769670734784508,
+      "left_bound": -0.16284148220772052,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "ratio-delta",
+      "method_params": {
+       "interval": "fieller"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.4951429540008002,
+      "reject": false,
+      "right_bound": 0.4413585114258821,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.5727078367073573,
+      "std_2": 1.8936613227149592,
+      "value_1": 2.083456542536457,
+      "value_2": 2.2870033866445945,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "interval"
+   ]
+  },
+  "t-test": {
+   "cases": [
+    {
+     "method_config_id": "e42dc3a7b4872c4d6e365c02842365923a0419a3a56cd8850c449c156c9105dd",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3199901571851903,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {},
+      "effect": -0.007555421557117088,
+      "left_bound": -0.16755050014971226,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "t-test",
+      "method_params": {},
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.9262570471484944,
+      "reject": false,
+      "right_bound": 0.15243965703547804,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "9dbb3a29c05f81ce31c45abd4952b63079f43a104190e6988f57a8212c5e6e15",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.7997093709770486,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {},
+      "effect": -0.0188113203603244,
+      "left_bound": -0.4186660058488488,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "t-test",
+      "method_params": {
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.9265333591246379,
+      "reject": false,
+      "right_bound": 0.38104336512819986,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "df26336cd010a3e99051583130bf3b59ac88d0af8c1189315e7821fecde8de81",
+     "params": {
+      "calculate_mde": true
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.3199901571851903,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {},
+      "effect": -0.007555421557117088,
+      "left_bound": -0.16755050014971226,
+      "mde_1": 0.219,
+      "mde_2": 0.2476,
+      "method_name": "t-test",
+      "method_params": {
+       "calculate_mde": true
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.9262570471484944,
+      "reject": false,
+      "right_bound": 0.15243965703547804,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "3f434e20b9103dd9b156e16613fe9c8b4455164acb5dd97517ed8351ee6b639c",
+     "params": {
+      "interval": "fieller"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.32310147269905287,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": 1.4619299604777645,
+      "cov_value_2": 1.354024120575034,
+      "diagnostics": {},
+      "effect": -0.007555421557117088,
+      "left_bound": -0.15618539585996083,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "t-test",
+      "method_params": {
+       "interval": "fieller"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.9265333591246379,
+      "reject": false,
+      "right_bound": 0.16691607683909204,
+      "size_1": 60,
+      "size_2": 75,
+      "std_1": 1.1155016641641275,
+      "std_2": 1.251444781588626,
+      "value_1": 2.4897777335275797,
+      "value_2": 2.4709664131672553,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "calculate_mde",
+    "power",
+    "interval"
+   ]
+  },
+  "z-test": {
+   "cases": [
+    {
+     "method_config_id": "207c93e4891ce849e30b56f1b5e5d9bacd774e2434a2a22e195cae9cc9c69a77",
+     "params": {},
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.46024498047281287,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": null,
+      "cov_value_2": null,
+      "diagnostics": {},
+      "effect": 0.11686390532544384,
+      "left_bound": -0.11325858491096262,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "z-test",
+      "method_params": {},
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.31957319845095356,
+      "reject": false,
+      "right_bound": 0.34698639556185024,
+      "size_1": 1000,
+      "size_2": 1040,
+      "std_1": 0.010634848376916336,
+      "std_2": 0.010924192518974798,
+      "value_1": 0.13,
+      "value_2": 0.1451923076923077,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "f77c696656e2a873ab4804a9a42f3336ce29fee210edcaad61c2a5c0690d980d",
+     "params": {
+      "test_type": "absolute"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.05983184746146568,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": null,
+      "cov_value_2": null,
+      "diagnostics": {},
+      "effect": 0.0151923076923077,
+      "left_bound": -0.014723616038425143,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "z-test",
+      "method_params": {
+       "test_type": "absolute"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.31957319845095356,
+      "reject": false,
+      "right_bound": 0.04510823142304053,
+      "size_1": 1000,
+      "size_2": 1040,
+      "std_1": 0.010634848376916336,
+      "std_2": 0.010924192518974798,
+      "value_1": 0.13,
+      "value_2": 0.1451923076923077,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "06a94844e759cd23a0474e56fc6d21bba8cabce042f64f2391728ba22c14da09",
+     "params": {
+      "calculate_mde": true
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.46024498047281287,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": null,
+      "cov_value_2": null,
+      "diagnostics": {},
+      "effect": 0.11686390532544384,
+      "left_bound": -0.11325858491096262,
+      "mde_1": 0.3420509144472448,
+      "mde_2": 0.31908672082647094,
+      "method_name": "z-test",
+      "method_params": {
+       "calculate_mde": true
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.31957319845095356,
+      "reject": false,
+      "right_bound": 0.34698639556185024,
+      "size_1": 1000,
+      "size_2": 1040,
+      "std_1": 0.010634848376916336,
+      "std_2": 0.010924192518974798,
+      "value_1": 0.13,
+      "value_2": 0.1451923076923077,
+      "warnings": []
+     }
+    },
+    {
+     "method_config_id": "4d31c40301fd7ee2c32efc8af7107faf0b7bc5c4dd3bb07e3ee0f2cda68a7790",
+     "params": {
+      "interval": "score"
+     },
+     "result": {
+      "alpha": 0.05,
+      "ci_kind": "fixed",
+      "ci_length": 0.4896372570965408,
+      "corr_coef_1": null,
+      "corr_coef_2": null,
+      "cov_std_1": null,
+      "cov_std_2": null,
+      "cov_value_1": null,
+      "cov_value_2": null,
+      "diagnostics": {},
+      "effect": 0.11686390532544384,
+      "left_bound": -0.1012288005800619,
+      "mde_1": null,
+      "mde_2": null,
+      "method_name": "z-test",
+      "method_params": {
+       "interval": "score"
+      },
+      "name_1": "c",
+      "name_2": "t",
+      "pvalue": 0.31957319845095356,
+      "reject": false,
+      "right_bound": 0.38840845651647893,
+      "size_1": 1000,
+      "size_2": 1040,
+      "std_1": 0.010634848376916336,
+      "std_2": 0.010924192518974798,
+      "value_1": 0.13,
+      "value_2": 0.1451923076923077,
+      "warnings": []
+     }
+    }
+   ],
+   "param_specs": [
+    "test_type",
+    "calculate_mde",
+    "power",
+    "interval"
+   ]
+  }
+ }
+}
