@@ -202,7 +202,7 @@ first cut, `0.10.0`, released the read-only doors and the local path; the second
 `0.10.1`, the writes, `local` proposals and the web; the third, `0.10.2`, `pr`-mode
 proposals and the exit gate — M17 is closed);
 **Extended 2026-12-07 (maintainer):** M18 (the readout in the warehouse) is
-added after M17 as `0.11.0` (released 2026-12-11). **2026-12-12:** an interstitial — the hosted web redesign and the agent guides over MCP (`abk init-claude` removed) — shipped as `0.12.0`; a second one — audiences for planning and the traffic forecast — shipped as `0.13.0` (its follow-ups as `0.13.1`), so M15 is `0.14.0` (released 2026-12-13; the web's false-alarm check followed as `0.14.1`) and M16 `0.15.0`. The milestone NAMES are kept,
+added after M17 as `0.11.0` (released 2026-12-11). **2026-12-12:** an interstitial — the hosted web redesign and the agent guides over MCP (`abk init-claude` removed) — shipped as `0.12.0`; a second one — audiences for planning and the traffic forecast — shipped as `0.13.0` (its follow-ups as `0.13.1`), so M15 is `0.14.0` (released 2026-12-13; the web's false-alarm check followed as `0.14.1`, the all-metrics Results tab as `0.14.2`) and M16 `0.15.0`. The milestone NAMES are kept,
 because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
 polished library, 2.0 = the finished product; both come later. The plan itself
 passed a 3-critic adversarial review (11 findings, incl. 1 blocker — folded in
