@@ -117,6 +117,12 @@ export async function runExperiment(session: Session, name: string, metric?: str
   return reply.job_id ?? null;
 }
 
+/** `abk validate` on the experiment: the false-alarm check, a job like Update. */
+export async function validateExperiment(session: Session, name: string): Promise<string | null> {
+  const reply = await post<SpawnReply>(session, `${session.e(name)}/validate`, {});
+  return reply.job_id ?? null;
+}
+
 function proposalNote(reply: ProposalReply): string {
   if (!reply.applied) return reply.url ? `Proposed for review: ${reply.url}` : `Proposed: ${reply.summary}`;
   const extra = (reply.warnings ?? []).join(' ');

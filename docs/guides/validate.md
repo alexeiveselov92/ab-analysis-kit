@@ -338,6 +338,15 @@ The real-α signal must not live only in a separate command, so `abk validate` f
   `abk validate` (or Auto mode) is what flips the chip to `calibrated`, so you can't
   ship a mis-calibrated method without seeing the cost.
 
+## On the `abk serve` web
+
+The experiment page's **Checks** tab shows the same rows as a table — false
+alarms against the budget, the peeking column, achieved MDE, and power and
+coverage when `--inject-effect` measured them — counts a metric over budget on
+the tab's badge, and lists the other methods the latest check scored for a
+failing metric, the recommended one first. An analyst can start `abk validate`
+from there. See [abk serve](serve.md).
+
 ## Gotchas
 
 - **Editing `method_params` orphans the calibration.** The chip keys off

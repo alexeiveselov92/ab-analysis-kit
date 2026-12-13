@@ -31,6 +31,7 @@ from abkit.control import (
 )
 from abkit.control.actions import ActionEvent
 from abkit.database.internal_tables import InternalTablesManager
+from abkit.database.internal_tables._aa_runs import AA_RUN_COLUMNS
 from abkit.tuning.overview import UnknownWindowPreset
 from tests._helpers.fake_db import FakeDatabaseManager
 
@@ -456,3 +457,76 @@ class TestCommands:
         assert "sys.path[:] = [p for p in sys.path if p not in ('', os.getcwd())]" in (
             commands.CLI_BOOTSTRAP
         )
+
+
+def _aa(handle, run_id: str, mcid: str, method: str, fpr: float, **extra) -> dict:
+    record = dict.fromkeys(AA_RUN_COLUMNS)
+    record.update(
+        experiment="alpha",
+        run_id=run_id,
+        metric="revenue",
+        method_name=method,
+        method_params="{}",
+        method_config_id=mcid,
+        mode="fpr",
+        iterations=2000,
+        alpha=0.05,
+        fpr=fpr,
+        peeking_fpr=fpr * 2,
+        achieved_mde=0.04,
+        verdict="ok",
+        details="{}",
+        status="success",
+        error_message="",
+    )
+    record.update(extra)
+    return record
+
+
+class TestCalibrationRead:
+    """The web's calibration panel: the cell the chip matched, the other methods
+    the latest check scored, and the family block — all persisted numbers."""
+
+    def test_the_matched_cell_and_the_alternatives(self, handle):
+        from abkit.control import reads
+
+        mcid = handle.experiment_entry("alpha")[1].comparisons[0].method.method_config_id
+        with handle.require_pool().checkout() as slot:
+            # an older check of the config's own method, then a newer matrix whose
+            # recommended row is another method
+            slot.tables.save_aa_run(_aa(handle, "old:a", mcid, "t-test", 0.052))
+            slot.tables.save_aa_run(
+                _aa(handle, "new:a", mcid, "t-test", 0.11, peeking_fpr_sequential=0.049)
+            )
+            slot.tables.save_aa_run(
+                _aa(
+                    handle,
+                    "new:b",
+                    "other-id",
+                    "bootstrap",
+                    0.05,
+                    details='{"recommended": true, "recommended_rationale": "in budget"}',
+                )
+            )
+        reply = reads.get_calibration(handle, "alpha")
+        [comparison] = reply["comparisons"]
+        # the chip reads the NEWEST row for the key; the cell is that same row
+        assert comparison["state"] == "calibrated" and comparison["fpr"] == 0.11
+        assert comparison["over_budget"] is True
+        assert comparison["method"] == "t-test" and comparison["method_config_id"] == mcid
+        assert comparison["cell"]["fpr"] == 0.11
+        assert comparison["cell"]["peeking_fpr_sequential"] == 0.049
+        assert comparison["checked_at"] is not None
+        # the alternatives are the latest invocation's OTHER methods on the metric
+        [alt] = comparison["alternatives"]
+        assert alt["method"] == "bootstrap" and alt["recommended"] is True
+        assert alt["rationale"] == "in budget"
+
+    def test_nothing_checked_reads_empty(self, handle):
+        from abkit.control import reads
+
+        reply = reads.get_calibration(handle, "alpha")
+        [comparison] = reply["comparisons"]
+        assert comparison["state"] == "uncalibrated"
+        assert comparison["cell"] is None and comparison["alternatives"] == []
+        assert reply["family"] is None

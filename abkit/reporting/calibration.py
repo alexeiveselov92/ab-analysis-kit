@@ -119,6 +119,15 @@ def _matrix_row(row: dict) -> dict:
     }
 
 
+def matrix_row(row: dict) -> dict:
+    """One persisted ``_ab_aa_runs`` row → a ``CalibrationRow`` (the public name).
+
+    The hosted web's calibration panel reads the row the D3 lookup matched, which
+    need not belong to the latest invocation the matrix block shows.
+    """
+    return _matrix_row(row)
+
+
 def _headline(rows: list[dict], lead: dict) -> str:
     """The one-line "nominal α X%, real peeking FPR Y%" story (R10)."""
     alpha = lead.get("alpha")

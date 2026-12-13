@@ -260,9 +260,22 @@ def query_series(
 
 
 def get_calibration(handle: ProjectHandle, name: str) -> dict[str, Any]:
-    """The A/A calibration state of every comparison — the explore chip's lookup."""
+    """The A/A calibration state of every comparison — the explore chip's lookup.
+
+    Beside the chip state (``find_calibration``, keyed by metric,
+    ``method_config_id`` and the EFFECTIVE alpha), each comparison carries the
+    persisted cell that lookup matched (``cell``: power, achieved MDE, coverage,
+    the always-valid column — whatever that ``abk validate`` measured) and the
+    OTHER methods the latest invocation scored on its metric (``alternatives``,
+    the Recommended one flagged). ``family`` is the latest invocation's composed
+    sweep. Every number is a persisted ``_ab_aa_runs`` value; nothing is
+    recomputed.
+    """
     experiment = _experiment(handle, name)
+    import math
+
     from abkit.pipeline import comparison_alpha, effective_alphas
+    from abkit.reporting.calibration import build_calibration_block, matrix_row
     from abkit.tuning.recompute import find_calibration, resolve_fpr_budget
 
     alphas = effective_alphas(experiment, handle.project)
@@ -270,17 +283,50 @@ def get_calibration(handle: ProjectHandle, name: str) -> dict[str, Any]:
         aa_rows = (
             slot.tables.get_aa_runs(experiment.name) if slot.tables.aa_runs_table_exists() else []
         )
+    block = build_calibration_block(aa_rows) or {}
+    latest = block.get("matrix_rows") or []
     comparisons = []
     for comparison in experiment.comparisons:
         alpha = comparison_alpha(comparison, alphas)
+        mcid = comparison.method.method_config_id
         status = find_calibration(
             aa_rows,
             comparison.metric,
-            comparison.method.method_config_id,
+            mcid,
             alpha,
             budget=resolve_fpr_budget(handle.project, alpha, handle.metrics.get(comparison.metric)),
         )
-        comparisons.append({"metric": comparison.metric, **vars(status)})
+        # the row the lookup read: newest successful cell for this key AT this alpha
+        matched = [
+            row
+            for row in aa_rows
+            if row.get("metric") == comparison.metric
+            and row.get("method_config_id") == mcid
+            and row.get("status") == "success"
+            and row.get("fpr") is not None
+            and row.get("alpha") is not None
+            and math.isclose(float(row["alpha"]), alpha, rel_tol=1e-9, abs_tol=1e-12)
+        ]
+        newest = max(
+            matched,
+            key=lambda row: (row.get("created_at") is not None, row.get("created_at")),
+            default=None,
+        )
+        comparisons.append(
+            {
+                "metric": comparison.metric,
+                **vars(status),
+                "method": comparison.method.name,
+                "method_config_id": mcid,
+                "checked_at": None if newest is None else newest.get("created_at"),
+                "cell": None if newest is None else matrix_row(newest),
+                "alternatives": [
+                    row
+                    for row in latest
+                    if row["metric"] == comparison.metric and row["method_config_id"] != mcid
+                ],
+            }
+        )
     caveats = []
     if len(experiment.assignment.variants) > 2 and aa_rows:
         caveats.append(
@@ -293,8 +339,15 @@ def get_calibration(handle: ProjectHandle, name: str) -> dict[str, Any]:
         {
             "experiment": experiment.name,
             "comparisons": comparisons,
+            "family": block.get("family"),
             "runs_read": len(aa_rows),
             "caveats": caveats,
+            "note": (
+                "fpr is the share of A/A placebos (no true effect) that came out "
+                "significant at one look; a comparison is trustworthy when it stays "
+                "within budget. power and coverage exist only when the check planted "
+                "an effect (`abk validate --inject-effect`)"
+            ),
         }
     )
 

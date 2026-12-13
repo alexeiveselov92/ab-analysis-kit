@@ -137,17 +137,58 @@ export interface TrafficReply {
   };
 }
 
+/** One persisted `_ab_aa_runs` cell (reporting/calibration.py `_matrix_row`). */
+export interface CalibrationCell {
+  metric: string | null;
+  method: string | null;
+  method_config_id: string | null;
+  fpr: number | null;
+  peeking_fpr: number | null;
+  power: number | null;
+  achieved_mde: number | null;
+  coverage: number | null;
+  alpha: number | null;
+  budget: number | null;
+  over_budget: boolean;
+  recommended: boolean;
+  rationale: string | null;
+  iterations: number | null;
+  injected_effect: number | null;
+  peeking_fpr_sequential: number | null;
+}
+
+export interface CalibrationComparison {
+  metric: string;
+  state: 'uncalibrated' | 'calibrated' | 'alpha_mismatch';
+  alpha: number;
+  calibrated_alpha: number | null;
+  fpr: number | null;
+  peeking_fpr: number | null;
+  peeking_fpr_sequential: number | null;
+  budget: number | null;
+  over_budget: boolean | null;
+  runs: number;
+  headline: string;
+  method: string;
+  method_config_id: string;
+  checked_at: string | null;
+  /** the cell the lookup matched; null when nothing matched at this alpha */
+  cell: CalibrationCell | null;
+  /** the latest check's OTHER methods on this metric */
+  alternatives: CalibrationCell[];
+}
+
 export interface CalibrationReply {
   experiment: string;
-  comparisons: Array<{
-    metric: string;
-    state: 'uncalibrated' | 'calibrated' | 'alpha_mismatch';
-    fpr: number | null;
+  comparisons: CalibrationComparison[];
+  family: {
+    correction: string | null;
+    fwer: number | null;
+    fdr: number | null;
     budget: number | null;
-    over_budget: boolean | null;
-    runs: number;
-    headline: string;
-  }>;
+    over_budget: boolean;
+    n_metrics: number | null;
+  } | null;
   caveats: string[];
 }
 

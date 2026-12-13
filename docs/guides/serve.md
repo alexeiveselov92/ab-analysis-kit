@@ -393,11 +393,26 @@ One experiment opens on its own page: the verdict first, in plain words
 ("Ship one_page", "Safety metric got worse", "Too early"), each version's
 result beside it, then tabs — **Results** (each version against control per
 metric, and the day-by-day chart), **Checks** (traffic split, enough users,
-safety metrics, the false-alarm rate, a held lock; the tab's badge counts
-what is wrong), **Setup** and **History**. Technical terms sit behind the ⓘ
+safety metrics, a held lock, and the false-alarm check — see below; the tab's
+badge counts what is wrong, a metric over its false-alarm budget included),
+**Setup** and **History**. Technical terms sit behind the ⓘ
 hints. Every verdict is the readout's, over the same persisted results the
 localhost dashboard reads. Filters, tabs and the open experiment live in the
 URL, so a filtered list or a tab is a link someone can send.
+
+**"Can these verdicts be trusted?"** is the [A/A check](validate.md) on the
+Checks tab: one line saying how many metrics can be trusted (and what to do
+about the one that cannot), then a table per metric — how often it "found" a
+difference in fake A/A tests against its limit, the same if checked daily
+(with the always-valid figure when the check measured one), the smallest
+change it sees, and Trustworthy / Too many false alarms. Power ("Catches a
+real +x%") and coverage appear only when the check planted an effect
+(`abk validate --inject-effect`). A metric over its limit lists the other
+methods the same check scored on it, with the recommended one and — when
+config proposals are on — a button that opens the config to switch. The
+family line underneath is the chance that at least one metric shows a false
+winner. An analyst can start the check from the page (it runs
+`abk validate` as a job); a reader sees the result only.
 
 `tags:` and `owner:` in an experiment's YAML are what the list filters by.
 The page follows the system's light or dark setting (the moon button
