@@ -217,7 +217,7 @@ divisor, so the correction is inspectable rather than hidden.
 
 The statistical method is bound on the experiment's comparison, not the metric —
 one metric can be read with different methods by different experiments. abkit
-never special-cases a method name; methods are plugins (12 registered). See
+never special-cases a method name; methods are plugins (13 registered). See
 [methods](compute-methods.md) for the full catalogue and how `input_kind` must match the
 metric `type` (e.g. `z-test` needs a `fraction`, `ratio-delta` needs a `ratio`).
 

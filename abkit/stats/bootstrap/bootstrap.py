@@ -104,6 +104,8 @@ class BaseBootstrapMethod(BaseMethod):
     supports_sequential = False
     # The whole family implements the m10 WP5 _resample/_finalize split.
     supports_resample_memo: ClassVar[bool] = True
+    # Resampling needs the units; there is no from_suffstats (m15 D3).
+    requires_samples: ClassVar[bool] = True
 
     # --- the template method (m10 WP5) ------------------------------------------
     @abstractmethod

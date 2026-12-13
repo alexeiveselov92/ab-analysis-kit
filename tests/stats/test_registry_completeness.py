@@ -35,11 +35,12 @@ from types import ModuleType
 
 import abkit.stats.bootstrap as bootstrap_package
 import abkit.stats.parametric as parametric_package
+import abkit.stats.rank as rank_package
 from abkit.stats.base import BaseMethod
 from abkit.stats.registry import available_methods, get_method_class
 
 #: The documented canonical set (architecture.md "Methods — a plugin registry
-#: (12 registered)"): 6 closed-form + 6 bootstrap. Update deliberately alongside
+#: (13 registered)"): 6 closed-form + 6 bootstrap + 1 rank (m15 MTH-2). Update deliberately alongside
 #: the docs when a method is added or removed — see the module docstring.
 DOCUMENTED_METHOD_NAMES: frozenset[str] = frozenset(
     {
@@ -57,6 +58,8 @@ DOCUMENTED_METHOD_NAMES: frozenset[str] = frozenset(
         "paired-poisson-bootstrap",
         "post-normed-bootstrap",
         "paired-post-normed-bootstrap",
+        # rank (m15 MTH-2)
+        "mann-whitney",
     }
 )
 
@@ -108,7 +111,12 @@ def _concrete_method_classes() -> set[type[BaseMethod]]:
     """
     _import_every_submodule(parametric_package)
     _import_every_submodule(bootstrap_package)
-    family_prefixes = (parametric_package.__name__ + ".", bootstrap_package.__name__ + ".")
+    _import_every_submodule(rank_package)
+    family_prefixes = (
+        parametric_package.__name__ + ".",
+        bootstrap_package.__name__ + ".",
+        rank_package.__name__ + ".",
+    )
     return {
         cls
         for cls in _all_base_method_subclasses()
@@ -143,7 +151,7 @@ def test_every_concrete_method_class_is_registered() -> None:
 
 
 def test_registry_matches_documented_method_set() -> None:
-    """Pin the registry's canonical name set to the documented 12 (see module docstring).
+    """Pin the registry's canonical name set to the documented 13 (see module docstring).
 
     This is a completeness pin, not a freeze: a deliberate new method should
     update DOCUMENTED_METHOD_NAMES here alongside CLAUDE.md / architecture.md
@@ -153,7 +161,7 @@ def test_registry_matches_documented_method_set() -> None:
     missing = DOCUMENTED_METHOD_NAMES - actual
     extra = actual - DOCUMENTED_METHOD_NAMES
     assert not missing and not extra, (
-        "registry method set drifted from the documented 12 "
+        "registry method set drifted from the documented 13 "
         "(.claude/rules/architecture.md 'Methods — a plugin registry'): "
         f"missing={sorted(missing)}, undocumented-extra={sorted(extra)}. "
         "If this is a deliberate new/removed method, update DOCUMENTED_METHOD_NAMES "

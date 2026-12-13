@@ -742,6 +742,7 @@ class TestKnobSurface:
             "bootstrap",
             "poisson-bootstrap",
             "post-normed-bootstrap",
+            "mann-whitney",  # m15 MTH-2: a sample metric offers the rank method
         }
         assert surface["configured"]["method"] == "t-test"
         assert surface["configured"]["method_config_id"] == (
@@ -769,6 +770,11 @@ class TestKnobSurface:
         assert alpha_knob_tier(ratio) == "E"
         assert alpha_knob_tier(cuped) == "E"  # M9 WP2 — was the α-inversion tier
         assert alpha_knob_tier(boot) == "S"
+        # m15 D3: a seedless sample-only method is Tier S too — the old seed probe
+        # would have put it in Tier E, reconstructing from moments it cannot read
+        rank = get_method_class("mann-whitney")
+        assert {classify_knob(rank, s.name) for s in rank.param_specs} == {"S"}
+        assert alpha_knob_tier(rank) == "S"
 
     def test_param_specs_ride_verbatim_with_identity_flags(self, warehouse, tables):
         experiment = make_experiment("exp_specs", "arpu", BOOTSTRAP)

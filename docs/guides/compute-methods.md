@@ -9,7 +9,7 @@ WIN / LOSE / FLAT / INCONCLUSIVE verdict.
 
 Methods are **plugins**. You pick one by its registry `name` and pass its
 `params`; the pipeline, database layer, and CLI never special-case a method name.
-This page is the catalogue: the 12 registered methods, when to use each, their
+This page is the catalogue: the 13 registered methods, when to use each, their
 params, the identity rules that decide when a result series is orphaned, and the
 legacy branches that are deliberately quarantined.
 
@@ -44,13 +44,13 @@ match the metric's `type` or the config layer rejects the experiment
 | Metric `type` | `input_kind` | Method family |
 |---|---|---|
 | `fraction` | `fraction` | `z-test` (proportion / rate) |
-| `sample` | `sample` | `t-test`, `cuped-t-test`, `bootstrap`, `poisson-bootstrap`, `post-normed-bootstrap` |
+| `sample` | `sample` | `t-test`, `cuped-t-test`, `bootstrap`, `poisson-bootstrap`, `post-normed-bootstrap`, `mann-whitney` |
 | `ratio` | `ratio` | `ratio-delta` |
 
 A mismatch (e.g. a `z-test` on a `sample` metric) is a config error with an
 explicit message. See [metrics](metrics.md) for how a metric's `type` is set.
 
-## The 12 registered methods
+## The 13 registered methods
 
 | Family | Registry `name` | Aliases | Params beyond `test_type` |
 |---|---|---|---|
@@ -66,6 +66,7 @@ explicit message. See [metrics](metrics.md) for how a metric's `type` is set.
 | bootstrap, paired | `paired-bootstrap` | — | as `bootstrap` |
 | bootstrap, paired | `paired-poisson-bootstrap` | — | as `poisson-bootstrap` |
 | bootstrap, paired | `paired-post-normed-bootstrap` | — | as `bootstrap` (absolute-only — see quarantine) |
+| rank | `mann-whitney` | `mannwhitney`, `mann-whitney-u` | (none; `test_type` is `absolute` only) |
 
 Names are case-insensitive and normalise `_` to `-` (`Z_Test` → `z-test`).
 
@@ -274,6 +275,41 @@ byte-identical bootstrap rows regardless of the seed value, because abkit derive
 a deterministic per-row seed from the row's identity (experiment, metric, arms,
 cutoff, `n_samples`). You get reproducibility for free; changing `seed` never
 starts a new series and never re-shuffles a published one.
+
+## `mann-whitney` — did a typical user move, whatever the whales did?
+
+The mean methods answer "did the average move?". On revenue the average is often
+carried by a handful of very large spenders, and one of them landing in an arm can
+make or unmake a result. `mann-whitney` answers a different question: **does a user
+in the treatment tend to sit above a user in control?** Its effect is **Cliff's δ**:
+
+```
+δ = P(treatment > control) − P(treatment < control)      in [−1, 1]
+```
+
+`0` means neither arm tends to sit higher; `0.1` means a random treatment user is
+above a random control user 10 points more often than below. Ties count half.
+Because only the ORDER of values matters, a log, a cap or one user with a
+million-dollar order cannot move it.
+
+```yaml
+method: {name: mann-whitney}
+```
+
+- **What it is not.** It does not estimate how much revenue changed; report the
+  mean methods beside it for that. δ is a probability difference, so it is
+  `test_type: absolute` only, and `min_effect` is in δ units.
+- **The variance is the honest one.** The textbook Mann–Whitney p-value assumes
+  the two arms have the SAME distribution, so when a change spreads users out
+  without moving the middle it is badly wrong: on an exact null with three times
+  the spread in the smaller arm it reads 13.6% false positives at α = 0.05, and
+  1.0% the other way round. abkit uses the Brunner–Munzel test (the unconditional
+  rank variance, a t reference): **4.8% and 5.0%** on the same draws, and the
+  interval and the p-value always agree.
+- **It needs the units.** It reads per-user values, so `abk plan` does not size it
+  (there is no versioned power formula), `abk validate` cannot score it, it is
+  never computed from day state, and explore recomputes it from the cached units.
+  It is fixed-horizon (no `sequential` mode), like the bootstrap methods.
 
 ## Paired variants are notebook-only
 

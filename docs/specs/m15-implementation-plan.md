@@ -76,7 +76,7 @@ default moves, so no published series moves.
 |---|---|---|
 | MTH-0 | This plan | — |
 | MTH-1 ✅ | `reference: student` (D1, D2): `df` through the four kernels, the five methods, batch parity, the planner note | as built §2 |
-| MTH-2 | `requires_samples` (D3) + `mann-whitney` (D4) | — |
+| MTH-2 ✅ | `requires_samples` (D3) + `mann-whitney` (D4) | as built §2 |
 | MTH-3 | `ci: bca` (D5) | — |
 | MTH-4 | The cluster diagnosis + the CR0 equivalence (D6) | — |
 | MTH-5 | The exit gate: the `v0.13.1` compatibility capture, the A/A artifact (D9, D7's measurement), the docs | — |
@@ -111,3 +111,30 @@ from the design:
 4. **Explore needed nothing**: knobs are derived from `param_specs`, and the knob's
    tier is E (suffstats reconstruct exactly), so a `reference` drag recomputes
    through the method itself.
+
+### MTH-2 — `requires_samples` + `mann-whitney`
+
+Authoritative record: [statistics-changes.md §4.8](statistics-changes.md). Deltas:
+
+1. **D4 is amended: the reference is t.** The A/A measured the normal reading at
+   6.2% FPR on 20/20; Brunner–Munzel's own t (Welch–Satterthwaite df over the two
+   placement variances, MTH-1's `df` keyword) reads 5.4%. The method matches
+   scipy's `brunnermunzel` default at rel-1e-10.
+2. **The seed proxies were FOUR modules, and two needed both questions.**
+   `tuning/recompute` keeps `_needs_seed` for seed derivation and the reusable
+   instance, and reads `requires_samples` for the knob tiers, Tier E and the
+   α-inversion guard; `planning/plan` and `planning/draft` decide on
+   `requires_samples` and keep the seed only to choose the WORD ("resampling" vs
+   "rank") — the bootstrap refusal text is pinned by the plan golden;
+   `pipeline/state` reads the capability alone; `pipeline/analyze`'s seed check is
+   the seed question and stays. `abk validate` had no proxy: it scores through
+   `from_suffstats`, so a sample-only cell fails with its own `StatsError` (the
+   bootstrap precedent). The AST gate allowlists the four legitimate seed probes by
+   (module, function) and is proven to bite.
+3. **The closed-form roster in `tests/stats/test_parametric_methods.py` is now
+   derived from `requires_samples`**, not from "not a bootstrap subclass" — the same
+   proxy, one level down in the tests.
+4. **A named follow-up, not fixed here**: the bootstrap refusal advises
+   "measure it with `abk validate --inject-effect`", which cannot score a
+   sample-only method. The sentence is pinned by the plan golden; correcting it is
+   its own change.

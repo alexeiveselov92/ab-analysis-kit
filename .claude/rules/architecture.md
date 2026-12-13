@@ -270,12 +270,13 @@ Enforced by `tests/stats/test_purity.py`.
   Merges are Welford/Chan-stable (`accumulate.py`).
 - `align_paired` aligns paired samples by unit.
 
-### Methods — a plugin registry (12 registered)
+### Methods — a plugin registry (13 registered)
 
 | Family | Registry names |
 |---|---|
 | Parametric (`from_suffstats` + `from_samples`) | `t-test`, `paired-t-test`, `z-test`, `cuped-t-test`, `paired-cuped-t-test`, `ratio-delta` |
 | Bootstrap (vectorised block-streaming engine) | `bootstrap`, `paired-bootstrap`, `poisson-bootstrap`, `paired-poisson-bootstrap`, `post-normed-bootstrap`, `paired-post-normed-bootstrap` |
+| Rank (`from_samples` only, deterministic; m15) | `mann-whitney` |
 
 - One method = one `BaseMethod` subclass + `@register` (+aliases). The
   pipeline/DB/CLI never special-case a method name.

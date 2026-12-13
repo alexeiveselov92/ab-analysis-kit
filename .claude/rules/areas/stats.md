@@ -521,3 +521,28 @@ paths:
 - **The A/A artifact is `docs/research/2026-12-m15-methods-aa/`** (one script per
   option, chunked, run under `ulimit -v`): the default reads 8% FPR at 10/10, the
   option 4.9%; on lognormal 30/30 the option is conservative (4.0%).
+
+### M15 MTH-2 facts an assistant must know (`requires_samples`, `mann-whitney`)
+
+- **`requires_samples` is THE "can moments serve it?" flag** (ClassVar; bootstrap
+  base + `mann-whitney`). Explore's tiers/Tier E/α-inversion, the planner, the
+  draft ranking and the STATE writer read it. "Declares a `seed`" answers only
+  "derive a per-row seed" — `tests/stats/test_mann_whitney.py` AST-gates every
+  other use, allowlisted by (module, function). A new sample-only plugin needs the
+  flag and nothing else; a test roster that says "closed-form" must derive from it.
+- **`mann-whitney` is Brunner–Munzel, not the textbook test**: the unconditional
+  placement variance and a t reference (MTH-1's `df` keyword). The permutation
+  variance is a test only of IDENTICAL distributions — measured 13.6%/1.0% FPR on a
+  same-centre, unequal-spread null; the method reads 5.0%/4.8%. The known answer is
+  scipy's `brunnermunzel(control, treatment)` (positive when treatment sits higher)
+  at rel-1e-10.
+- **Its own `test_type` spec has one choice, `absolute`** — δ has no lift form, and
+  every surface formats an effect off `test_type`. Not the shared
+  `TEST_TYPE_PARAM`, whose default is `relative`.
+- **It routes around moments by construction**: the plan refuses it ("rank method
+  — no versioned power formula"), validate fails its cells with a `StatsError`,
+  explore recomputes it in Tier S. Tier S labels points `exact` too — to prove a
+  path, compare a cached engine with a cold one (the cold one must return no
+  `exact` point).
+- **The A/A artifact** is `docs/research/2026-12-m15-methods-aa/aa_mann_whitney.py`
+  (pure-python loop, ~2 min at 20 000 a cell; run it under `ulimit -v`).

@@ -26,6 +26,23 @@ number change).
   `sequential: {enabled: true}` like the other non-`z·SE` intervals, with its own
   wording; `abk plan` notes that it still sizes with the normal formula.
   ([statistics-changes §4.7](docs/specs/statistics-changes.md))
+- **`mann-whitney`, a rank method** — effect = Cliff's δ = P(treatment > control) −
+  P(treatment < control), ties half: "does a typical user move?", which no whale
+  and no log transform can shift. The Brunner–Munzel test (the unconditional rank
+  variance, a t reference) rather than the textbook Mann–Whitney p-value, which is
+  wrong whenever a change moves the spread: on a null with three times the spread
+  in one arm the textbook test reads 13.6% / 1.0% false positives at α = 0.05,
+  `mann-whitney` 5.0% / 4.8%. Interval and p-value are one decision; `test_type`
+  is `absolute` only. Sample-only: `abk plan` refuses it, `abk validate` cannot
+  score it, no day state, no sequential mode; explore recomputes it from the
+  cached units. ([statistics-changes §4.8](docs/specs/statistics-changes.md))
+
+### Changed
+
+- **"Needs per-unit samples" is a declared capability, `requires_samples`**, not
+  "declares a `seed`" — the proxy explore, `abk plan`, the draft ranking and the
+  STATE writer used. No existing method's routing changes (every seeded method is
+  sample-only); a seedless sample-only plugin is now routed correctly.
 
 ## [0.13.1] - 2026-12-12
 

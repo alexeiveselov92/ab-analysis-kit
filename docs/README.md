@@ -87,9 +87,9 @@ Every `abk run` executes three stages per experiment (architecture.md):
    decided under go to `_ab_experiments`); `abk run --report`, the `abk explore` cockpit and the
    dashboard compute the same answer live.
 
-The statistical methods are **plugins** — twelve are registered today (`t-test`,
+The statistical methods are **plugins** — thirteen are registered today (`t-test`,
 `paired-t-test`, `z-test`, `cuped-t-test`, `paired-cuped-t-test`, `ratio-delta`,
-plus six bootstrap variants). Nothing in the pipeline special-cases a method by
+six bootstrap variants, and the rank method `mann-whitney`). Nothing in the pipeline special-cases a method by
 name; a comparison just names the one it wants. See
 [compute methods](guides/compute-methods.md).
 

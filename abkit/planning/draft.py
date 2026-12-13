@@ -692,8 +692,13 @@ def _rank_one(
 
     if metric_type == "ratio" or method_cls.input_kind == "ratio":
         return unrankable("ratio metric — no versioned power formula, so no MDE to rank by")
-    if any(param.name == "seed" for param in method_cls.param_specs):
-        return unrankable("resampling method — no closed-form power to rank by")
+    if method_cls.requires_samples:
+        family = (
+            "resampling"
+            if any(param.name == "seed" for param in method_cls.param_specs)
+            else "rank"
+        )
+        return unrankable(f"{family} method — no closed-form power to rank by")
     if method_cls.is_paired:
         return unrankable("paired design — not sized pre-launch")
     method_name = spec["name"]

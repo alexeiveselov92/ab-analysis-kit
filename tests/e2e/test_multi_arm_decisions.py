@@ -411,7 +411,14 @@ class TestTwoArmByteCompatibility:
         # knob (and its tier) and assert it is the only thing that grew, so the gate
         # still sees any other addition.
         grown = 0
+        offered: set[str] = set()
         for metric, entry in block["metrics"].items():
+            # m15 MTH-2 adds ONE method, the rank one, to every sample metric's list
+            old_names = [m["name"] for m in captured["metrics"][metric]["methods"]]
+            new = [m for m in entry["methods"] if m["name"] not in old_names]
+            assert {m["name"] for m in new} <= {"mann-whitney"}
+            offered |= {m["name"] for m in new}
+            entry["methods"] = [m for m in entry["methods"] if m["name"] in old_names]
             for index, method in enumerate(entry["methods"]):
                 names = [spec["name"] for spec in method["params"]]
                 old = captured["metrics"][metric]["methods"][index]
@@ -424,6 +431,7 @@ class TestTwoArmByteCompatibility:
                 method["params"] = method["params"][:-1]
                 grown += 1
         assert grown, "no mean method carries the m15 `reference` knob — the strip is a no-op"
+        assert offered == {"mann-whitney"}, "the rank method is offered on no metric"
         assert_reproduces(block, captured, "explore.block")
 
     def test_the_cockpit_carries_the_report_payload_through_verbatim(self, two_arm):

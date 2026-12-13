@@ -367,6 +367,13 @@ class BaseMethod(ABC):
     #: Needs a per-unit ``cov_array`` on both samples (CUPED / post-normed) —
     #: the explore Tier-S gate reads this instead of guessing from param names.
     requires_covariate: ClassVar[bool] = False
+    #: Needs PER-UNIT samples: there is no ``from_suffstats`` (resampling and rank
+    #: methods). Every "can this be computed from moments?" decision reads THIS
+    #: flag — explore's Tier E, the planner, the STATE writer — never "does it
+    #: declare a ``seed``", which was a true proxy only while every sample-only
+    #: method was a bootstrap (m15 D3). ``seed`` keeps meaning one thing: derive a
+    #: per-row seed.
+    requires_samples: ClassVar[bool] = False
     #: Eligible for the M5 always-valid sequential transform. True requires a
     #: symmetric normal fixed CI, whose SE is recoverable by CI-inversion
     #: (``sequential.se_from_ci_length``); the pipeline dispatches on this flag
