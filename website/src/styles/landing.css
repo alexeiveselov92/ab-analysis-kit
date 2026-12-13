@@ -275,6 +275,25 @@ a.badge:hover {
   align-items: center;
   gap: 6px;
 }
+.hero-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 14px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.hn-item {
+  color: var(--subtle);
+  text-decoration: none;
+}
+.hn-item:hover {
+  color: var(--ink);
+}
+.hn-value {
+  color: var(--ink);
+  font-weight: 600;
+}
 .ht-dot {
   width: 6px;
   height: 6px;

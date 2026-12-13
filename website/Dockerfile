@@ -28,7 +28,11 @@ COPY website/astro.config.mjs website/tsconfig.json ./website/
 COPY website/scripts ./website/scripts
 COPY website/src ./website/src
 COPY website/public ./website/public
-RUN npm run build --workspace website
+# The landing reads GitHub stars + PyPI downloads at build time; a value that
+# changes daily invalidates this layer, or the GHA layer cache would serve
+# yesterday's numbers to the scheduled rebuild.
+ARG STATS_STAMP=unset
+RUN echo "project stats as of ${STATS_STAMP}" && npm run build --workspace website
 
 # ---- serve ----
 FROM nginx:alpine
