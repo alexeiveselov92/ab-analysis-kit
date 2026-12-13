@@ -6,7 +6,7 @@
 // filter lives in the URL, so a filtered list is a link someone can send.
 
 import type { Session } from '../api';
-import { rangeBar, sharedScale } from '../charts';
+import { rangeBar } from '../charts';
 import { append, clear, h, hint, icon } from '../dom';
 import {
   BUCKETS,
@@ -518,11 +518,6 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
   }
 
   function table(sessionArg: Session, shown: Array<{ entry: Entry; j: Judgement }>): HTMLElement {
-    const rows = shown.map(({ entry }) => sessionArg.rows.get(entry.name));
-    const relative = rows.flatMap((row, i) =>
-      row && mainTestType(shown[i].entry) === 'relative' ? [row.ci[0], row.ci[1], row.effect] : [],
-    );
-    const scale = sharedScale(relative, 0.02);
     const onTag = (tag: string): void => {
       state.tag = tag;
       state.page = 0;
@@ -549,7 +544,7 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
               { style: 'width:190px' },
               'Change vs control ',
               hint(
-                'The dot is the best estimate, the bar the likely range. Bars share one scale when the change is in percent.',
+                'The main metric. The dot is the best estimate, the line with caps the likely range, the vertical rule zero; coloured when the range clears zero. Each bar is scaled to itself: the metrics differ.',
               ),
             ),
             h('th', { style: 'width:150px' }, 'Progress'),
@@ -586,7 +581,18 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
                 verdictChip(j),
                 sessionArg.rows.error(entry.name) ? h('div', { class: 'p-desc p-fg-lose' }, 'could not load') : null,
               ),
-              h('td', { style: 'font-size:14px' }, entry.main_metric ?? '—'),
+              h(
+                'td',
+                { style: 'font-size:14px' },
+                entry.main_metric ?? '—',
+                entry.control && entry.treatments?.length
+                  ? h(
+                      'div',
+                      { class: 'p-desc p-mono', title: `${entry.treatments.length + 1} groups, by their config names` },
+                      `${entry.treatments.length + 1} groups · ${entry.control} vs ${entry.treatments.join(', ')}`,
+                    )
+                  : null,
+              ),
               h(
                 'td',
                 null,
@@ -598,9 +604,9 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
                         row.effect,
                         row.ci[0],
                         row.ci[1],
-                        type === 'relative' ? scale : sharedScale([row.ci[0], row.ci[1], row.effect]),
+                        null,
                         effectTone(row),
-                        96,
+                        110,
                         `${entry.main_metric ?? ''} ${fmtEffect(row.effect, type)}`,
                       )
                     : h('span', { style: 'width:96px;display:inline-block' }),
@@ -612,6 +618,8 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
                       title: j.arm ? `${j.arm} vs control` : null,
                     },
                     row ? fmtEffect(row.effect, type) || '—' : '',
+                    // which version the number belongs to, when there are several
+                    j.arm && (entry.treatments?.length ?? 0) > 1 ? h('div', { class: 'p-desc' }, j.arm) : null,
                   ),
                 ),
               ),

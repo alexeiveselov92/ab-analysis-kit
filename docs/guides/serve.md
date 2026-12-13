@@ -391,8 +391,15 @@ directly. It has four places, each answering one question:
 
 One experiment opens on its own page: the verdict first, in plain words
 ("Ship one_page", "Safety metric got worse", "Too early"), each version's
-result beside it, then tabs — **Results** (each version against control per
-metric, and the day-by-day chart), **Checks** (traffic split, enough users,
+result beside it, then tabs — **Results** (every metric in one table, grouped
+main / safety / other: the experiment's groups by their config names, the
+baseline and new-version values, the change with its likely range in numbers and
+as a bar against zero, the result in words, and the method and significance
+level each metric is judged at — with the correction for many metrics, "α 0.29%
+· ÷17" or the family rule. With several new versions each metric has a line per
+version, or the table narrows to one. "Changed" hides what did not move; a click
+opens one metric in place: every version, the day-by-day chart, the p-value, the
+smallest change it can see, why the verdict), **Checks** (traffic split, enough users,
 safety metrics, a held lock, and the false-alarm check — see below; the tab's
 badge counts what is wrong, a metric over its false-alarm budget included),
 **Setup** and **History**. Technical terms sit behind the ⓘ

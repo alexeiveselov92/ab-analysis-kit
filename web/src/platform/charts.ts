@@ -7,22 +7,27 @@ import type { Tone } from './format';
 const toneVar = (tone: Tone): string => `var(--p-${tone === 'muted' ? 'zero' : tone})`;
 
 /**
- * A range bar: the likely range as a thick translucent line, the estimate as a
- * dot, zero as a dashed tick. `scale` is the half-width of the shared domain,
- * so several bars in one table read against one axis.
+ * A range bar, read like a forest plot: the likely range as a thin line with end
+ * caps, the estimate as a small dot, zero as a solid vertical rule. Coloured only
+ * when the range clears zero, so a grey bar reads "could be no difference" at a
+ * glance.
+ *
+ * `scale` is the half-width of a domain SHARED by several bars (one metric across
+ * experiments). `null` scales the bar to itself — its range and zero — which is
+ * what a table of different metrics needs: the question there is where zero sits,
+ * not how two units compare. A range past a shared domain is drawn open-ended.
  */
 export function rangeBar(
   effect: number | null,
   lo: number | null,
   hi: number | null,
-  scale: number,
+  scale: number | null,
   tone: Tone,
   width = 120,
   label = '',
 ): SVGElement {
-  const height = 20;
-  const mid = width / 2;
-  const x = (v: number): number => Math.max(4, Math.min(width - 4, mid + (v / scale) * (mid - 6)));
+  const height = 22;
+  const mid = height / 2;
   const svg = s('svg', {
     width,
     height,
@@ -33,26 +38,34 @@ export function rangeBar(
     class: 'p-rangebar',
   });
   if (label) svg.appendChild(s('title', {}, label));
-  svg.appendChild(
-    s('line', { x1: mid, y1: 2, x2: mid, y2: height - 2, stroke: 'var(--p-zero)', 'stroke-dasharray': '3 3' }),
-  );
-  const color = toneVar(tone);
-  if (lo !== null && hi !== null && Number.isFinite(lo) && Number.isFinite(hi)) {
-    svg.appendChild(
-      s('line', {
-        x1: x(lo),
-        y1: height / 2,
-        x2: x(hi),
-        y2: height / 2,
-        stroke: color,
-        'stroke-width': 6,
-        'stroke-linecap': 'round',
-        'stroke-opacity': 0.35,
-      }),
-    );
+  const fin = (v: number | null): v is number => v !== null && Number.isFinite(v);
+  let min: number;
+  let max: number;
+  if (scale !== null && scale > 0) {
+    min = -scale;
+    max = scale;
+  } else {
+    const vs = [0, lo, hi, effect].filter(fin);
+    min = Math.min(...vs);
+    max = Math.max(...vs);
+    const pad = (max - min || Math.abs(max) || 1) * 0.12;
+    min -= pad;
+    max += pad;
   }
-  if (effect !== null && Number.isFinite(effect)) {
-    svg.appendChild(s('circle', { cx: x(effect), cy: height / 2, r: 5, fill: color }));
+  const inner = width - 8;
+  const x = (v: number): number => 4 + ((Math.max(min, Math.min(max, v)) - min) / (max - min)) * inner;
+  const color = tone === 'win' || tone === 'lose' || tone === 'hold' ? toneVar(tone) : 'var(--p-muted)';
+  svg.appendChild(s('line', { x1: x(0), y1: 2, x2: x(0), y2: height - 2, stroke: 'var(--p-zero)', 'stroke-width': 1.5 }));
+  if (fin(lo) && fin(hi)) {
+    const [a, b] = [x(lo), x(hi)];
+    svg.appendChild(s('line', { x1: a, y1: mid, x2: b, y2: mid, stroke: color, 'stroke-width': 2 }));
+    if (lo >= min) svg.appendChild(s('line', { x1: a, y1: mid - 4, x2: a, y2: mid + 4, stroke: color, 'stroke-width': 2 }));
+    if (hi <= max) svg.appendChild(s('line', { x1: b, y1: mid - 4, x2: b, y2: mid + 4, stroke: color, 'stroke-width': 2 }));
+  }
+  if (fin(effect)) {
+    svg.appendChild(
+      s('circle', { cx: x(effect), cy: mid, r: 3.5, fill: color, stroke: 'var(--p-surface)', 'stroke-width': 1.5 }),
+    );
   }
   return svg;
 }

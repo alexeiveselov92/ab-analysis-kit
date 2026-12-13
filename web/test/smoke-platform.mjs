@@ -191,8 +191,37 @@ const SERIES = {
   truncated: false,
   total_looks: 2,
 };
+const LOOK = { looks: 2, end_ts: '2026-01-15T00:00:00', size_1: 1100, size_2: 1090, srm_flag: false, insufficient_data: false, ci_kind: 'fixed', rationale: [], caveats: [] };
+const correction = (extra) => ({ scheme: 'bonferroni', raw_alpha: 0.05, alpha: 0.05, read_time: false, corrected: false, family: null, divided_by: null, ...extra });
+const RESULTS = {
+  experiment: 'exp',
+  control: 'control',
+  treatments: ['treatment'],
+  computed: true,
+  srm_flag: false,
+  srm_pvalue: 0.5,
+  warnings: [],
+  comparisons: [
+    {
+      metric: 'revenue', description: 'Revenue per user', metric_type: 'sample', role: 'main', desired_direction: 'increase',
+      test_type: 'relative', method: 't-test', method_params: { test_type: 'relative' }, min_effect: null, correction: correction(),
+      pairs: [{ ...LOOK, treatment: 'treatment', effect: 0.12, left_bound: 0.06, right_bound: 0.18, pvalue: 0.002, alpha: 0.05, reject: true, significant: true, value_1: 10, value_2: 11.2, verdict: 'WIN', rationale: ['CI excludes zero'], mde: 0.05, regressed: null }],
+    },
+    {
+      metric: 'refunds', description: null, metric_type: 'fraction', role: 'guardrail', desired_direction: 'decrease',
+      test_type: 'relative', method: 'z-test', method_params: {}, min_effect: null, correction: correction({ alpha: 0.025, corrected: true, divided_by: 2 }),
+      pairs: [{ ...LOOK, treatment: 'treatment', effect: 0.3, left_bound: 0.1, right_bound: 0.5, pvalue: 0.001, alpha: 0.025, reject: true, significant: true, value_1: 0.02, value_2: 0.026, verdict: null, mde: null, regressed: true }],
+    },
+    {
+      metric: 'sessions', description: null, metric_type: 'sample', role: 'secondary', desired_direction: 'increase',
+      test_type: 'relative', method: 't-test', method_params: {}, min_effect: null, correction: correction({ alpha: 0.025, corrected: true, divided_by: 2 }),
+      pairs: [{ ...LOOK, treatment: 'treatment', effect: 0.01, left_bound: -0.02, right_bound: 0.04, pvalue: 0.4, alpha: 0.025, reject: false, significant: false, value_1: 3, value_2: 3.03, verdict: null, mde: null, regressed: null }],
+    },
+  ],
+};
 const EXPERIMENT_ROUTES = {
   'GET /projects/demo/experiments/exp': DECL,
+  'GET /projects/demo/experiments/exp/results': RESULTS,
   'GET /projects/demo/experiments/exp/series': SERIES,
   'GET /projects/demo/experiments/exp/calibration': { comparisons: [], caveats: [] },
 };
@@ -284,7 +313,7 @@ test('the experiment page: verdict first, tabs below, Update now posts a run wit
     [...page.mount.querySelectorAll('[role="tab"]')].map((t) => t.textContent.trim().replace(/\d+$/, '')),
     ['Results', 'Checks', 'Setup', 'History'],
   );
-  await until(() => page.mount.textContent.includes('Each version vs control') && page.mount.querySelector('.p-table tbody tr td.p-mono'));
+  await until(() => page.mount.querySelector('.p-res-row'));
   press(page.mount, 'Update now');
   await until(() => posts(page.calls).length === 1);
   const post = posts(page.calls)[0];
@@ -293,6 +322,57 @@ test('the experiment page: verdict first, tabs below, Update now posts a run wit
   assert.equal(post.headers['Content-Type'], 'application/json');
   // the job strip's own status word (the header also says a past experiment "finished")
   await until(() => page.mount.querySelector('.p-job-status')?.textContent === 'finished');
+});
+
+test('Results lists every metric at once, says how each is corrected, and opens one in place', async () => {
+  const page = await booted({ routes: EXPERIMENT_ROUTES });
+  await navigate(page, '#/e/exp');
+  await until(() => page.mount.querySelectorAll('.p-res-row').length === 3);
+  const rows = [...page.mount.querySelectorAll('.p-res-row')];
+  assert.deepEqual(rows.map((r) => r.dataset.metric), ['revenue', 'refunds', 'sessions']);
+  const groups = [...page.mount.querySelectorAll('.p-res-group-title')].map((g) => g.textContent);
+  assert.deepEqual(groups, ['Main metric', 'Safety metrics', 'Other metrics']);
+  // each metric says its own result and the level it is judged at
+  assert.match(rows[0].textContent, /Better/);
+  assert.match(rows[1].textContent, /Got worse/);
+  assert.match(rows[2].textContent, /No clear change/);
+  assert.match(rows[0].querySelector('.p-res-meta').textContent, /t-test · α 5%$/);
+  assert.match(rows[1].querySelector('.p-res-meta').textContent, /α 2\.5% · ÷2/);
+  // the groups by their config names, and a range bar per metric (no sparkline)
+  assert.match(page.mount.querySelector('.p-res-groups').textContent, /2 groups.*control baseline.*treatment new version/);
+  assert.equal(page.mount.querySelectorAll('.p-res-row svg.p-rangebar').length, 3);
+  assert.equal(page.mount.querySelectorAll('svg.p-spark').length, 0);
+  assert.match(rows[0].textContent, /\+6\.0% … \+18%/);
+  // one series read only when a metric is opened, and the link names it
+  assert.ok(!page.calls.some((c) => c.key.endsWith('/series')));
+  rows[1].click();
+  await until(() => page.mount.querySelector('.p-res-box svg.p-series'));
+  const series = page.calls.filter((c) => c.key.endsWith('/series'));
+  assert.deepEqual(series.map((c) => [c.query.metric, c.query.pair]), [['refunds', 'control,treatment']]);
+  assert.equal(page.dom.window.location.hash, '#/e/exp/results/refunds');
+  assert.match(page.mount.querySelector('.p-res-box').textContent, /2\.5%: 5% divided by 2 \(Bonferroni\)/);
+  assert.match(page.mount.querySelector('.p-res-box').textContent, /Lower is better/);
+  // "Changed" hides what did not move
+  press(page.mount, 'Changed 2');
+  await until(() => page.mount.querySelectorAll('.p-res-row').length === 2);
+  assert.ok(!page.mount.querySelector('.p-res-row[data-metric="sessions"]'));
+});
+
+test('Results with several new versions: a line per version, or one version picked', async () => {
+  const both = (c) => ({ ...c, pairs: [c.pairs[0], { ...c.pairs[0], treatment: 'b', effect: -0.05, left_bound: -0.09, right_bound: -0.01, verdict: c.role === 'main' ? 'LOSE' : null }] });
+  const three = { ...RESULTS, treatments: ['treatment', 'b'], comparisons: RESULTS.comparisons.map(both) };
+  const decl3 = { ...DECL, variants: ['control', 'treatment', 'b'], treatments: ['treatment', 'b'], expected_split: { control: 0.4, treatment: 0.3, b: 0.3 } };
+  const page = await booted({ routes: { ...EXPERIMENT_ROUTES, 'GET /projects/demo/experiments/exp': decl3, 'GET /projects/demo/experiments/exp/results': three } });
+  await navigate(page, '#/e/exp');
+  await until(() => page.mount.querySelectorAll('.p-res-row').length === 6);
+  assert.match(page.mount.textContent, /3 groups: control \(baseline\), treatment, b/);
+  const revenue = [...page.mount.querySelectorAll('.p-res-row[data-metric="revenue"]')];
+  assert.deepEqual(revenue.map((r) => r.dataset.version), ['treatment', 'b']);
+  assert.match(revenue[1].textContent, /Worse/);
+  // the strip narrows the table to one version, named by its config name
+  press(page.mount, 'b · 30%');
+  await until(() => page.mount.querySelectorAll('.p-res-row').length === 3);
+  assert.ok([...page.mount.querySelectorAll('.p-res-row')].every((r) => r.dataset.version === 'b'));
 });
 
 test('a reader sees no write buttons, and a server without writes offers none', async () => {

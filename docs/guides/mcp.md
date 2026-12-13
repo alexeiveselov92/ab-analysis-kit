@@ -76,6 +76,7 @@ workflows as prompts, for clients that list them.
 | `list_experiments` | One row per experiment: status, headline verdict, effect + CI + p at the effective alpha, SRM, lock. |
 | `get_experiment` | The declaration: arms, control, declared pairs, window, cadence, comparisons. |
 | `get_readout` | Every declared pair's verdict, the per-metric rollup (the leader), guardrails, SRM. |
+| `get_results_overview` | Every metric of one experiment at a glance: per comparison and control pair, the latest look (values, users, effect, interval), the family decision at that look, the main metric's verdict or a safety metric's `regressed`, how the level was corrected (scheme, raw and planned alpha, family size or divisor). The web's Results tab. |
 | `query_series` | One comparison's cumulative looks for one declared pair (≤500, newest kept). |
 | `get_calibration` | Whether each comparison is calibrated by an `abk validate` run at its alpha. |
 | `get_traffic_check` | After launch: the enrolled cohort against the experiment's saved `forecast:` ("by day 5, 14 000 came of the 20 000 forecast"); `null` when nothing was forecast. |

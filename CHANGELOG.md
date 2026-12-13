@@ -13,6 +13,34 @@ number change).
 
 ## [Unreleased]
 
+### Changed
+
+- **The web's Results tab shows every metric at once.** Instead of a picker and
+  one metric's table, the tab is one table of all metrics, grouped main / safety /
+  other: the groups by their config names, the baseline and new-version values,
+  the change with its likely range (in numbers and as a bar against zero), the
+  result in words ("Better", "Holds", "Got worse", "No clear change"), and the method and significance level each
+  metric is judged at — with the multiple-testing correction spelled out
+  ("α 0.29% · ÷17", or the family rule and its size). With several new versions
+  each metric gets a line per version, or the table narrows to one. "Changed" filters to the
+  metrics that moved; a click opens one metric in place (every version, the
+  day-by-day chart, p-value, smallest detectable change, why the verdict), and the
+  link names it (`#/e/<name>/results/<metric>`).
+
+- **The range bar reads like a forest plot** on every page (list, experiment,
+  metric history): a thin line with end caps, a small dot, a solid zero rule, and
+  colour only when the range clears zero. In the list and the results table each
+  bar is scaled to itself, since the metrics differ. The list names an
+  experiment's groups under its main metric.
+
+### Added
+
+- **`get_results_overview`** (MCP, both doors) and `GET
+  /api/v1/projects/{p}/experiments/{e}/results`: every comparison's latest
+  control-pair look, the family decision at it, the main metric's verdict or a
+  safety metric's `regressed` and the correction — copied from
+  the persisted rows and `readout.evaluate()`, no number recomputed.
+
 ## [0.14.1] - 2026-12-13
 
 ### Added

@@ -221,6 +221,18 @@ TOOLS: tuple[ToolDecl, ...] = (
         BOTH,
     ),
     ToolDecl(
+        "get_results_overview",
+        "Every metric of one experiment at a glance: per comparison and per control "
+        "pair, the latest cumulative look (values, users, effect, interval), the "
+        "family decision at that look (`significant`), the verdict of a main metric "
+        "or `regressed` for a safety one, how the level was corrected (scheme, raw "
+        "and planned alpha, family size or divisor). Read this before `query_series`, "
+        "which is one comparison's full history." + _PROJECT,
+        True,
+        "reader",
+        BOTH,
+    ),
+    ToolDecl(
         "query_metric_history",
         "One metric across every experiment that measures it: per experiment and "
         "per control pair, the latest cumulative look's effect and interval, and "
