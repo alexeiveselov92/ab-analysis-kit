@@ -125,6 +125,11 @@ users an arm it is conservative (4.0%) — suggest a bootstrap there. It combine
 with `fieller` and CUPED; it is identity-bearing and refused beside
 `sequential: {enabled: true}`.
 
+There is no BCa bootstrap interval, deliberately: it was measured and withdrawn
+(it doubled the false positives on skewed A/A data), so do not suggest one — for
+whale data suggest `abk validate` on the metric, `reference: student` or
+`mann-whitney`.
+
 `mann-whitney` (m15 MTH-2) is the RANK method: effect = Cliff's δ =
 P(T > C) − P(T < C) ∈ [−1, 1], ties half, so a whale or a log transform cannot
 move it. Recommend it when the question is "did a typical user move" on a

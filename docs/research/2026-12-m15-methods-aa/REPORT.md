@@ -74,3 +74,38 @@ Readings:
    slightly liberal at small identical arms (≤ 2.5σ), a known property of the test.
 4. **The sign column is 0.5 everywhere** — a symmetric statistic on a symmetric
    null leans nowhere.
+
+## MTH-3 — `ci: bca` (measured, not shipped)
+
+```bash
+python -I docs/research/2026-12-m15-methods-aa/aa_bca.py \
+  > docs/research/2026-12-m15-methods-aa/aa_bca.json
+```
+
+Self-contained (numpy + scipy.special): the option was refused, so the script
+imports no abkit code. 4 000 iterations per cell, 1 000 index-resampling
+replicates, α = 0.05, σ ≈ 0.0034. Each draw is bootstrapped once and both
+intervals are read off the same replicates, so the columns differ only by the
+interval rule. Its BCa is the textbook one — checked against scipy's
+`_bca_interval` on identical replicates (levels equal to 2e-16).
+
+| Cell | FPR percentile | FPR BCa | BCa false positives with `a` on the estimate's side |
+|---|---|---|---|
+| n=30/30 identical normal | 0.0532 | 0.0558 | 0.53 |
+| n=20/20 lognormal σ=1.0 | 0.0853 | 0.1285 | 0.98 |
+| n=40/40 lognormal σ=1.5 | 0.0755 | 0.1490 | 1.00 |
+| n=200/200 lognormal σ=1.5 | 0.0772 | 0.1305 | 1.00 |
+| n=40/40 lognormal σ=1.5, relative | 0.0855 | 0.1217 | 0.90 |
+
+Readings:
+
+1. **On symmetric data the two agree** — BCa has nothing to correct.
+2. **On skewed data BCa doubles the false positives**, and more units do not
+   rescue it (13% at 200 an arm).
+3. **The last column is the mechanism**: the jackknife acceleration is set by
+   the largest unit in either arm, which is also what pulled the estimate off
+   zero, so the correction pushes the interval further the same way.
+4. **The sign column is ~0.5 for both** (in the JSON): a symmetric error, which
+   only the FPR column sees.
+
+Decision: `ci: bca` is not offered (statistics-changes §4.9).
