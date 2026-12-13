@@ -5,13 +5,16 @@
 // numbers do not go stale. A source that is down, slow or answers oddly yields
 // null and the number is simply not shown — never a made-up fallback.
 //
-// Downloads are pypistats' `without_mirrors` series (bandersnatch mirrors
-// excluded), summed over the last 30 days it reports. abkit's own CI does not
-// inflate it: every CI job installs the local checkout or the built wheel, not
-// the package from PyPI.
+// Installs, not downloads. PyPI's raw count is mostly robots: in December 2026
+// 998 of abkit's 1103 monthly downloads (90%) carried no operating system and
+// no Python version. pip and uv always send both; scanners, mirrors and
+// scrapers do not. So the number is pypistats' per-OS series with the `null`
+// row dropped, summed over the last 30 days. Someone's CI installing abkit
+// still counts (that is a pipeline using it); abkit's own CI never does — it
+// installs the checkout or the built wheel, never the package from PyPI.
 
 const REPO_API = 'https://api.github.com/repos/alexeiveselov92/ab-analysis-kit';
-const PYPISTATS = 'https://pypistats.org/api/packages/ab-analysis-kit/overall?mirrors=false';
+const PYPISTATS = 'https://pypistats.org/api/packages/ab-analysis-kit/system';
 const TIMEOUT_MS = 8000;
 const WINDOW_DAYS = 30;
 
@@ -33,24 +36,25 @@ export async function githubStars(): Promise<number | null> {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-/** Sum of the newest WINDOW_DAYS daily counts, or null when fewer are reported. */
-export function monthlyDownloads(body: unknown): number | null {
+/** Installs that reported an OS over the newest WINDOW_DAYS days, or null
+ *  when fewer days are reported. */
+export function monthlyInstalls(body: unknown): number | null {
   const data = (body as { data?: unknown } | null)?.data;
   if (!Array.isArray(data)) return null;
-  const days = data
-    .filter(
-      (row): row is { category: string; date: string; downloads: number } =>
-        typeof row?.date === 'string' &&
-        row.category === 'without_mirrors' &&
-        typeof row.downloads === 'number',
-    )
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const rows = data.filter(
+    (row): row is { category: string; date: string; downloads: number } =>
+      typeof row?.date === 'string' && typeof row?.category === 'string' && typeof row?.downloads === 'number',
+  );
+  const days = [...new Set(rows.map((row) => row.date))].sort();
   if (days.length < WINDOW_DAYS) return null;
-  return days.slice(-WINDOW_DAYS).reduce((total, row) => total + row.downloads, 0);
+  const window = new Set(days.slice(-WINDOW_DAYS));
+  return rows
+    .filter((row) => window.has(row.date) && row.category !== 'null')
+    .reduce((total, row) => total + row.downloads, 0);
 }
 
-export async function pypiDownloads(): Promise<number | null> {
-  return monthlyDownloads(await getJson(PYPISTATS));
+export async function pypiInstalls(): Promise<number | null> {
+  return monthlyInstalls(await getJson(PYPISTATS));
 }
 
 /** 1103 → "1.1k", 950 → "950". */

@@ -18,7 +18,7 @@ import '../styles/landing.css';
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { compact, githubStars, pypiDownloads } from '../scripts/project-stats';
+import { compact, githubStars, pypiInstalls } from '../scripts/project-stats';
 
 const repo = 'https://github.com/alexeiveselov92/ab-analysis-kit';
 // The latest RELEASED version, read at build time from the CHANGELOG's first
@@ -30,7 +30,7 @@ const version =
   )?.[1] ?? '';
 const pypi = 'https://pypi.org/project/ab-analysis-kit/';
 // Real numbers, read at build time (website.yml rebuilds daily); null = not shown.
-const [stars, downloads] = await Promise.all([githubStars(), pypiDownloads()]);
+const [stars, installs] = await Promise.all([githubStars(), pypiInstalls()]);
 const pypiStatsHref = 'https://pypistats.org/packages/ab-analysis-kit';
 const docsHref = '/overview/';
 const startHref = '/getting-started/installation/';
@@ -300,20 +300,20 @@ const features = [
           <span class="ht-item"><span class="ht-dot"></span>BI-agnostic</span>
           <span class="ht-item"><span class="ht-dot"></span>a web for the team</span>
         </div>
-        {(stars !== null || downloads !== null) && (
+        {(stars !== null || installs !== null) && (
           <div class="hero-numbers">
             {stars !== null && (
               <a class="hn-item" href={repo}>
                 <span class="hn-value">★ {compact(stars)}</span> {stars === 1 ? 'star' : 'stars'} on GitHub
               </a>
             )}
-            {downloads !== null && (
+            {installs !== null && (
               <a
                 class="hn-item"
                 href={pypiStatsHref}
-                title="PyPI downloads in the last 30 days, mirrors excluded (pypistats.org)"
+                title="pip/uv installs in the last 30 days that reported an operating system (pypistats.org). Bots, scanners and mirrors report none and are not counted."
               >
-                <span class="hn-value">{compact(downloads)}</span> downloads in the last 30 days
+                <span class="hn-value">{compact(installs)}</span> installs in the last 30 days
               </a>
             )}
           </div>
