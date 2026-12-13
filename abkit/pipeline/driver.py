@@ -68,6 +68,7 @@ from abkit.pipeline.analyze import (
     comparison_alpha,
     effective_alphas,
     effective_guardrail_correction,
+    trials_per_unit_note,
 )
 from abkit.pipeline.cohort_looks import live_count_stream, refresh_cohort_looks
 from abkit.pipeline.enrich import rows_for_cutoff
@@ -765,9 +766,19 @@ def run_experiment(
             n_pending = len(pending)
             beat_every = max(1, n_pending // 20)
             counting_looks = True
+            # one diagnosis per metric per run; the latest look is the widest
+            # window, but any look carrying a multi-trial unit is enough to say it
+            cluster_noted = False
             for look_index, cutoff in enumerate(pending, start=1):
                 with _stage_cost(outcome, manager, *cost_stages):
                     loaded = comp_backend.load_cutoff(comparison, metric, metric_sql, grid, cutoff)
+                if not cluster_noted:
+                    note = trials_per_unit_note(
+                        experiment.name, metric.name, method_cls.input_kind, loaded
+                    )
+                    if note is not None:
+                        outcome.warnings.append(note)
+                        cluster_noted = True
                 outcomes = analyze_cutoff(
                     experiment,
                     comparison,

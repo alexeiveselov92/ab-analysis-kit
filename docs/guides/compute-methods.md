@@ -86,6 +86,17 @@ Quick decision:
   **`bootstrap`**.
 - Unsure → **`t-test`**.
 
+**When one unit carries several trials** — conversion per *session* while users
+are randomized, or orders per store while stores are — `z-test` is the wrong
+tool: it counts every trial as an independent draw, while one user's sessions
+are correlated, so its interval is too narrow and it finds differences that are
+not there. Declare the metric as `type: ratio` (numerator = the unit's
+conversions, denominator = its sessions) and use **`ratio-delta`**: its
+delta-method variance is exactly the cluster-robust (CR0) variance with the
+randomization unit as the cluster, so it is right however correlated a unit's
+trials are. Since `0.14.0`, `abk run` warns about a `fraction` metric whose
+`nobs` exceeds 1 for any unit.
+
 Bootstrap methods are **slower and more memory-hungry** than the closed-form
 parametric methods. Prefer a parametric method unless robustness genuinely
 requires resampling.
