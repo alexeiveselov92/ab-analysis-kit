@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+import numpy as np
+
 from abkit.config.experiment_config import ComparisonConfig, ExperimentConfig
 from abkit.config.metric_config import MetricConfig
 from abkit.config.project_config import ProjectConfig
@@ -173,6 +175,46 @@ def build_container(
     if kind == "ratio":
         return RatioSample(roles["numerator"], roles["denominator"], name=variant)
     raise AnalyzeError(f"unknown method input_kind: {kind!r}")
+
+
+def trials_per_unit_note(
+    experiment: str, metric: str, kind: str, loaded: MetricLoadResult
+) -> str | None:
+    """The cluster diagnosis (m15 MTH-4, D6): a fraction metric whose units carry
+    more than one trial.
+
+    ``build_container`` sums ``count``/``nobs`` across units and the fraction
+    methods then treat every TRIAL as an independent Bernoulli draw. When ``nobs``
+    counts sessions (or page views, or orders) per user, the trials inside one
+    user are correlated and the standard error is too small — the textbook
+    cluster error, an FPR above alpha. The fix needs no new estimator: the same
+    data as a ratio metric (``count`` over ``nobs`` per unit) under
+    ``ratio-delta``, whose delta-method variance is exactly the CR0
+    cluster-robust variance with the unit as the cluster
+    (``tests/stats/test_cluster_robust.py``).
+
+    A WARNING for the run, deliberately not a row warning: a row warning is a
+    persisted cell, and every existing fraction series would change under a
+    release that moves no number (D10). ``None`` when nothing applies.
+    """
+    if kind != "fraction":
+        return None
+    most = 0.0
+    for roles in loaded.roles_by_variant.values():
+        nobs = roles.get("nobs")
+        if nobs is not None and nobs.size:
+            most = max(most, float(np.max(nobs)))
+    if most <= 1.0:
+        return None
+    return (
+        f"{experiment}/{metric}: some units carry more than one trial (nobs up to "
+        f"{most:g} per unit) — the fraction test treats every trial as independent, "
+        "so if one unit's trials are correlated (several sessions of one user) its "
+        "interval is too narrow and its false-positive rate above alpha. Declare "
+        "the metric as type: ratio (numerator = count, denominator = nobs per "
+        "unit) and use ratio-delta: its variance is cluster-robust with the unit "
+        "as the cluster. Measure the current setup with `abk validate`."
+    )
 
 
 def analyze_cutoff(

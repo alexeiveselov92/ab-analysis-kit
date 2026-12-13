@@ -78,7 +78,7 @@ default moves, so no published series moves.
 | MTH-1 ✅ | `reference: student` (D1, D2): `df` through the four kernels, the five methods, batch parity, the planner note | as built §2 |
 | MTH-2 ✅ | `requires_samples` (D3) + `mann-whitney` (D4) | as built §2 |
 | MTH-3 ✅ | `ci: bca` (D5) — **measured and withdrawn**: BCa doubles the false positives on skewed data | as built §2 |
-| MTH-4 | The cluster diagnosis + the CR0 equivalence (D6) | — |
+| MTH-4 ✅ | The cluster diagnosis + the CR0 equivalence (D6) | as built §2 |
 | MTH-5 | The exit gate: the `v0.13.1` compatibility capture, the A/A artifact (D9, D7's measurement), the docs | — |
 
 Each WP follows the plugin checklist ([contributing.md](../../.claude/rules/contributing.md)):
@@ -154,3 +154,20 @@ Authoritative record: [statistics-changes.md §4.9](statistics-changes.md).
    two co-move (98–100% of BCa's false positives on skewed cells).
 3. **Nothing ships** — no param, no code path, no CHANGELOG entry. The A/A
    script is self-contained so the record stays re-runnable without the code.
+
+### MTH-4 — the cluster diagnosis + the CR0 equivalence
+
+Authoritative record: [statistics-changes.md §4.10](statistics-changes.md).
+
+1. **D6 is amended: the diagnosis is a RUN warning.** The design said "a
+   persisted row warning"; that is a persisted cell on every existing
+   multi-trial fraction series, which D10 forbids. `analyze.trials_per_unit_note`
+   is pure (kind + loaded arrays → a sentence or `None`) and the driver appends
+   it once per metric per run to `RunOutcome.warnings`, the channel that reaches
+   the terminal.
+2. **The equivalence is exact**, because `ratio-delta` has no mixed-ddof debt:
+   rel-1e-9 against a hand-written CR0 sandwich and statsmodels' clustered
+   covariance without its correction, on member-level data the method never sees.
+3. **The synthetic warehouse's `conversion` already was the case** (2–4 trials a
+   unit per day — "the blocker fixture"), so the pipeline test needed no new
+   fixture; `arpu` (sample) and `ctr` (ratio) prove the silence.

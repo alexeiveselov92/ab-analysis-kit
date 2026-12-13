@@ -789,6 +789,30 @@ already in the product: `reference: student` (§4.7) for means, `mann-whitney`
 the default on the metric's own data. A future interval for skewed differences
 (a studentized bootstrap, or a one-sample BCa of a genuinely one-sample
 statistic) must clear this same table before it is offered.
+### 4.10 Clustered fraction metrics: a diagnosis and an equivalence (M15 MTH-4)
+
+**No new estimator, no number moved.** A design randomized by a unit that
+carries several trials (sessions per user) is a ratio metric per unit:
+numerator = the unit's summed outcome, denominator = its trials. The
+difference of two such ratios is the OLS coefficient of `y ~ 1 + treated` over
+the TRIALS, and `ratio-delta`'s delta-method variance (all ddof 0) equals that
+coefficient's **CR0 cluster-robust sandwich variance** with the unit as the
+cluster — exactly, not asymptotically: per arm
+`(var(Y) − 2R·cov(Y,N) + R²·var(N)) / (n·N̄²) = Σ_g (Y_g − R·N_g)² / (ΣN)²`.
+Pinned at rel-1e-9 against a hand-written sandwich and statsmodels'
+`cov_type="cluster"` with `use_correction=False`
+(`tests/stats/test_cluster_robust.py`). Under `reference: student` the per-arm
+`n/(n−1)` is the cluster-count factor `G/(G−1)` of CR1.
+
+**The diagnosis.** A `fraction` metric sums `count`/`nobs` over units, so
+`z-test` treats every trial as an independent Bernoulli draw. When any unit
+carries `nobs > 1` the run prints one warning per metric naming the rewrite
+above (`analyze.trials_per_unit_note`, called from the COMPUTE loop).
+
+**D6 is amended: a RUN warning, not a row warning.** A row warning is a
+persisted cell (the m13 STAT-3 rule), so writing it would change every existing
+multi-trial fraction series under a milestone whose posture is that no existing
+identity moves (D10). It reaches the terminal through `RunOutcome.warnings`.
 
 ## 5. CUPED covariate window — DECIDED: fixed lookback (2026-07)
 

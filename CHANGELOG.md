@@ -36,6 +36,14 @@ number change).
   is `absolute` only. Sample-only: `abk plan` refuses it, `abk validate` cannot
   score it, no day state, no sequential mode; explore recomputes it from the
   cached units. ([statistics-changes §4.8](docs/specs/statistics-changes.md))
+- **A warning for clustered fraction metrics.** `abk run` now says so, once per
+  metric, when a `fraction` metric has a unit with more than one trial (`nobs >
+  1` — sessions per user): `z-test` treats every trial as independent, so with
+  correlated trials its interval is too narrow. The fix it names is the same data
+  as `type: ratio` under `ratio-delta`, whose variance is exactly the
+  cluster-robust CR0 variance with the unit as the cluster (now tested against a
+  direct sandwich computation and statsmodels). A run warning only: no persisted
+  row changes. ([statistics-changes §4.10](docs/specs/statistics-changes.md))
 
 ### Fixed
 

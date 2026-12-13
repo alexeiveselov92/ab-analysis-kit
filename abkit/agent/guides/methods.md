@@ -42,6 +42,13 @@ Quick decision: binary → `z-test`; continuous → `t-test`; have a good
 pre-period covariate → `cuped-t-test`; a ratio-of-sums → `ratio-delta`;
 non-normal / robust → `bootstrap`; unsure → `t-test`.
 
+A `fraction` metric whose `nobs` counts SEVERAL trials per unit (sessions per
+user, orders per store) is clustered data: `z-test` treats each trial as
+independent and over-rejects. Rewrite it as `type: ratio` (numerator = count,
+denominator = nobs per unit) with `ratio-delta`, whose variance is the
+cluster-robust (CR0) one with the unit as the cluster. `abk run` warns when it
+sees such a metric — when an operator quotes that warning, this is the fix.
+
 **Paired variants** (`paired-t-test`, `paired-cuped-t-test`, `paired-bootstrap`,
 `paired-poisson-bootstrap`, `paired-post-normed-bootstrap`) align two arms by
 unit — same-unit before/after or crossover designs. They require the metric to

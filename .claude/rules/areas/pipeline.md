@@ -561,3 +561,14 @@ paths:
   `_ab_readouts`. `_ab_experiments.readout_config_id` (the identity of the
   catalog's own config) is the join that tells BI whether it is; a new readout
   input belongs in `readout_snapshot.readout_config_id` AND in the catalog.
+
+### M15 MTH-4 facts an assistant must know (the clustered-fraction warning)
+
+- **`analyze.trials_per_unit_note` is a RUN warning, never a row warning**: a
+  `fraction` metric with any unit at `nobs > 1` gets one line per metric per run
+  in `RunOutcome.warnings`. Putting it in the row would rewrite every existing
+  multi-trial series (a warning is a persisted cell — m13 STAT-3).
+- **The fix it names is an equivalence, not an estimator**: `ratio-delta` over
+  count/nobs per unit IS CR0 with the unit as the cluster, exactly
+  (`tests/stats/test_cluster_robust.py`). The synthetic `conversion` metric is
+  multi-trial, so a test asserting an EMPTY `outcome.warnings` on it will fail.
