@@ -12,6 +12,10 @@ on:
       - 'docs/**'
       - '.claude/rules/**'
       - 'CHANGELOG.md'
+  # Daily, so the landing's GitHub stars and PyPI downloads (read at build
+  # time — website/src/scripts/project-stats.ts) stay current.
+  schedule:
+    - cron: '23 5 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -68,6 +72,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          build-args: |
+            STATS_STAMP=${{ github.run_id }}
 
   # Tell the deploy infra repo a fresh image is on GHCR so it redeploys
   # abkit.pipelab.dev. Requires the PIPELAB_DISPATCH_TOKEN secret (a PAT with
