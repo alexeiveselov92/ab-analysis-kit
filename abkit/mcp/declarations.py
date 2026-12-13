@@ -185,7 +185,9 @@ TOOLS: tuple[ToolDecl, ...] = (
         "get_calibration",
         "Whether each comparison's method is calibrated by an A/A run (`abk "
         "validate`) at its effective alpha: the measured false-positive rate "
-        "against its budget. `uncalibrated` means no matching A/A run exists." + _PROJECT,
+        "against its budget, the matched A/A cell, the other methods the latest check "
+        "scored on that metric (`alternatives`, one `recommended`), and the family "
+        "rate. `uncalibrated` means no matching A/A run exists." + _PROJECT,
         True,
         "reader",
         BOTH,

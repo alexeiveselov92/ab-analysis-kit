@@ -214,6 +214,12 @@ The real-α signal must not live only in a separate command. In `abk explore`:
 On an empty `_ab_aa_runs` every Apply takes the `confirm_uncalibrated` path; running
 `abk validate` (or Auto mode) is what flips the chip to `calibrated`.
 
+`get_calibration` (MCP) and the `abk serve` web's Checks tab read the same rows: per
+comparison the matched cell (`fpr`, `peeking_fpr`, `achieved_mde`, and `power` /
+`coverage` only when the run used `--inject-effect`), `checked_at`, and the latest
+check's `alternatives` — the other methods scored on that metric, with `recommended`
+and its `rationale` — plus the `family` FWER block.
+
 ## Cost & scaling
 
 `validate` multiplies per-interval compute by N × the method grid, and **bootstrap

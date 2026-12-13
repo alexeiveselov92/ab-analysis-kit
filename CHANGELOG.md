@@ -13,6 +13,21 @@ number change).
 
 ## [Unreleased]
 
+### Added
+
+- **The false-alarm check on the `abk serve` web.** The experiment page's Checks
+  tab used to carry one line of text about calibration; it now shows "Can these
+  verdicts be trusted?": a sentence on how many metrics can be trusted, a table per
+  metric (false alarms against the budget with a bar, the same if checked daily, the
+  smallest change it sees, power and coverage when `--inject-effect` measured them,
+  and a verdict chip, each column behind an ⓘ), the other methods the latest check
+  scored for a failing metric with the recommended one and a "Propose switching"
+  button, the family false-winner rate, and an empty state that says what the check
+  is. A metric over budget counts on the tab's badge, and an analyst can start
+  `abk validate` from the page. `get_calibration` (MCP and `/api/v1`) gains the
+  matched cell, `checked_at`, `alternatives` and `family` — additive; no number
+  moves.
+
 ### Changed
 
 - **The website's A/A tile shows a measured matrix.** It carried invented

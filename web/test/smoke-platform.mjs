@@ -646,3 +646,79 @@ test('a forecast is checked after launch, and a maturing metric says so under th
   await until(() => page.mount.querySelector('.p-big'));
   assert.match(page.mount.textContent, /Includes 7 days for d7 to mature/);
 });
+
+const CAL_CELL = {
+  metric: 'revenue', method: 't-test', method_config_id: 'm1', fpr: 0.184, peeking_fpr: 0.24,
+  power: null, achieved_mde: 0.041, coverage: null, alpha: 0.05, budget: 0.075, over_budget: true,
+  recommended: false, rationale: null, iterations: 2000, injected_effect: null, peeking_fpr_sequential: null,
+};
+
+test('the false-alarm check: a metric over budget is named, counted on the tab, and offered a passing method', async () => {
+  const page = await booted({
+    routes: {
+      ...EXPERIMENT_ROUTES,
+      'GET /projects/demo/experiments/exp/calibration': {
+        experiment: 'exp',
+        comparisons: [
+          {
+            metric: 'revenue', state: 'calibrated', alpha: 0.05, calibrated_alpha: null, fpr: 0.184, peeking_fpr: 0.24,
+            peeking_fpr_sequential: null, budget: 0.075, over_budget: true, runs: 1, headline: 'x', method: 't-test',
+            method_config_id: 'm1', checked_at: '2026-01-12T10:00:00Z', cell: CAL_CELL,
+            alternatives: [{ ...CAL_CELL, method: 'bootstrap', method_config_id: 'm2', fpr: 0.05, over_budget: false, recommended: true, rationale: 'highest power among methods with FPR within budget' }],
+          },
+        ],
+        family: null,
+        caveats: [],
+      },
+      'POST /projects/demo/experiments/exp/validate': { job_id: 'v1' },
+      'GET /projects/demo/jobs/v1/log': makeJobSnapshot({ id: 'v1', status: 'done', lines: ['ok'], next_offset: 1 }),
+    },
+  });
+  await navigate(page, '#/e/exp/checks');
+  await until(() => page.mount.querySelector('.p-cal-table'));
+  const text = page.mount.querySelector('.p-cal').textContent;
+  assert.match(text, /0 of 1 metrics can be trusted/);
+  assert.match(text, /revenue “found” a difference in 18\.4% of fake tests, where 7\.5% is the limit/);
+  assert.match(text, /bootstrap passed the same check on revenue/);
+  assert.match(text, /Too many false alarms/);
+  assert.match(text, /Other methods checked for revenue/);
+  assert.match(text, /Recommended/);
+  // power and coverage were not measured (no planted effect): no column for them
+  const heads = [...page.mount.querySelectorAll('.p-cal-table th')].map((th) => th.textContent);
+  assert.ok(!heads.some((t) => t.startsWith('Catches')) && !heads.some((t) => t.startsWith('Range holds')), heads.join('|'));
+  assert.ok(heads.some((t) => t.startsWith('Smallest change it sees')));
+  // the over-budget metric counts on the Checks tab's badge
+  await until(() => /Checks\s*\d/.test(tab(page.mount, 'Checks').textContent));
+  // Check again starts `abk validate` as a job
+  press(page.mount, 'Check again');
+  await until(() => posts(page.calls).some((p) => p.key === 'POST /projects/demo/experiments/exp/validate'));
+  // when the job finishes, the panel reads the check again
+  await until(() => page.mount.querySelector('.p-job-status')?.textContent === 'finished');
+  await until(() => page.calls.filter((c) => c.key === 'GET /projects/demo/experiments/exp/calibration').length === 2);
+  await until(() => page.mount.querySelector('.p-cal-table'));
+});
+
+test('the false-alarm check, never run, says what it is and offers to run it', async () => {
+  const page = await booted({
+    routes: {
+      ...EXPERIMENT_ROUTES,
+      'GET /projects/demo/experiments/exp/calibration': {
+        experiment: 'exp',
+        comparisons: [
+          {
+            metric: 'revenue', state: 'uncalibrated', alpha: 0.05, calibrated_alpha: null, fpr: null, peeking_fpr: null,
+            peeking_fpr_sequential: null, budget: 0.075, over_budget: null, runs: 0, headline: '', method: 't-test',
+            method_config_id: 'm1', checked_at: null, cell: null, alternatives: [],
+          },
+        ],
+        family: null,
+        caveats: [],
+      },
+    },
+  });
+  await navigate(page, '#/e/exp/checks');
+  await until(() => page.mount.querySelector('.p-cal-empty'));
+  assert.match(page.mount.querySelector('.p-cal').textContent, /Not checked yet/);
+  assert.ok([...page.mount.querySelectorAll('.p-cal button')].some((b) => b.textContent === 'Run the check'));
+  assert.equal(page.mount.querySelector('.p-cal-table'), null);
+});

@@ -450,3 +450,14 @@ paths:
   the bundled fonts `system-ui` falls back to DejaVu on Linux — the first
   build shipped that and it read as a different design; the shell sets `data-theme` from
   `localStorage` or the system before the bundle runs, so dark never flashes.
+- **The false-alarm panel (Checks tab) reads `get_calibration` once per page**,
+  on open rather than on the tab, because the tab's badge counts the metrics
+  over budget. `reads.get_calibration` adds, per comparison, the D3-matched
+  cell (`reporting.calibration.matrix_row` over the row `find_calibration`
+  chose — which need not belong to the latest invocation) and the latest
+  invocation's OTHER methods on the metric (`alternatives`, from
+  `build_calibration_block`), plus `family`. A column renders only when some row
+  measured it: power and coverage exist only after `--inject-effect`, and a
+  column of dashes reads as "zero". `.p-list>li` is `display:flex`, which beats
+  the UA's `[hidden]` — hence the `[hidden]` rule; an empty hidden row showed as
+  a blank band once the calibration line stopped sitting below it.

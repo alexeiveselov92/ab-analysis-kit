@@ -9,6 +9,7 @@ import {
   jobStrip,
   runExperiment,
   unlockExperiment,
+  validateExperiment,
 } from '../actions';
 import type { Session } from '../api';
 import { rangeBar, seriesChart, sharedScale } from '../charts';
@@ -30,6 +31,7 @@ import {
 import { type Route, link } from '../nav';
 import type {
   AuditEvent,
+  CalibrationComparison,
   CalibrationReply,
   TrafficReply,
   Declaration,
@@ -108,6 +110,22 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   };
   const over = isOver(entry.status, entry.horizon_ts);
   const testType = (m: string): TestType => entry.comparisons.find((c) => c.metric === m)?.test_type ?? null;
+
+  // the false-alarm check (A/A): read once per page; the Checks badge counts the
+  // metrics over budget, so it is read on open, not only on the Checks tab
+  let calReply: Promise<CalibrationReply> | null = null;
+  let calOver = 0;
+  function calibration(): Promise<CalibrationReply> {
+    calReply ??= session.api<CalibrationReply>(`${session.e(name)}/calibration`).then((reply) => {
+      const over = reply.comparisons.filter((c) => c.over_budget).length;
+      if (over !== calOver) {
+        calOver = over;
+        paintTabs();
+      }
+      return reply;
+    });
+    return calReply;
+  }
 
   function startJob(jobId: string | null, title: string): void {
     if (!jobId) return;
@@ -324,7 +342,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
 
   function paintTabs(): void {
     clear(tabsHost);
-    const bad = checks().filter((c) => c.state !== 'ok').length;
+    const bad = checks().filter((c) => c.state !== 'ok').length + calOver;
     tabsHost.appendChild(
       tabs<Tab>(
         [
@@ -540,7 +558,6 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       body.appendChild(loading());
       return;
     }
-    const calHost = h('li', null, h('span', { class: 'p-muted' }, 'Checking the false-alarm rate…'));
     // shown only for an experiment planned on a forecast: did the people come?
     const trafficHost = h('li', { hidden: '' });
     session.api<TrafficReply>(`${session.e(name)}/traffic`).then(
@@ -568,50 +585,296 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               c.action ?? null,
             ),
           ),
-          calHost,
           trafficHost,
         ),
       ),
+    );
+    const calHost = h('section', { class: 'p-card p-cal', 'aria-labelledby': 'p-cal-h' }, loading('Reading the false-alarm check…'));
+    body.appendChild(calHost);
+    calibration().then(
+      (reply) => paintCalibration(calHost, reply),
+      (err: unknown) => {
+        clear(calHost);
+        calHost.appendChild(failed(err));
+      },
     );
     // color the icons by state
     body.querySelectorAll('.p-checks li').forEach((li, i) => {
       const c = list[i];
       if (c) (li.firstChild as HTMLElement).className = `p-icon ${c.state === 'ok' ? 'p-check-ok' : c.state === 'bad' ? 'p-check-bad' : 'p-check-warn'}`;
     });
-    session.api<CalibrationReply>(`${session.e(name)}/calibration`).then(
-      (cal) => {
-        clear(calHost);
-        const missing = cal.comparisons.filter((c) => c.state !== 'calibrated');
-        const over = cal.comparisons.filter((c) => c.over_budget);
-        const state = over.length ? 'bad' : missing.length ? 'warn' : 'ok';
-        calHost.append(
-          h('span', { class: `p-icon ${state === 'ok' ? 'p-check-ok' : state === 'bad' ? 'p-check-bad' : 'p-check-warn'}` }, icon(state === 'ok' ? 'check' : 'alert', 20)),
+  }
+
+  // ── the false-alarm check (A/A calibration) ──
+  function paintCalibration(host: HTMLElement, reply: CalibrationReply): void {
+    clear(host);
+    const pct = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(1)}%`);
+    const rows = reply.comparisons;
+    const measured = rows.filter((c) => c.cell !== null);
+    const newest = measured
+      .map((c) => isoMs(c.checked_at))
+      .filter((v): v is number => v !== null)
+      .sort((a, b) => b - a)[0];
+    const budget = rows.find((c) => c.budget !== null)?.budget ?? null;
+    const alpha = rows[0]?.alpha ?? null;
+    const iterations = measured.find((c) => c.cell?.iterations)?.cell?.iterations ?? null;
+    const canRun = session.can('analyst');
+    const run = canRun
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'p-btn',
+            title: 'Runs `abk validate` on this experiment: fake A/A tests on its own users. A few minutes; results are not touched.',
+            onclick: (event: Event) =>
+              void busy(event.currentTarget as HTMLElement, async () => {
+                const job = await validateExperiment(session, name);
+                if (!job) return;
+                clear(jobHost);
+                jobHost.appendChild(
+                  jobStrip(session, job, 'Checking false alarms', (ok) => {
+                    calReply = null;
+                    if (ok) toast('False-alarm check: done.');
+                    if (tab === 'checks') paintBody();
+                  }),
+                );
+              }),
+          },
+          measured.length ? 'Check again' : 'Run the check',
+        )
+      : null;
+    const about =
+      "abkit splits this experiment's own users into fake groups many times, where there is nothing to find, and counts how often each metric still finds a difference. If it happens too often, a verdict on that metric may be noise.";
+    host.appendChild(
+      h(
+        'div',
+        { class: 'p-card-head' },
+        h(
+          'div',
+          { style: 'flex:1 1 320px;min-width:0' },
+          h('h2', { id: 'p-cal-h', class: 'p-h2' }, 'Can these verdicts be trusted?', hint(about)),
           h(
             'div',
-            { style: 'flex:1' },
+            { class: 'p-sub' },
+            newest
+              ? [
+                  `Checked ${fmtDate(newest)}`,
+                  iterations ? `${fmtInt(iterations)} fake tests on this experiment's own users` : null,
+                  alpha !== null ? `at α ${+(alpha * 100).toFixed(2)}%` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : 'False-alarm check (A/A)',
+          ),
+        ),
+        run,
+      ),
+    );
+    if (measured.length === 0) {
+      const mismatch = rows.find((c) => c.state === 'alpha_mismatch');
+      host.appendChild(
+        h(
+          'div',
+          { class: 'p-cal-empty' },
+          h('span', { class: 'p-icon' }, icon('clock', 22)),
+          h(
+            'div',
+            null,
+            h('div', { class: 'p-cal-title' }, mismatch ? 'Checked at another error rate' : 'Not checked yet'),
             h(
               'div',
-              { style: 'font-weight:600' },
-              state === 'ok' ? 'False-alarm rate checked' : state === 'bad' ? 'False-alarm rate too high' : 'False-alarm rate not checked',
-              hint(cal.comparisons.map((c) => `${c.metric}: ${c.headline || c.state}`).join(' · ') + (cal.caveats.length ? ` · ${cal.caveats.join(' ')}` : '')),
+              null,
+              mismatch
+                ? `The last check ran at α ${pct(mismatch.calibrated_alpha)}; this experiment now tests at α ${pct(mismatch.alpha)}. Run it again for the current setting.`
+                : 'abkit can run fake tests on this experiment’s own users, where there is nothing to find, and count how often each metric still “finds” a difference. If that happens too often, a win on that metric may be noise. It takes a few minutes and does not touch the results.',
             ),
+            canRun ? null : h('div', { class: 'p-muted', style: 'font-size:14px;margin-top:4px' }, 'An analyst can start it here, or run `abk validate`.'),
+          ),
+        ),
+      );
+      return;
+    }
+
+    // one sentence on top: how many metrics can be trusted, and what to do
+    const over = rows.filter((c) => c.over_budget);
+    const unchecked = rows.filter((c) => c.cell === null);
+    const fix = over.find((c) => c.alternatives.some((a) => a.recommended && !a.over_budget));
+    const recommended = (c: CalibrationComparison) => c.alternatives.find((a) => a.recommended && !a.over_budget) ?? null;
+    let state: 'ok' | 'bad' | 'warn' = over.length ? 'bad' : unchecked.length ? 'warn' : 'ok';
+    const trusted = rows.length - over.length - unchecked.length;
+    const title = state === 'ok' ? `All ${rows.length === 1 ? 'metrics' : rows.length + ' metrics'} can be trusted` : `${trusted} of ${rows.length} metrics can be trusted`;
+    let text: string;
+    if (over.length) {
+      const c = over[0];
+      const better = fix ? recommended(fix) : null;
+      text = `${c.metric} “found” a difference in ${pct(c.fpr)} of fake tests, where ${pct(c.budget)} is the limit, so its verdict may be noise.`;
+      if (over.length > 1) text += ` Also over the limit: ${over.slice(1).map((x) => x.metric).join(', ')}.`;
+      if (better && fix) text += ` ${better.method} passed the same check on ${fix.metric}: consider switching to it.`;
+    } else if (unchecked.length) {
+      text = `Not checked at this setting yet: ${unchecked.map((c) => c.metric).join(', ')}.`;
+    } else {
+      text = `In fake tests with nothing to find, each metric raised a false alarm no more often than the ${pct(budget)} limit.`;
+    }
+    if (state === 'ok' && reply.family?.over_budget) state = 'warn';
+    const tone = state === 'ok' ? 'p-check-ok' : state === 'bad' ? 'p-check-bad' : 'p-check-warn';
+    host.appendChild(
+      h(
+        'div',
+        { class: 'p-cal-sum' },
+        h('span', { class: `p-icon ${tone}` }, icon(state === 'ok' ? 'check' : 'alert', 22)),
+        h('div', null, h('div', { class: 'p-cal-title' }, title), h('div', null, text)),
+      ),
+    );
+
+    // the table: a column only when some row measured it (power and coverage need
+    // a check that planted an effect, `abk validate --inject-effect`)
+    const cells = rows.map((c) => c.cell).filter((c): c is NonNullable<typeof c> => c !== null);
+    const injected = cells.find((c) => c.injected_effect !== null)?.injected_effect ?? null;
+    const hasPower = cells.some((c) => c.power !== null);
+    const hasCov = cells.some((c) => c.coverage !== null);
+    const hasMde = cells.some((c) => c.achieved_mde !== null);
+    const lim = budget !== null ? pct(budget) : 'the limit';
+    const cols: Array<[string, string, boolean]> = [
+      ['Metric · method', 'The metric and the method this experiment uses for it.', false],
+      ['False alarms', `How often the metric showed a difference in fake A/A tests, where there is none, looking once at the planned end. Should stay under ${lim} (α × 1.5 unless the project sets its own budget).`, false],
+      ['If checked daily', 'The same, if you stopped the first day the result looked significant. abkit waits for a stable result, so this is the worst case. Always-valid intervals (sequential) bring it back near α.', true],
+      ...(hasPower ? ([[`Catches a real ${injected !== null ? fmtEffect(injected, 'relative') : 'change'}`, 'How often a real change was found when abkit planted one in the fake tests (power).', true]] as Array<[string, string, boolean]>) : []),
+      ...(hasMde ? ([['Smallest change it sees', 'The smallest change found 80% of the time with this many users (achieved MDE).', true]] as Array<[string, string, boolean]>) : []),
+      ...(hasCov ? ([['Range holds the truth', 'How often the likely range contained the planted change. Should be close to 95%.', true]] as Array<[string, string, boolean]>) : []),
+      ['Verdict', 'Trustworthy: false alarms within the limit. Too many false alarms: treat wins and losses on this metric with care.', false],
+    ];
+    const bar = (v: number | null, limit: number | null, bad: boolean): HTMLElement => {
+      const scale = Math.max(0.25, (limit ?? 0.075) * 2, v ?? 0);
+      const w = v === null ? 0 : Math.min(100, (v / scale) * 100);
+      const mark = limit === null ? null : Math.min(100, (limit / scale) * 100);
+      return h(
+        'div',
+        { class: 'p-cal-bar', role: 'img', 'aria-label': `false alarms ${pct(v)}${limit !== null ? `, limit ${pct(limit)}` : ''}` },
+        h('span', { class: bad ? 'p-cal-fill p-cal-fill-bad' : 'p-cal-fill', style: `width:${w.toFixed(1)}%` }),
+        mark === null ? null : h('span', { class: 'p-cal-mark', style: `left:${mark.toFixed(1)}%` }),
+      );
+    };
+    const body2 = h('tbody', null);
+    for (const c of rows) {
+      const cell = c.cell;
+      const bad = !!c.over_budget;
+      const word =
+        c.state === 'alpha_mismatch'
+          ? chip('Checked at another α', 'wait', '', `Checked at α ${pct(c.calibrated_alpha)}, now α ${pct(c.alpha)}`)
+          : cell === null
+            ? chip('Not checked', 'muted')
+            : bad
+              ? chip('Too many false alarms', 'lose')
+              : chip('Trustworthy', 'win');
+      const peekOver = cell?.peeking_fpr !== null && cell?.peeking_fpr !== undefined && c.budget !== null && cell.peeking_fpr > c.budget;
+      const tds: Array<HTMLElement> = [
+        h('td', null, h('div', { style: 'font-weight:600' }, h('a', { href: link('metrics', c.metric) }, c.metric)), h('div', { class: 'p-mono p-muted', style: 'font-size:13px' }, c.method)),
+        h(
+          'td',
+          { class: 'p-cal-fpr' },
+          cell === null
+            ? h('span', { class: 'p-muted' }, '—')
+            : [
+                h('div', { class: `p-mono ${bad ? 'p-check-bad' : 'p-check-ok'}`, style: 'font-weight:600' }, pct(cell.fpr)),
+                bar(cell.fpr, c.budget, bad),
+                c.budget !== null ? h('div', { class: 'p-muted', style: 'font-size:12px' }, `should be ≤ ${pct(c.budget)}`) : null,
+              ],
+        ),
+        h(
+          'td',
+          { class: 'p-num p-mono' },
+          h('div', { class: peekOver ? 'p-check-warn' : '' }, pct(cell?.peeking_fpr)),
+          cell?.peeking_fpr_sequential != null ? h('div', { class: 'p-check-ok', style: 'font-size:12px' }, `→ ${pct(cell.peeking_fpr_sequential)} always-valid`) : null,
+        ),
+      ];
+      if (hasPower) tds.push(h('td', { class: 'p-num p-mono' }, pct(cell?.power)));
+      if (hasMde) tds.push(h('td', { class: 'p-num p-mono' }, cell?.achieved_mde != null ? `±${fmtEffect(cell.achieved_mde, testType(c.metric)).replace(/^[+−-]/, '')}` : '—'));
+      if (hasCov) tds.push(h('td', { class: 'p-num p-mono' }, pct(cell?.coverage)));
+      tds.push(h('td', null, word));
+      tds.forEach((td, i) => td.setAttribute('data-label', cols[i][0]));
+      body2.appendChild(h('tr', null, tds));
+
+      // a failing metric opens the other methods the check scored on it
+      if (bad && c.alternatives.length) {
+        const better = recommended(c);
+        body2.appendChild(
+          h(
+            'tr',
+            { class: 'p-cal-alt-row' },
             h(
-              'div',
-              { class: 'p-muted', style: 'font-size:14px' },
-              state === 'ok'
-                ? 'Fake A/A tests on these metrics raised false alarms no more often than they should.'
-                : state === 'bad'
-                  ? `On ${over.map((c) => c.metric).join(', ')}, fake A/A tests found differences too often — treat wins with care.`
-                  : `No A/A run covers ${missing.map((c) => c.metric).join(', ')} at this setting yet (\`abk validate\`).`,
+              'td',
+              { colspan: String(cols.length) },
+              h(
+                'div',
+                { class: 'p-cal-alt' },
+                h('div', { style: 'font-weight:600;font-size:14px' }, `Other methods checked for ${c.metric}`),
+                c.alternatives.map((a) =>
+                  h(
+                    'div',
+                    { class: 'p-cal-alt-line' },
+                    h('span', { class: 'p-mono', style: 'font-weight:600;min-width:150px' }, a.method ?? '?'),
+                    h('span', null, 'false alarms ', h('b', { class: `p-mono ${a.over_budget ? 'p-check-bad' : 'p-check-ok'}` }, pct(a.fpr))),
+                    a.achieved_mde != null
+                      ? h('span', { class: 'p-muted' }, 'sees changes from ', h('span', { class: 'p-mono' }, `±${fmtEffect(a.achieved_mde, testType(c.metric)).replace(/^[+−-]/, '')}`))
+                      : null,
+                    a.recommended ? chip('Recommended', 'win') : null,
+                    a.recommended && a.rationale ? h('span', { class: 'p-muted', style: 'font-size:13px' }, a.rationale) : null,
+                  ),
+                ),
+                better
+                  ? h(
+                      'div',
+                      { style: 'margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap' },
+                      session.proposals
+                        ? h('button', { type: 'button', class: 'p-btn p-btn-sm', onclick: () => editConfig(session, { name, onSaved: () => window.dispatchEvent(new HashChangeEvent('hashchange')) }) }, `Propose switching to ${better.method}`)
+                        : null,
+                      h(
+                        'span',
+                        { class: 'p-muted', style: 'font-size:13px' },
+                        session.proposals
+                          ? `Opens the config; set ${c.metric}’s method to ${better.method}. Results under the new method start a new series.`
+                          : `To switch, set ${c.metric}’s method to ${better.method} in the experiment config. Results under the new method start a new series.`,
+                      ),
+                    )
+                  : null,
+              ),
             ),
           ),
         );
-      },
-      () => {
-        clear(calHost);
-        calHost.append(h('span', { class: 'p-muted' }, 'Could not read the false-alarm check.'));
-      },
+      }
+    }
+    host.appendChild(
+      h(
+        'div',
+        { class: 'p-table-wrap' },
+        h(
+          'table',
+          { class: 'p-table p-static p-cal-table' },
+          h('thead', null, h('tr', null, cols.map(([label, tip, num]) => h('th', { class: num ? 'p-num' : null }, label, hint(tip))))),
+          body2,
+        ),
+      ),
     );
+
+    const fam = reply.family;
+    if (fam && fam.fwer !== null) {
+      host.appendChild(
+        h(
+          'div',
+          { class: 'p-cal-fam' },
+          h('b', null, 'All metrics together'),
+          h(
+            'span',
+            null,
+            'chance that at least one shows a false winner: ',
+            h('b', { class: `p-mono ${fam.over_budget ? 'p-check-bad' : 'p-check-ok'}` }, pct(fam.fwer)),
+            fam.budget !== null ? h('span', { class: 'p-muted' }, ` (should be ≤ ${pct(fam.budget)}${fam.correction ? `, ${fam.correction.charAt(0).toUpperCase()}${fam.correction.slice(1)} correction` : ''})`) : null,
+          ),
+          hint(`In the fake tests, how often at least one of the ${fam.n_metrics ?? 'checked'} metrics showed a false winner at the same time. This is what the shared error budget is about.`),
+        ),
+      );
+    }
+    if (reply.caveats.length) host.appendChild(h('div', { class: 'p-cal-fam p-muted' }, reply.caveats.join(' ')));
   }
 
   function paintTraffic(host: HTMLElement, reply: TrafficReply): void {
@@ -774,6 +1037,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   );
   session.rows.want([name]);
   paintAll();
+  calibration().catch(() => undefined);
   let lastRow = row();
   return session.rows.subscribe(() => {
     if (row() === lastRow) return;
