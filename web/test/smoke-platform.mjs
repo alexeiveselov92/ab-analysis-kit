@@ -229,7 +229,8 @@ test('a hundred experiments: tabs count them, the table pages, rows load three a
   });
   await until(() => row(page.mount, 'e000') !== null, 3000);
   await until(() => page.calls.filter((c) => c.key.endsWith('/row')).length === 100, 15000);
-  await sleep(120);
+  // the last reply lands after its call is counted: wait for the tab, not a fixed sleep
+  await until(() => /100/.test(tab(page.mount, 'To decide').textContent), 5000);
   assert.ok(page.maxRows() <= 3, `at most 3 row reads at once, saw ${page.maxRows()}`);
   assert.equal(page.mount.querySelectorAll('tr[data-abk-experiment]').length, 25);
   assert.match(tab(page.mount, 'To decide').textContent, /100/);
