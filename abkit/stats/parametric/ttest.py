@@ -19,6 +19,7 @@ import numpy as np
 from abkit.stats.base import (
     CALCULATE_MDE_PARAM,
     POWER_PARAM,
+    REFERENCE_PARAM,
     RELATIVE_INTERVAL_PARAM,
     TEST_TYPE_PARAM,
     BaseMethod,
@@ -30,8 +31,10 @@ from abkit.stats.effects import (
     FloatArray,
     absolute_effect,
     absolute_effect_array,
+    bessel,
     normal_test,
     normal_test_array,
+    welch_df,
 )
 from abkit.stats.power import get_ttest_mde
 from abkit.stats.registry import register
@@ -46,7 +49,13 @@ TTEST_ARRAY_KEYS = ("n", "mean", "m2")
 @register(aliases=("ttest",))
 class TTest(BaseMethod):
     name = "t-test"
-    param_specs = (TEST_TYPE_PARAM, CALCULATE_MDE_PARAM, POWER_PARAM, RELATIVE_INTERVAL_PARAM)
+    param_specs = (
+        TEST_TYPE_PARAM,
+        CALCULATE_MDE_PARAM,
+        POWER_PARAM,
+        RELATIVE_INTERVAL_PARAM,
+        REFERENCE_PARAM,
+    )
     supports_vectorized = True
 
     def from_samples(self, sample_1: Sample, sample_2: Sample) -> TestResult:
@@ -60,12 +69,19 @@ class TTest(BaseMethod):
 
         var_mean_1 = stats_1.var / stats_1.n
         var_mean_2 = stats_2.var / stats_2.n
+        df = None
+        if self.student:
+            var_mean_1 = bessel(var_mean_1, stats_1.n)
+            var_mean_2 = bessel(var_mean_2, stats_2.n)
+            df = welch_df(var_mean_1, stats_1.n, var_mean_2, stats_2.n)
         difference_mean = stats_2.mean - stats_1.mean
         difference_mean_var = var_mean_1 + var_mean_2
 
         if self.test_type == "absolute":
             test = normal_test(
-                absolute_effect(stats_1.mean, stats_2.mean, var_mean_1, var_mean_2), self.alpha
+                absolute_effect(stats_1.mean, stats_2.mean, var_mean_1, var_mean_2),
+                self.alpha,
+                df=df,
             )
         else:
             test = relative_normal_test(
@@ -76,6 +92,7 @@ class TTest(BaseMethod):
                 covariance=-var_mean_1,  # num & denom share mean_1 (baseline §3.1)
                 alpha=self.alpha,
                 interval=str(self.params["interval"]),
+                df=df,
             )
 
         mde_1 = mde_2 = None
@@ -137,10 +154,15 @@ class TTest(BaseMethod):
             # Scalar op order preserved: var = m2/n (SufficientStats.var), then /n.
             var_mean_1 = (m2_1 / n_1) / n_1
             var_mean_2 = (m2_2 / n_2) / n_2
+            df = None
+            if self.student:
+                var_mean_1 = bessel(var_mean_1, n_1)
+                var_mean_2 = bessel(var_mean_2, n_2)
+                df = welch_df(var_mean_1, n_1, var_mean_2, n_2)
 
             if self.test_type == "absolute":
                 effect, var = absolute_effect_array(mean_1, mean_2, var_mean_1, var_mean_2)
-                return normal_test_array(effect, var, self.alpha)
+                return normal_test_array(effect, var, self.alpha, df)
             return relative_normal_test_array(
                 mean_num=mean_2 - mean_1,
                 var_num=var_mean_1 + var_mean_2,
@@ -149,4 +171,5 @@ class TTest(BaseMethod):
                 covariance=-var_mean_1,  # num & denom share mean_1 (baseline §3.1)
                 alpha=self.alpha,
                 interval=str(self.params["interval"]),
+                df=df,
             )

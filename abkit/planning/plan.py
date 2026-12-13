@@ -1120,7 +1120,9 @@ def plan_comparison(
     # answer for a configuration nobody wrote. Bad params are config-lint's to
     # explain; the planner refuses rather than sizing a design that will not run.
     try:
-        asymmetric_ci = bool(comparison.method.bind(alpha=alpha).asymmetric_ci)
+        bound = comparison.method.bind(alpha=alpha)
+        asymmetric_ci = bool(bound.asymmetric_ci)
+        student_only = bool(bound.student_only_interval)
     except Exception as exc:
         return ComparisonPlan(
             comparison.metric,
@@ -1133,7 +1135,13 @@ def plan_comparison(
         )
 
     notes: list[str] = []
-    if asymmetric_ci:
+    if student_only:
+        notes.append(
+            "sizing reads the normal quantile while this comparison reads a Student-t one "
+            "(reference: student) — at a few hundred units an arm the readout's interval is "
+            "wider by about (z²+1)/(4·df), so read the MDE as a slight underestimate there"
+        )
+    elif asymmetric_ci:
         notes.append(
             "sizing uses the normal (Wald) power formula while this comparison's "
             "interval inverts a score-type statistic — the two half-widths differ by "
@@ -1227,6 +1235,7 @@ def plan_comparison(
         asymmetric_ci=asymmetric_ci,
         arrival=arrival,
         maturity_days=maturity_days,
+        student_only=student_only,
     )
     if maturity_days and runtime.asn is not None:
         notes.append(
@@ -1268,6 +1277,7 @@ def build_runtime(
     asymmetric_ci: bool = False,
     arrival: ArrivalCurve | None = None,
     maturity_days: int = 0,
+    student_only: bool = False,
 ) -> RuntimePlan:
     """Days-to-required-N + the always-valid ASN for one sized comparison (WP-A).
 
@@ -1288,7 +1298,9 @@ def build_runtime(
         days_to_required_n += maturity_days
     asn: AsnResult | None = None
     asn_note: str | None = None
-    if asymmetric_ci:
+    if asymmetric_ci and student_only:
+        asn_note = "fixed-horizon (Student-t reference — the always-valid mode is refused)"
+    elif asymmetric_ci:
         # m13 STAT-3: `abk run` refuses the always-valid mode for an asymmetric
         # interval (config-lint errors on the pair), so printing an ASN here would
         # size a design the pipeline will not run — the "a surface that prints a

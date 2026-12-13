@@ -77,8 +77,13 @@ def require_symmetric_ci(method: BaseMethod, *, entry: str) -> None:
             )
         raise TypeError(f"{entry}: expected a BaseMethod instance, got {method!r}")
     if method.asymmetric_ci:
+        shape = (
+            "reads its interval off a Student-t quantile (reference: student)"
+            if method.student_only_interval
+            else "builds an asymmetric confidence interval"
+        )
         raise AsymmetricCIError(
-            f"{method.name}: builds an asymmetric confidence interval, so {entry} cannot "
+            f"{method.name}: {shape}, so {entry} cannot "
             "recover its standard error by inverting the CI width (that inversion assumes "
             "effect ± z·SE). The always-valid sequential mode is unavailable for this "
             "method — declare supports_sequential=False to leave its series fixed"

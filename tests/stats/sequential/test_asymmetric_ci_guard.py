@@ -141,15 +141,20 @@ def test_a_non_method_is_refused() -> None:
 
 #: Every configuration that legitimately builds an asymmetric interval, as
 #: ``(method, param, value)``. STAT-3 put the first entry here, STAT-4 the five
-#: Fieller ones; anything else the roster below discovers is an unrecorded
-#: deviation. Each is recorded in ``docs/specs/statistics-changes.md`` (§4.4, §4.5).
+#: Fieller ones, m15 MTH-1 the five Student-t ones; anything else the roster below
+#: discovers is an unrecorded deviation. Each is recorded in
+#: ``docs/specs/statistics-changes.md`` (§4.4, §4.5, §4.7).
+_FIVE_MEAN_METHODS = (
+    "t-test",
+    "cuped-t-test",
+    "paired-t-test",
+    "paired-cuped-t-test",
+    "ratio-delta",
+)
 DECLARED_ASYMMETRIC = {
     ("z-test", "interval", "score"),
-    ("t-test", "interval", "fieller"),
-    ("cuped-t-test", "interval", "fieller"),
-    ("paired-t-test", "interval", "fieller"),
-    ("paired-cuped-t-test", "interval", "fieller"),
-    ("ratio-delta", "interval", "fieller"),
+    *((name, "interval", "fieller") for name in _FIVE_MEAN_METHODS),
+    *((name, "reference", "student") for name in _FIVE_MEAN_METHODS),
 }
 
 

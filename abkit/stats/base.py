@@ -143,6 +143,29 @@ RELATIVE_INTERVAL_PARAM = ParamSpec(
         "Identity-bearing — opting in starts a new results series."
     ),
 )
+#: The distribution a closed-form mean/ratio method reads its interval and
+#: p-value off (m15 MTH-1). Adopted by the same five methods as ``interval``.
+#: ``student`` declares ``asymmetric_values`` because the flag's contract is "the
+#: CI is not ``effect ± z·SE``" — a ``t`` quantile breaks exactly the premise
+#: every SE-by-CI-inversion entry rests on, so the sequential refusal, validate's
+#: omitted sequential column and explore's alpha-tier gap follow with no new
+#: surface code (the STAT-4 pattern).
+REFERENCE_PARAM = ParamSpec(
+    name="reference",
+    types=(str,),
+    default="normal",
+    choices=("normal", "student"),
+    asymmetric_values=("student",),
+    description=(
+        "Reference distribution for the interval and the p-value (m15 MTH-1). "
+        "'normal' (default, legacy parity) reads effect ± z·SE. 'student' is Welch's "
+        "small-sample test: unbiased (n−1) per-arm variances, Welch–Satterthwaite "
+        "degrees of freedom (n−1 for a paired design) and the Student-t quantile — "
+        "wider and honest when an arm has tens or hundreds of units, identical to "
+        "the normal in the limit. Identity-bearing — opting in starts a new results "
+        "series."
+    ),
+)
 CALCULATE_MDE_PARAM = ParamSpec(
     name="calculate_mde",
     types=(bool,),
@@ -450,6 +473,28 @@ class BaseMethod(ABC):
     @property
     def test_type(self) -> str:
         return str(self.params["test_type"])
+
+    @property
+    def student(self) -> bool:
+        """``reference: student`` is in force (m15 MTH-1) — False for every method
+        that does not adopt the param."""
+        return self.params.get("reference") == "student"
+
+    @property
+    def student_only_interval(self) -> bool:
+        """The interval leaves ``effect ± z·SE`` ONLY because of ``reference: student``.
+
+        The flag is one bit (``asymmetric_ci``) because every consumer refuses the
+        same thing; the SENTENCE differs, because a Student-t interval is symmetric
+        and calling it "asymmetric" sends the reader looking for a skew that is not
+        there. Surfaces word the refusal off this and keep the STAT-3/STAT-4
+        wording byte-for-byte otherwise.
+        """
+        return self.student and not any(
+            self.params.get(spec.name) in spec.asymmetric_values
+            for spec in self.param_specs
+            if spec.name != "reference"
+        )
 
     @property
     def identity_params(self) -> dict[str, Any]:

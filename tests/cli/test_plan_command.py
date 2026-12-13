@@ -1091,3 +1091,41 @@ class TestUnevenContrastsAreSizedHonestly:
 
         assert "share this allocation ratio" not in out, "no target ⇒ every required_n is None"
         assert "DIFFERENT allocation ratios" in out
+
+
+def test_plan_words_a_student_reference_as_such(ran):
+    """``reference: student`` reaches both planner lines with its own words (m15
+    MTH-1): the t interval is symmetric, so the STAT-3 "score-type / asymmetric"
+    sentences would be false about it."""
+    from pathlib import Path
+
+    exp_yml = Path("experiments") / f"{EXP}.yml"
+    text = exp_yml.read_text()
+    edited = text.replace(
+        "params: {test_type: relative, covariate_lookback: 14d}",
+        "params: {test_type: relative, covariate_lookback: 14d, reference: student}",
+    )
+    assert edited != text, "the scaffold's CUPED method line moved — the edit is a no-op"
+    exp_yml.write_text(edited + "\nsequential:\n  enabled: true\n  scheme: always_valid\n")
+
+    result = runner.invoke(
+        cli,
+        [
+            "plan",
+            "--select",
+            EXP,
+            "--mde",
+            "0.05",
+            "--arrival-rate",
+            "1000",
+            "--baseline",
+            "example_arpu:mean=60,std=40,n=5000,corr=0.7",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "reads a Student-t one (reference: student)" in result.output
+    assert (
+        "sequential ASN: n/a — fixed-horizon (Student-t reference — the always-valid "
+        "mode is refused)" in result.output
+    )
+    assert "score-type" not in result.output

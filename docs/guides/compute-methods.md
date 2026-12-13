@@ -102,8 +102,9 @@ Closed-form estimators (normal / t approximation), golden-tested at relative
 | `covariate_lookback` | `cuped-t-test`, `paired-cuped-t-test` | — | pre-period covariate window, e.g. `14d` — **identity-bearing** |
 | `interval` | `z-test` | `pooled` | confidence-interval construction: `pooled` (legacy) or `score` — **identity-bearing** |
 | `interval` | `t-test`, `cuped-t-test`, `ratio-delta`, the paired variants | `delta` | how the **relative** interval is built: `delta` (legacy) or `fieller` — **identity-bearing** |
+| `reference` | `t-test`, `cuped-t-test`, `ratio-delta`, the paired variants | `normal` | the distribution the interval and p-value are read from: `normal` (legacy) or `student` — **identity-bearing** |
 
-`ratio-delta` and the paired variants take `test_type` and `interval`.
+`ratio-delta` and the paired variants take `test_type`, `interval` and `reference`.
 
 ### `interval: score` — a proportion interval that is valid away from zero
 
@@ -196,6 +197,37 @@ Like `interval: score`, it is **identity-bearing** (switching starts a new resul
 series), it cannot be combined with `sequential: {enabled: true}`, and it is only
 meaningful for `test_type: relative` — writing it beside `absolute` is a config
 error rather than a silent no-op, because it would fork your series for nothing.
+
+### `reference: student` — honest intervals for small arms
+
+The mean methods read their interval off the normal distribution: `effect ± z·SE`.
+With tens of thousands of users an arm that is exact for practical purposes. With a
+few dozen it is not — the standard error is itself estimated, and the normal
+reading pretends it is known. Measured on an exact null at α = 0.05: **8% false
+positives at 10 users an arm, 6% at 30**, and 7.9% when a 15-user arm with three
+times the spread meets a 60-user one.
+
+`reference: student` is Welch's test, the textbook answer: each arm's variance is
+the unbiased `n − 1` one, the degrees of freedom are Welch–Satterthwaite's (`n − 1`
+for a paired design), and the interval and p-value come from the Student-t. On the
+same draws it reads **4.9%, 5.1% and 5.1%**.
+
+```yaml
+method: {name: t-test, params: {test_type: absolute, reference: student}}
+```
+
+- It changes nothing at scale — at a few hundred users an arm the two agree to the
+  second digit, and at 200 000 to the fourth — so turn it on for small segments,
+  early looks on a small rollout, or any experiment whose arms stay in the hundreds.
+- The effect does not move; the interval widens and the p-value grows, never the
+  other way.
+- On skewed data (revenue) at 30 users an arm it is conservative (4.0%); there the
+  issue is skew, not the quantile, and a bootstrap is the better tool.
+- It combines with `interval: fieller` (Fieller then solves with the t critical
+  value) and with CUPED (the CUPED residual's variance takes `n − 1`).
+- It is **identity-bearing**, and it cannot be combined with
+  `sequential: {enabled: true}` — the always-valid transform reads a normal
+  quantile. `abk plan` still sizes with the normal formula and says so.
 
 ### CUPED — variance reduction with no extra SQL
 
@@ -300,10 +332,11 @@ parametric method.
 
 The same requirement rules out the two inverted-test intervals — `z-test` with
 `interval: score` and the mean methods with `interval: fieller` — because both are
-asymmetric. Either combination is a **config error** naming both settings, not a
+asymmetric, and `reference: student`, whose interval is symmetric but read off a
+t quantile. Each combination is a **config error** naming both settings, not a
 silent downgrade: the transform recovers the standard error by inverting the CI
-width, which for an asymmetric interval would produce a confident-looking number
-that is not a standard error.
+width with a normal quantile, which for any of these would produce a
+confident-looking number that is not a standard error.
 
 ## Quarantined branches
 

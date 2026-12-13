@@ -108,21 +108,37 @@ def ttest_rows(rng: np.random.Generator) -> dict[str, np.ndarray]:
 #: ``fieller`` exists only for the ratio estimand (it is refused beside
 #: ``absolute``), so the axes are swept as a LIST of legal pairs rather than as a
 #: product with a skip — a skipped case is a test that cannot fail.
-MEAN_INTERVALS = [("absolute", "delta"), ("relative", "delta"), ("relative", "fieller")]
+#: Each is swept under both ``reference`` values (m15 MTH-1): the Student-t branch
+#: computes its own degrees of freedom per row, and a df the scalar and the batch
+#: path round differently would move the interval at the third significant digit
+#: on a small arm, exactly where the option is meant to be used.
+MEAN_INTERVALS = [
+    (test_type, interval, reference)
+    for test_type, interval in (
+        ("absolute", "delta"),
+        ("relative", "delta"),
+        ("relative", "fieller"),
+    )
+    for reference in ("normal", "student")
+]
 
 
-def _mean_params(test_type: str, interval: str, **extra) -> dict:
+def _mean_params(test_type: str, interval: str, reference: str, **extra) -> dict:
     params = {"test_type": test_type, **extra}
     if interval != "delta":
         params["interval"] = interval
+    if reference != "normal":
+        params["reference"] = reference
     return params
 
 
-@pytest.mark.parametrize("test_type,interval", MEAN_INTERVALS)
-def test_ttest_parity(test_type: str, interval: str) -> None:
+@pytest.mark.parametrize("test_type,interval,reference", MEAN_INTERVALS)
+def test_ttest_parity(test_type: str, interval: str, reference: str) -> None:
     rows = ttest_rows(np.random.default_rng(SEED))
     method = create_method(
-        "t-test", alpha=0.05, params=_mean_params(test_type, interval, calculate_mde=False)
+        "t-test",
+        alpha=0.05,
+        params=_mean_params(test_type, interval, reference, calculate_mde=False),
     )
     batch = method.from_suffstats_array(
         {"n": rows["n_1"], "mean": rows["mean_1"], "m2": rows["m2_1"]},
@@ -203,11 +219,13 @@ def cuped_rows(rng: np.random.Generator) -> dict[str, np.ndarray]:
     return columns
 
 
-@pytest.mark.parametrize("test_type,interval", MEAN_INTERVALS)
-def test_cuped_ttest_parity(test_type: str, interval: str) -> None:
+@pytest.mark.parametrize("test_type,interval,reference", MEAN_INTERVALS)
+def test_cuped_ttest_parity(test_type: str, interval: str, reference: str) -> None:
     rows = cuped_rows(np.random.default_rng(SEED + 2))
     method = create_method(
-        "cuped-t-test", alpha=0.05, params=_mean_params(test_type, interval, calculate_mde=False)
+        "cuped-t-test",
+        alpha=0.05,
+        params=_mean_params(test_type, interval, reference, calculate_mde=False),
     )
     batch = method.from_suffstats_array(
         {key: rows[f"{key}_1"] for key in ("n", "mean", "m2", "cov_mean", "cov_m2", "cross_c")},
@@ -265,10 +283,12 @@ def ratio_rows(rng: np.random.Generator) -> dict[str, np.ndarray]:
     return columns
 
 
-@pytest.mark.parametrize("test_type,interval", MEAN_INTERVALS)
-def test_ratio_delta_parity(test_type: str, interval: str) -> None:
+@pytest.mark.parametrize("test_type,interval,reference", MEAN_INTERVALS)
+def test_ratio_delta_parity(test_type: str, interval: str, reference: str) -> None:
     rows = ratio_rows(np.random.default_rng(SEED + 3))
-    method = create_method("ratio-delta", alpha=0.05, params=_mean_params(test_type, interval))
+    method = create_method(
+        "ratio-delta", alpha=0.05, params=_mean_params(test_type, interval, reference)
+    )
     keys = ("n", "mean_num", "m2_num", "mean_den", "m2_den", "c_nd")
     batch = method.from_suffstats_array(
         {key: rows[f"{key}_1"] for key in keys}, {key: rows[f"{key}_2"] for key in keys}
@@ -370,10 +390,12 @@ def paired_joint(rows: dict[str, np.ndarray], i: int) -> PairedSufficientStats:
     return PairedSufficientStats(moments)
 
 
-@pytest.mark.parametrize("test_type,interval", MEAN_INTERVALS)
-def test_paired_ttest_parity(test_type: str, interval: str) -> None:
+@pytest.mark.parametrize("test_type,interval,reference", MEAN_INTERVALS)
+def test_paired_ttest_parity(test_type: str, interval: str, reference: str) -> None:
     rows = paired_rows(np.random.default_rng(SEED + 4))
-    method = create_method("paired-t-test", alpha=0.05, params=_mean_params(test_type, interval))
+    method = create_method(
+        "paired-t-test", alpha=0.05, params=_mean_params(test_type, interval, reference)
+    )
     batch = method.from_suffstats_array(rows)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", AbkitStatsWarning)

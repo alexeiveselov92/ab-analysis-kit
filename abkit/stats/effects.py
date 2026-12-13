@@ -84,6 +84,103 @@ class LazyNormal:
         return f"LazyNormal(loc={self.loc!r}, scale={self.scale!r})"
 
 
+class LazyStudent(LazyNormal):
+    """:class:`LazyNormal`'s ``reference: student`` sibling — a lazily-frozen
+    ``scipy.stats.t(df, loc, scale)`` (m15 MTH-1).
+
+    The interval a student-reference test reports IS the quantile range of this
+    distribution, so it is the honest ``effect_distribution`` the way the normal
+    is for the default (Fieller reports none, because its set is the quantile
+    range of no distribution at all).
+    """
+
+    __slots__ = ("df",)
+
+    def __init__(self, loc: float, scale: float, df: float) -> None:
+        super().__init__(loc, scale)
+        self.df = df
+
+    def _materialize(self) -> Any:
+        if self._frozen is None:
+            self._frozen = sps.t(self.df, self.loc, self.scale)
+        return self._frozen
+
+    def __reduce__(self) -> tuple[Any, tuple[float, float, float]]:  # type: ignore[override]
+        return (type(self), (self.loc, self.scale, self.df))
+
+    def __repr__(self) -> str:
+        return f"LazyStudent(loc={self.loc!r}, scale={self.scale!r}, df={self.df!r})"
+
+
+#: The one sentence for a ``reference: student`` row whose degrees of freedom do
+#: not exist — an arm with fewer than two units has no variance to estimate, so
+#: there is no t distribution to read a quantile from.
+STUDENT_DF_WARNING = (
+    "Student-t degrees of freedom are undefined (an arm has fewer than two units); "
+    "returning NaN test outputs"
+)
+
+
+def student_quantiles(alpha: float, df: Any) -> tuple[Any, Any]:
+    """``(t_{df}(alpha/2), t_{df}(1 − alpha/2))`` — scalar or array ``df`` (m15 MTH-1).
+
+    ONE expression for the scalar and the batch entry: ``stdtrit`` is a ufunc, so
+    a length-n array evaluates exactly the n scalar calls, which is what keeps the
+    two paths' parity an equality.
+    """
+    return special.stdtrit(df, alpha / 2.0), special.stdtrit(df, 1.0 - alpha / 2.0)
+
+
+def bessel(var: Any, n: Any) -> Any:
+    """``var · n/(n − 1)`` — a ddof-0 variance term made unbiased (m15 MTH-1).
+
+    ``reference: student`` is the textbook Welch test, and the textbook test uses
+    ``s² = Σ(x − x̄)²/(n − 1)``; reading a ``t`` quantile off the legacy ddof-0
+    variance would keep half of the small-sample bias the option exists to
+    remove. Applied only to the ddof-0 terms of each method — a term that is
+    already ``np.cov``-shaped (ddof=1) is left alone.
+    """
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        result = np.multiply(var, np.divide(n, np.subtract(n, 1.0)))
+    return _scalar_or_array(result)
+
+
+def _scalar_or_array(value: Any) -> Any:
+    """A 0-d numpy result back to a Python float — the scalar entry keeps its type.
+
+    The helpers run through numpy even for scalars so that an ``n = 1`` arm divides
+    by zero into ``inf``/NaN (a NaN row with a sentence) instead of raising
+    ``ZeroDivisionError`` the way Python float division does — the same IEEE
+    operations, so the scalar and the batch entry stay bit-identical.
+    """
+    return float(value) if np.ndim(value) == 0 else value
+
+
+def welch_df(var_mean_1: Any, n_1: Any, var_mean_2: Any, n_2: Any) -> Any:
+    """Welch–Satterthwaite ``ν = (v₁ + v₂)² / (v₁²/(n₁−1) + v₂²/(n₂−1))``.
+
+    ``v_i`` is arm i's variance OF THE MEAN. Products, never ``**``, so the scalar
+    and the batch entry agree bit for bit (numpy's ``**`` is 1 ULP off libm).
+    """
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        total = np.add(var_mean_1, var_mean_2)
+        tail_1 = np.divide(np.multiply(var_mean_1, var_mean_1), np.subtract(n_1, 1.0))
+        tail_2 = np.divide(np.multiply(var_mean_2, var_mean_2), np.subtract(n_2, 1.0))
+        result = np.divide(np.multiply(total, total), np.add(tail_1, tail_2))
+    return _scalar_or_array(result)
+
+
+def paired_df(n: Any) -> Any:
+    """``n − 1`` — the paired design's degrees of freedom (one difference per unit)."""
+    return _scalar_or_array(np.subtract(n, 1.0))
+
+
+def student_df_usable(df: Any) -> Any:
+    """Finite and positive — the only degrees of freedom a t quantile exists for."""
+    with np.errstate(invalid="ignore"):
+        return np.isfinite(df) & (np.asarray(df, dtype=np.float64) > 0.0)
+
+
 #: The two H5 refusals of the relative branch, as constants because the Fieller
 #: branch (m13 STAT-4) refuses on the SAME conditions and must say the same
 #: sentence — a rule spelled differently per interval is a rule an operator
@@ -158,8 +255,12 @@ class NormalTest:
     warnings: list[str] = field(default_factory=list)
 
 
-def normal_test(estimate: EffectEstimate, alpha: float) -> NormalTest:
+def normal_test(estimate: EffectEstimate, alpha: float, df: float | None = None) -> NormalTest:
     """The shared parametric result computation (baseline §3.1).
+
+    ``df`` (m15 MTH-1, ``reference: student``) reads the interval and the
+    p-value off a Student-t with ``df`` degrees of freedom instead of the normal;
+    ``None`` — every default configuration — runs the untouched normal path.
 
     ``left, right = norm(mu, sqrt(var)).ppf([alpha/2, 1 − alpha/2])``;
     ``pvalue = 2 · min(cdf(0), sf(0))``; ``reject = pvalue < alpha``.
@@ -171,6 +272,11 @@ def normal_test(estimate: EffectEstimate, alpha: float) -> NormalTest:
     pre-WP1 ``sps.norm`` path is pinned by ``test_normal_path_golden.py``.
     """
     result_warnings = list(estimate.warnings)
+    if df is not None and not bool(student_df_usable(df)):
+        # Before the variance gate: an n = 1 arm's unbiased variance is inf/NaN,
+        # and "the variance is non-finite" would send the reader to their data
+        # rather than to the arm that is too small to estimate one.
+        return _undefined_test(estimate, [*result_warnings, STUDENT_DF_WARNING])
     if not (math.isfinite(estimate.effect) and math.isfinite(estimate.var)) or estimate.var <= 0.0:
         if estimate.var == 0.0 and math.isfinite(estimate.effect):
             result_warnings.append(
@@ -197,6 +303,9 @@ def normal_test(estimate: EffectEstimate, alpha: float) -> NormalTest:
             warnings=result_warnings,
         )
 
+    if df is not None:
+        return _student_test(estimate, alpha, float(df), result_warnings)
+
     scale = float(np.sqrt(estimate.var))
     z_low, z_high = _two_sided_quantiles(alpha)
     left_bound = z_low * scale + estimate.effect
@@ -211,6 +320,43 @@ def normal_test(estimate: EffectEstimate, alpha: float) -> NormalTest:
         pvalue=pvalue,
         reject=bool(pvalue < alpha),
         distribution=LazyNormal(estimate.effect, scale),
+        warnings=result_warnings,
+    )
+
+
+def _student_test(
+    estimate: EffectEstimate, alpha: float, df: float, result_warnings: list[str]
+) -> NormalTest:
+    """:func:`normal_test`'s ``reference: student`` branch — the same expression
+    shape with ``stdtrit``/``stdtr`` in place of ``ndtri``/``ndtr``."""
+    scale = float(np.sqrt(estimate.var))
+    t_low, t_high = student_quantiles(alpha, df)
+    left_bound = float(t_low) * scale + estimate.effect
+    right_bound = float(t_high) * scale + estimate.effect
+    t_zero = (0.0 - estimate.effect) / scale
+    pvalue = float(2.0 * min(special.stdtr(df, t_zero), special.stdtr(df, -t_zero)))
+    return NormalTest(
+        effect=estimate.effect,
+        left_bound=left_bound,
+        right_bound=right_bound,
+        ci_length=right_bound - left_bound,
+        pvalue=pvalue,
+        reject=bool(pvalue < alpha),
+        distribution=LazyStudent(estimate.effect, scale, df),
+        warnings=result_warnings,
+    )
+
+
+def _undefined_test(estimate: EffectEstimate, result_warnings: list[str]) -> NormalTest:
+    nan = float("nan")
+    return NormalTest(
+        effect=estimate.effect,
+        left_bound=nan,
+        right_bound=nan,
+        ci_length=nan,
+        pvalue=nan,
+        reject=False,
+        distribution=None,
         warnings=result_warnings,
     )
 
@@ -331,7 +477,9 @@ def relative_delta_effect_array(
     return effect, var
 
 
-def normal_test_array(effect: FloatArray, var: FloatArray, alpha: float) -> BatchEffectResult:
+def normal_test_array(
+    effect: FloatArray, var: FloatArray, alpha: float, df: FloatArray | None = None
+) -> BatchEffectResult:
     """Array-wise :func:`normal_test` (baseline §3.1, the WP1 ndtri/ndtr form).
 
     Per the scalar NaN branch: a degenerate row (non-finite effect/var or
@@ -343,6 +491,8 @@ def normal_test_array(effect: FloatArray, var: FloatArray, alpha: float) -> Batc
     """
     effect = np.asarray(effect, dtype=np.float64)
     var = np.asarray(var, dtype=np.float64)
+    if df is not None:
+        return _student_test_array(effect, var, alpha, np.asarray(df, dtype=np.float64))
     z_low, z_high = _two_sided_quantiles(alpha)
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         degenerate = ~np.isfinite(effect) | ~np.isfinite(var) | (var <= 0.0)
@@ -353,6 +503,31 @@ def normal_test_array(effect: FloatArray, var: FloatArray, alpha: float) -> Batc
         right_bound = z_high * scale + effect
         z_zero = (0.0 - effect) / scale  # cdf(0) standardization, scipy op order
         pvalue = 2.0 * np.minimum(special.ndtr(z_zero), special.ndtr(-z_zero))
+        ci_length = right_bound - left_bound
+    return BatchEffectResult(
+        effect=effect,
+        left_bound=left_bound,
+        right_bound=right_bound,
+        ci_length=ci_length,
+        pvalue=pvalue,
+    )
+
+
+def _student_test_array(
+    effect: FloatArray, var: FloatArray, alpha: float, df: FloatArray
+) -> BatchEffectResult:
+    """:func:`normal_test_array`'s ``reference: student`` branch — the scalar
+    :func:`_student_test` per row; a row whose ``df`` does not exist is a gap."""
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        degenerate = (
+            ~np.isfinite(effect) | ~np.isfinite(var) | (var <= 0.0) | ~student_df_usable(df)
+        )
+        scale = np.sqrt(np.where(degenerate, np.nan, var))
+        t_low, t_high = student_quantiles(alpha, df)
+        left_bound = t_low * scale + effect
+        right_bound = t_high * scale + effect
+        t_zero = (0.0 - effect) / scale
+        pvalue = 2.0 * np.minimum(special.stdtr(df, t_zero), special.stdtr(df, -t_zero))
         ci_length = right_bound - left_bound
     return BatchEffectResult(
         effect=effect,
