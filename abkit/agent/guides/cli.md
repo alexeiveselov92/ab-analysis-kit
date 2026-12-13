@@ -324,7 +324,8 @@ Exits non-zero on any cell/harness failure. Full reference: {{guide:validate}}.
 ## `abk mcp` — give an agent read access
 
 `abk mcp` serves this project to an MCP client over stdio, **read-only**:
-experiments, verdicts (`get_readout`), the cumulative series (`query_series`),
+experiments, verdicts (`get_readout`), every metric at a glance
+(`get_results_overview`), the cumulative series (`query_series`),
 A/A calibration, the metric library, and planning (`plan_experiment`,
 `plan_draft`, `plan_metric_candidates`). It also serves these guides
 (`list_guides`, `get_guide`, `query_guides`) and a YAML check

@@ -259,6 +259,192 @@ def query_series(
     )
 
 
+#: Looks one comparison's sparkline carries in ``get_results_overview``: enough
+#: to show the shape, few enough that twenty metrics stay one small reply.
+SPARK_POINTS = 40
+
+
+def _spark(series: list[dict], points: int = SPARK_POINTS) -> list[list[Any]]:
+    """``[end_ts, effect, left, right]`` at most *points* looks, evenly spaced, the
+    last look always kept (it is the number printed beside the line)."""
+    if len(series) > points:
+        step = (len(series) - 1) / (points - 1)
+        series = [series[round(i * step)] for i in range(points)]
+    return [
+        [row["end_ts"], row.get("effect"), row.get("left_bound"), row.get("right_bound")]
+        for row in series
+    ]
+
+
+def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
+    """Every comparison of one experiment at a glance: each declared CONTROL pair's
+    latest look, its decision and how that decision was corrected.
+
+    One reply for the whole results view, so a page can show twenty metrics without
+    twenty series reads. Per comparison and treatment: the latest cumulative look
+    (values, sizes, effect, interval, the stored PER-ROW alpha), ``significant`` —
+    the COMPOSED decision at that look (``readout.composed_significance_by_row``,
+    the family rule the readout uses; ``null`` when the look is not informative) —
+    the readout's verdict for a main comparison, ``regressed`` for a safety one, and
+    a ``spark`` of at most :data:`SPARK_POINTS` looks. Nothing is computed here that
+    the readout does not compute itself.
+
+    ``correction`` says how each comparison's level was set: ``scheme`` (resolved
+    experiment → project), ``raw_alpha``, the comparison's planned ``alpha`` and
+    ``corrected`` — a compute-time scheme corrected it when its alpha is below the
+    raw one; a read-time scheme corrects every member of a family of more than one.
+    """
+    experiment = _experiment(handle, name)
+    from abkit.notify.dispatch import load_experiment_readout
+    from abkit.pipeline.analyze import (
+        comparison_alpha,
+        effective_alphas,
+        effective_guardrail_correction,
+    )
+    from abkit.pipeline.readout import READ_TIME_CORRECTIONS, composed_significance_by_row
+    from abkit.tuning.overview import comparison_test_type
+
+    project = handle.project
+    with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
+        loaded = load_experiment_readout(experiment, slot.tables, project=project)
+    readout, rows = loaded if loaded is not None else (None, [])
+    significance = composed_significance_by_row(experiment, rows, project=project) if rows else {}
+
+    raw_alpha = experiment.alpha if experiment.alpha is not None else project.statistics.alpha
+    scheme = experiment.correction or project.statistics.correction
+    alphas = effective_alphas(experiment, project)
+    read_time = scheme in READ_TIME_CORRECTIONS
+    guardrails_out = effective_guardrail_correction(experiment, project) == "none"
+    control = experiment.control
+    family = sum(
+        len(experiment.treatments)
+        for c in experiment.comparisons
+        if not (read_time and guardrails_out and c.is_guardrail)
+    )
+
+    verdicts = {
+        (v.metric, v.name_2): v
+        for v in (readout.verdicts if readout is not None else ())
+        if v.role == "vs_control"
+    }
+    regressed: dict[tuple[str, str], bool] = {}
+    for verdict in verdicts.values():
+        for status in verdict.guardrails:
+            if status.name_1 == control:
+                key = (status.metric, status.name_2)
+                regressed[key] = regressed.get(key, False) or bool(status.regressed)
+
+    comparisons = []
+    for comparison in experiment.comparisons:
+        series_id = comparison.method.method_config_id
+        by_pair: dict[str, list[dict]] = {}
+        for row in rows:
+            if (
+                row.get("metric") == comparison.metric
+                and row.get("method_config_id") == series_id
+                and str(row["name_1"]) == control
+                and row.get("end_ts") is not None
+            ):
+                by_pair.setdefault(str(row["name_2"]), []).append(row)
+        planned_alpha = comparison_alpha(comparison, alphas)
+        in_family = not (read_time and guardrails_out and comparison.is_guardrail)
+        corrected = (
+            in_family and family > 1 if read_time else planned_alpha < raw_alpha * (1 - 1e-12)
+        )
+        pairs = []
+        for treatment in experiment.treatments:
+            series = sorted(by_pair.get(treatment, []), key=lambda r: r["end_ts"])
+            if not series:
+                pairs.append({"treatment": treatment, "looks": 0})
+                continue
+            last = series[-1]
+            verdict = verdicts.get((comparison.metric, treatment))
+            pairs.append(
+                {
+                    "treatment": treatment,
+                    "looks": len(series),
+                    "end_ts": last["end_ts"],
+                    "effect": last.get("effect"),
+                    "left_bound": last.get("left_bound"),
+                    "right_bound": last.get("right_bound"),
+                    "pvalue": last.get("pvalue"),
+                    "alpha": last.get("alpha"),
+                    "reject": last.get("reject"),
+                    "significant": significance.get(
+                        (comparison.metric, control, treatment, last["end_ts"])
+                    ),
+                    "ci_kind": last.get("ci_kind"),
+                    "value_1": last.get("value_1"),
+                    "value_2": last.get("value_2"),
+                    "size_1": last.get("size_1"),
+                    "size_2": last.get("size_2"),
+                    "insufficient_data": last.get("insufficient_data"),
+                    "srm_flag": last.get("srm_flag"),
+                    "verdict": None if verdict is None else verdict.verdict,
+                    "rationale": [] if verdict is None else list(verdict.rationale),
+                    "caveats": [] if verdict is None else list(verdict.caveats),
+                    "mde": None if verdict is None else verdict.mde,
+                    "regressed": (
+                        regressed.get((comparison.metric, treatment))
+                        if comparison.is_guardrail
+                        else None
+                    ),
+                    "spark": _spark(series),
+                }
+            )
+        metric = handle.metrics.get(comparison.metric)
+        comparisons.append(
+            {
+                "metric": comparison.metric,
+                "description": getattr(metric, "description", None),
+                "metric_type": None if metric is None else metric.type,
+                "role": (
+                    "main"
+                    if comparison.is_main_metric
+                    else "guardrail" if comparison.is_guardrail else "secondary"
+                ),
+                "desired_direction": comparison.desired_direction,
+                "test_type": comparison_test_type(comparison),
+                "method": comparison.method.name,
+                "method_params": dict(comparison.method.params),
+                "min_effect": comparison.min_effect,
+                "correction": {
+                    "scheme": scheme,
+                    "raw_alpha": raw_alpha,
+                    "alpha": planned_alpha,
+                    "read_time": read_time,
+                    "corrected": corrected,
+                    # read-time: how many comparisons the family rule weighs together
+                    "family": (family if in_family else 1) if read_time else None,
+                    # compute-time: what the raw alpha was divided by for this tier
+                    "divided_by": (
+                        round(raw_alpha / planned_alpha)
+                        if corrected and not read_time and planned_alpha
+                        else None
+                    ),
+                },
+                "pairs": pairs,
+            }
+        )
+    return to_jsonable(
+        {
+            "experiment": experiment.name,
+            "control": control,
+            "treatments": list(experiment.treatments),
+            "computed": loaded is not None,
+            "srm_flag": None if readout is None else readout.srm_flag,
+            "srm_pvalue": None if readout is None else readout.srm_pvalue,
+            "warnings": [] if readout is None else list(readout.warnings),
+            "comparisons": comparisons,
+            "note": (
+                "each pair is the latest cumulative look against the control; `significant` "
+                "is the family decision at that look, `reject` the row's own interval; a "
+                "verdict is given for main comparisons only"
+            ),
+        }
+    )
+
+
 def get_calibration(handle: ProjectHandle, name: str) -> dict[str, Any]:
     """The A/A calibration state of every comparison — the explore chip's lookup.
 

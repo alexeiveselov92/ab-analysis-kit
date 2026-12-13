@@ -450,6 +450,15 @@ paths:
   the bundled fonts `system-ui` falls back to DejaVu on Linux — the first
   build shipped that and it read as a different design; the shell sets `data-theme` from
   `localStorage` or the system before the bundle runs, so dark never flashes.
+- **The Results tab reads `get_results_overview` once per page** — one
+  `load_experiment_readout` + `evaluate()` + `composed_significance_by_row` for
+  every metric — and `query_series` only for the metric opened. `significant` is
+  the family decision at the latest look (`null` = not informative); `reject` is
+  the row's own interval, and under a read-time scheme the two can differ, so the
+  row's word reads `significant`. `correction.corrected` is "alpha below raw" for
+  a compute-time scheme and "family > 1" for a read-time one (guardrails leave the
+  family under `guardrail_correction: none`). The range bar is scaled per row: the
+  metrics differ in unit and size, so it shows where zero sits, not magnitude.
 - **The false-alarm panel (Checks tab) reads `get_calibration` once per page**,
   on open rather than on the tab, because the tab's badge counts the metrics
   over budget. `reads.get_calibration` adds, per comparison, the D3-matched

@@ -191,6 +191,75 @@ export function seriesChart(
   return svg;
 }
 
+/**
+ * A sparkline: the cumulative estimate over the looks (evenly spaced — the shape,
+ * not the dates), its likely range as a faint band, zero dashed, the latest look
+ * as a dot. Scaled like the day-by-day chart: every estimate, and the intervals
+ * of the later 70% of looks, so the first wide looks do not flatten the line.
+ */
+export function sparkline(
+  points: Array<[unknown, number | null, number | null, number | null]>,
+  tone: Tone,
+  width = 96,
+  height = 28,
+  label = '',
+): SVGElement {
+  const svg = s('svg', {
+    width,
+    height,
+    viewBox: `0 0 ${width} ${height}`,
+    role: label ? 'img' : null,
+    'aria-label': label || null,
+    'aria-hidden': label ? null : 'true',
+    class: 'p-spark',
+  });
+  if (label) svg.appendChild(s('title', {}, label));
+  const usable = points.map(([, y, lo, hi], i) => ({ i, y, lo, hi })).filter((p) => p.y !== null && Number.isFinite(p.y));
+  if (usable.length === 0) return svg;
+  const ys: number[] = [0];
+  const settled = Math.floor(points.length * 0.3);
+  for (const p of usable) {
+    ys.push(p.y as number);
+    if (p.i >= settled) for (const v of [p.lo, p.hi]) if (v !== null && Number.isFinite(v)) ys.push(v);
+  }
+  let ymin = Math.min(...ys);
+  let ymax = Math.max(...ys);
+  const pad = (ymax - ymin || Math.abs(ymax) || 1) * 0.08;
+  ymin -= pad;
+  ymax += pad;
+  const n = Math.max(points.length - 1, 1);
+  const px = (i: number): number => 3 + (i / n) * (width - 6);
+  const py = (y: number): number => 3 + (1 - (Math.min(ymax, Math.max(ymin, y)) - ymin) / (ymax - ymin)) * (height - 6);
+  const banded = usable.filter((p) => p.lo !== null && p.hi !== null && Number.isFinite(p.lo) && Number.isFinite(p.hi));
+  if (banded.length > 1) {
+    const upper = banded.map((p) => `${px(p.i).toFixed(1)},${py(p.hi as number).toFixed(1)}`);
+    const lower = banded
+      .slice()
+      .reverse()
+      .map((p) => `${px(p.i).toFixed(1)},${py(p.lo as number).toFixed(1)}`);
+    svg.appendChild(s('polygon', { points: [...upper, ...lower].join(' '), fill: 'var(--p-band)' }));
+  }
+  svg.appendChild(
+    s('line', { x1: 2, y1: py(0), x2: width - 2, y2: py(0), stroke: 'var(--p-zero)', 'stroke-dasharray': '3 3' }),
+  );
+  const color = toneVar(tone === 'flat' || tone === 'wait' ? 'muted' : tone);
+  const line = tone === 'flat' || tone === 'wait' || tone === 'muted' ? 'var(--p-chart)' : color;
+  if (usable.length > 1) {
+    svg.appendChild(
+      s('polyline', {
+        points: usable.map((p) => `${px(p.i).toFixed(1)},${py(p.y as number).toFixed(1)}`).join(' '),
+        fill: 'none',
+        stroke: line,
+        'stroke-width': 1.75,
+        'stroke-linejoin': 'round',
+      }),
+    );
+  }
+  const last = usable[usable.length - 1];
+  svg.appendChild(s('circle', { cx: px(last.i), cy: py(last.y as number), r: 2.75, fill: line }));
+  return svg;
+}
+
 function ticks(min: number, max: number): number[] {
   const span = max - min;
   if (!(span > 0)) return [];

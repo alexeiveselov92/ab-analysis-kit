@@ -781,3 +781,57 @@ def test_the_plan_route_drafts_without_creating_anything(world):
     assert bad.status_code == 400 and "needs days" in bad.text
     future = get(client, f"{P}/plan", metric=main, until="2999-01-01")
     assert future.status_code == 400 and "in the future" in future.text
+
+
+def test_the_results_overview_is_every_metric_from_the_persisted_rows(world):
+    """One reply for the results view: each comparison's latest look against the
+    control, its family decision and how its level was set — copied from the rows
+    and the readout, never recomputed."""
+    from abkit.control import reads
+
+    client, _store, _warehouse, registry = world
+    reply = get(client, f"{E}/results").json()
+    assert reply["computed"] is True and reply["control"] == "control"
+    main, other = reply["comparisons"]
+    assert (main["metric"], main["role"], other["role"]) == (
+        "example_signup_cr",
+        "main",
+        "secondary",
+    )
+    readout = reads.get_readout(registry.get("demo"), EXP)
+    [verdict] = [v for v in readout["readout"]["verdicts"] if v["metric"] == main["metric"]]
+    [pair] = main["pairs"]
+    assert pair["treatment"] == "treatment" and pair["verdict"] == verdict["verdict"]
+    assert pair["effect"] == verdict["effect"] and pair["end_ts"] == verdict["end_ts"]
+    # the spark ends on the printed look and is capped
+    assert pair["spark"][-1][:2] == [pair["end_ts"], pair["effect"]]
+    assert 1 < len(pair["spark"]) <= reads.SPARK_POINTS and pair["looks"] >= len(pair["spark"])
+    # two-tier Bonferroni with one other metric: nothing is divided
+    assert main["correction"] == {
+        "scheme": "bonferroni",
+        "raw_alpha": 0.05,
+        "alpha": 0.05,
+        "read_time": False,
+        "corrected": False,
+        "family": None,
+        "divided_by": None,
+    }
+    [secondary] = other["pairs"]
+    assert secondary["verdict"] is None and secondary["regressed"] is None
+    assert isinstance(secondary["significant"], bool)
+
+
+def test_the_results_overview_names_a_read_time_family(project):
+    root, _warehouse, stub = project
+    path = root / "experiments" / f"{EXP}.yml"
+    path.write_text(path.read_text().replace("correction: bonferroni", "correction: holm"))
+    client, _registry, _writes = _serve(root, stub)
+    try:
+        reply = get(client, f"{E}/results").json()
+    finally:
+        client.__exit__(None, None, None)
+    for comparison in reply["comparisons"]:
+        assert comparison["correction"]["scheme"] == "holm"
+        assert comparison["correction"]["read_time"] is True
+        assert comparison["correction"]["family"] == 2
+        assert comparison["correction"]["corrected"] is True

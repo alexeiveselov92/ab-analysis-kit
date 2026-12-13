@@ -13,6 +13,27 @@ number change).
 
 ## [Unreleased]
 
+### Changed
+
+- **The web's Results tab shows every metric at once.** Instead of a picker and
+  one metric's table, the tab is one table of all metrics, grouped main / safety /
+  other: the control and new-version values, the change and its likely range, a
+  sparkline of the change look by look, the result in words ("Better", "Holds",
+  "Got worse", "No clear change"), and the method and significance level each
+  metric is judged at — with the multiple-testing correction spelled out
+  ("α 0.29% · ÷17", or the family rule and its size). "Changed" filters to the
+  metrics that moved; a click opens one metric in place (every version, the
+  day-by-day chart, p-value, smallest detectable change, why the verdict), and the
+  link names it (`#/e/<name>/results/<metric>`).
+
+### Added
+
+- **`get_results_overview`** (MCP, both doors) and `GET
+  /api/v1/projects/{p}/experiments/{e}/results`: every comparison's latest
+  control-pair look, the family decision at it, the main metric's verdict or a
+  safety metric's `regressed`, the correction and a ≤40-look spark — copied from
+  the persisted rows and `readout.evaluate()`, no number recomputed.
+
 ## [0.14.1] - 2026-12-13
 
 ### Added

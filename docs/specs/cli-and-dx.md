@@ -394,6 +394,12 @@ failed). The contract:
   `ExperimentConfig` field (metadata: no identity hash, no table column).
 - **Two reads were added for it, on both doors**: `query_metric_history` (MCP) / `GET
   …/metrics/{m}/history`, and `GET …/plan` (the plan form over `plan_draft`).
+- **The Results tab is every metric at once** (follow-up, after the owner found a
+  one-metric picker unusable at 19 metrics): `get_results_overview` (MCP) / `GET
+  …/experiments/{e}/results` — one `evaluate()` and one `composed_significance_by_row`
+  for the whole page, each comparison's latest control-pair look, its verdict or
+  `regressed`, its correction and a ≤40-look spark. The full series is read only for
+  the metric a reader opens.
 - **The plan page answers as you type** (follow-up, after the owner found the first
   form "not obvious"): no Estimate button; the reply carries a per-comparison `curve`
   (`planning.plan.tradeoff_curve` — the run time at each `api_v1.PLAN_CURVE` stop,

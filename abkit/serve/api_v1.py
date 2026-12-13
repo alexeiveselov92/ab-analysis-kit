@@ -15,6 +15,7 @@ Reads (GET)::
     GET /api/v1/projects/{p}/experiments/{e}/row?window=       the dashboard row
     GET /api/v1/projects/{p}/experiments/{e}/readout           get_readout
     GET /api/v1/projects/{p}/experiments/{e}/series?metric=…   query_series
+    GET /api/v1/projects/{p}/experiments/{e}/results           get_results_overview
     GET /api/v1/projects/{p}/experiments/{e}/calibration       get_calibration
     GET /api/v1/projects/{p}/experiments/{e}/traffic           get_traffic_check
     GET /api/v1/projects/{p}/experiments/{e}/plan              plan_experiment
@@ -196,6 +197,12 @@ _ROUTES: tuple[_Route, ...] = (
             limit=c.params["limit"],
         ),
         "query_series",
+    ),
+    _Route(
+        (*_E, "results"),
+        (),
+        lambda c: reads.get_results_overview(c.handle, c.args["experiment"]),
+        "get_results_overview",
     ),
     _Route(
         (*_E, "calibration"),

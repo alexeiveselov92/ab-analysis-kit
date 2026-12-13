@@ -123,6 +123,69 @@ export interface SeriesReply {
   truncated: boolean;
 }
 
+/** `get_results_overview`: one experiment's every comparison at its latest look. */
+export interface ResultsPair {
+  treatment: string;
+  looks: number;
+  end_ts?: string;
+  effect?: number | null;
+  left_bound?: number | null;
+  right_bound?: number | null;
+  pvalue?: number | null;
+  alpha?: number | null;
+  reject?: boolean | null;
+  /** the family decision at the latest look; null = the look was not informative */
+  significant?: boolean | null;
+  ci_kind?: string | null;
+  value_1?: number | null;
+  value_2?: number | null;
+  size_1?: number | null;
+  size_2?: number | null;
+  insufficient_data?: boolean | null;
+  srm_flag?: boolean | null;
+  verdict?: string | null;
+  rationale?: string[];
+  caveats?: string[];
+  mde?: number | null;
+  /** a safety metric only: did it get worse */
+  regressed?: boolean | null;
+  /** [end_ts, effect, left, right], at most 40 looks, the last one kept */
+  spark?: Array<[string, number | null, number | null, number | null]>;
+}
+
+export interface ResultsComparison {
+  metric: string;
+  description: string | null;
+  metric_type: string | null;
+  role: 'main' | 'guardrail' | 'secondary';
+  desired_direction: 'increase' | 'decrease';
+  test_type: TestType;
+  method: string;
+  method_params: Record<string, unknown>;
+  min_effect: number | null;
+  correction: {
+    scheme: string;
+    raw_alpha: number;
+    alpha: number;
+    read_time: boolean;
+    corrected: boolean;
+    family: number | null;
+    divided_by: number | null;
+  };
+  pairs: ResultsPair[];
+}
+
+export interface ResultsReply {
+  experiment: string;
+  control: string;
+  treatments: string[];
+  computed: boolean;
+  srm_flag: boolean | null;
+  srm_pvalue: number | null;
+  warnings: string[];
+  comparisons: ResultsComparison[];
+}
+
 export interface TrafficReply {
   experiment: string;
   check: null | {
