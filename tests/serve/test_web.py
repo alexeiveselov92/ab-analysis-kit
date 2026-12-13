@@ -783,6 +783,21 @@ def test_the_plan_route_drafts_without_creating_anything(world):
     assert future.status_code == 400 and "in the future" in future.text
 
 
+def test_the_plan_route_drafts_in_the_metrics_own_unit(world, monkeypatch):
+    """A club metric plans clubs: the draft takes the metric's ``unit_key``. Fixed
+    at ``user_id``, the draft was refused as a unit mismatch before any number."""
+    client, _store, _warehouse, registry = world
+    handle = registry.get("demo")
+    decl = get(client, E).json()
+    main = next(c["metric"] for c in decl["comparisons"] if c["role"] == "main")
+    clubbed = handle.metrics[main].model_copy(update={"unit_key": "club_id"})
+    monkeypatch.setitem(handle.metrics, main, clubbed)
+    reply = get(client, f"{P}/plan", metric=main, name="club_test", traffic="500")
+    assert reply.status_code == 200, reply.text
+    assert "unit_key: club_id" in reply.json()["draft"]["yaml"]
+    assert "unit_key" not in str(reply.json()["comparisons"][0]["refused"] or "")
+
+
 def test_the_results_overview_is_every_metric_from_the_persisted_rows(world):
     """One reply for the results view: each comparison's latest look against the
     control, its family decision and how its level was set — copied from the rows

@@ -14,7 +14,9 @@
 import { editConfig } from '../actions';
 import type { Session } from '../api';
 import { append, clear, h, hint, message, s } from '../dom';
-import { fmtInt } from '../format';
+import { fmtInt, unitWords } from '../format';
+import { metricPicker } from '../metricpick';
+import { datePicker } from '../pickers';
 import type { Route } from '../nav';
 import type { AudienceList, AudienceSummary, MetricSummary, PlanComparison, PlanCurvePoint, PlanReply } from '../types';
 import { failed, labelWithHint, loading, seg, toast } from '../ui';
@@ -60,6 +62,11 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
   grid.append(left, right);
   main.append(grid, bar);
   let metrics: MetricSummary[] = [];
+  // how many experiments measure each metric: the picker lists those first
+  const usage = new Map<string, number>();
+  for (const entry of session.board.experiments) {
+    for (const m of new Set(entry.comparisons.map((x) => x.metric))) usage.set(m, (usage.get(m) ?? 0) + 1);
+  }
   let audiences: AudienceSummary[] = [];
   let result: PlanReply | null = null;
   let error: unknown = null;
@@ -103,6 +110,9 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
         : '';
   }
 
+  /** What the picked metric counts: users, clubs, devices… — never assumed to be people. */
+  const unit = (): { one: string; many: string } => unitWords(metrics.find((m) => m.name === form.metric)?.unit_key);
+
   /** The window the numbers come from, in words. */
   function periodWords(): string {
     const end = form.period === 'until' && form.until ? form.until : form.start;
@@ -111,16 +121,16 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
 
   function paintForm(): void {
     clear(left);
-    const metricSelect = h(
-      'select',
-      { class: 'p-input', id: 'p-plan-metric', 'aria-label': 'Metric' },
-      metrics.map((m) => h('option', { value: m.name, selected: m.name === form.metric }, `${m.name}${m.description ? ` — ${m.description}` : ''}`)),
-    ) as HTMLSelectElement;
-    metricSelect.addEventListener('change', () => {
-      form.metric = metricSelect.value;
-      paintToday();
-      paintMde();
-      ask();
+    const metricSelect = metricPicker({
+      metrics,
+      value: form.metric || null,
+      usage,
+      onPick: (name: string) => {
+        form.metric = name;
+        // the unit may change with the metric (users, clubs…), and the words with it
+        paintForm();
+        ask();
+      },
     });
     const list = stops();
     const slider = h('input', {
@@ -132,7 +142,11 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
       class: 'p-range',
       'aria-label': 'Smallest change worth catching',
     }) as HTMLInputElement;
+    // the filled part of the track (Firefox draws it itself)
+    const fill = (): void => slider.style.setProperty('--fill', `${(Number(slider.value) / Math.max(1, list.length - 1)) * 100}%`);
+    fill();
     slider.addEventListener('input', () => {
+      fill();
       form.mde = stops()[Number(slider.value)] ?? form.mde;
       paintMde();
       paintResult();
@@ -141,10 +155,13 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     nameInput.addEventListener('input', () => {
       form.name = nameInput.value.trim();
     });
-    const start = h('input', { type: 'date', class: 'p-input', value: form.start, 'aria-label': 'Start' }) as HTMLInputElement;
-    start.addEventListener('change', () => {
-      form.start = start.value;
-      ask();
+    const start = datePicker({
+      value: form.start,
+      label: 'Start',
+      onChange: (v) => {
+        form.start = v;
+        ask();
+      },
     });
     const limit = h('input', { type: 'number', min: 7, max: 366, class: 'p-input', value: form.limit, 'aria-label': 'Longest it can run, days' }) as HTMLInputElement;
     limit.addEventListener('input', () => {
@@ -169,7 +186,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
       h(
         'div',
         { class: 'p-field' },
-        h('span', { class: 'p-label' }, 'Smallest change worth catching:', mdeOut, hint('A smaller change needs more users and more days to tell apart from noise: half the change needs about four times the users.')),
+        h('span', { class: 'p-label' }, 'Smallest change worth catching:', mdeOut, hint(`A smaller change needs more ${unit().many} and more days to tell apart from noise: half the change needs about four times the ${unit().many}.`)),
         slider,
         h('div', { class: 'p-range-ends' }, h('span', null, `${pct(list[0] ?? 0)} · slow`), h('span', null, `${pct(list[list.length - 1] ?? 0)} · fast`)),
         mdeConcrete,
@@ -190,10 +207,10 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
       'div',
       { class: 'p-field p-plan-traffic' },
       labelWithHint(
-        'How many people will come?',
-        'As in history: the daily inflow these people had in the period their numbers come from. Forecast: what you expect instead — a campaign, a launch in a new market, a mailing, a season.',
+        `How many ${unit().many} will enter the test?`,
+        `As in history: the daily inflow of these ${unit().many} in the period their numbers come from. Forecast: what you expect instead — a campaign, a launch in a new market, a mailing, a season.`,
       ),
-      h('div', null, seg([{ id: 'history', label: 'As in history' }, { id: 'forecast', label: 'Forecast' }], form.source, (id) => { form.source = id; paintForm(); ask(); }, 'How many people will come')),
+      h('div', null, seg([{ id: 'history', label: 'As in history' }, { id: 'forecast', label: 'Forecast' }], form.source, (id) => { form.source = id; paintForm(); ask(); }, `How many ${unit().many} will enter`)),
     );
     if (form.source === 'forecast') {
       const field = (attrs: Record<string, string | number>, set: (v: string) => void): HTMLInputElement => {
@@ -210,16 +227,16 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
           ? h(
               'div',
               { class: 'p-plan-inline' },
-              field({ value: form.total, style: 'width:130px', 'aria-label': 'People in total', placeholder: '20000' }, (v) => { form.total = v; }),
-              h('span', null, 'people over'),
+              field({ value: form.total, style: 'width:130px', 'aria-label': `${unit().many} in total`, placeholder: '20000' }, (v) => { form.total = v; }),
+              h('span', null, `${unit().many} over`),
               field({ value: form.over, max: 366, style: 'width:80px', 'aria-label': 'Over days' }, (v) => { const n = Math.round(Number(v)); if (n >= 1 && n <= 366) form.over = n; }),
               h('span', null, 'days'),
             )
           : h(
               'div',
               { class: 'p-plan-inline' },
-              field({ value: form.traffic, style: 'width:130px', 'aria-label': 'Users per day', placeholder: '2500' }, (v) => { form.traffic = v; }),
-              h('span', null, 'people a day, for as long as it runs'),
+              field({ value: form.traffic, style: 'width:130px', 'aria-label': `${unit().many} per day`, placeholder: '2500' }, (v) => { form.traffic = v; }),
+              h('span', null, `${unit().many} a day, for as long as it runs`),
             );
       const note = h('input', { class: 'p-input', value: form.note, placeholder: 'Paid campaign, Poland', 'aria-label': 'Why this forecast', style: 'flex:1 1 220px' }) as HTMLInputElement;
       note.addEventListener('input', () => {
@@ -237,7 +254,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
         ),
       );
     } else {
-      box.appendChild(h('div', { class: 'p-muted p-plan-concrete' }, `As these people came in ${periodWords()}.`));
+      box.appendChild(h('div', { class: 'p-muted p-plan-concrete' }, `As these ${unit().many} came in ${periodWords()}.`));
     }
     const share = h('input', { type: 'number', min: 1, max: 100, class: 'p-input p-mono', value: form.share, style: 'width:80px', 'aria-label': 'Share who will see the change, percent' }) as HTMLInputElement;
     share.addEventListener('input', () => {
@@ -257,7 +274,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
   function audienceField(): HTMLElement {
     const options: Array<{ name: string; title: string; sub: string }> = [
       ...audiences.map((a) => ({ name: a.name, title: a.description || a.name, sub: a.description ? a.name : a.tags.join(' · ') })),
-      { name: '', title: 'All users of the metric', sub: 'Rough: everyone the metric sees' },
+      { name: '', title: `All ${unit().many} of the metric`, sub: 'Rough: everyone the metric sees' },
     ];
     const list = h('div', { class: 'p-aud-list', role: 'listbox', 'aria-label': 'Audience' });
     for (const option of options) {
@@ -282,16 +299,20 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
         ),
       );
     }
-    const until = h('input', { type: 'date', class: 'p-input', value: form.until, max: new Date().toISOString().slice(0, 10), 'aria-label': 'Last day of the period', style: 'width:170px' }) as HTMLInputElement;
-    until.addEventListener('change', () => {
-      form.until = until.value;
-      ask();
+    const until = datePicker({
+      value: form.until,
+      label: 'Last day of the period',
+      max: new Date().toISOString().slice(0, 10),
+      onChange: (v) => {
+        form.until = v;
+        ask();
+      },
     });
     const rough = !form.audience;
     return h(
       'div',
       { class: 'p-field' },
-      labelWithHint('Whose numbers to plan on', 'Today’s level of the metric and how much it varies are read for these people. When the people the test is about do not exist yet, pick ones who behave like them.'),
+      labelWithHint('Whose numbers to plan on', `Today’s level of the metric and how much it varies are read for these ${unit().many}. When the ${unit().many} the test is about do not exist yet, pick ones who behave like them.`),
       list,
       h(
         'div',
@@ -315,7 +336,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
       ),
       h('div', { class: 'p-aud-foot' }, h('span', null, ''), h('a', { href: '#/audiences' }, audiences.length ? 'No fitting audience? See how to add one' : 'No audiences yet — how to add one')),
       rough
-        ? h('div', { class: 'p-note p-note-warn p-aud-rough', role: 'note' }, h('b', null, 'Rough estimate. '), 'This counts everyone the metric sees, not only the people the change reaches, so the real test will likely run longer — set below how many of them will see the change.')
+        ? h('div', { class: 'p-note p-note-warn p-aud-rough', role: 'note' }, h('b', null, 'Rough estimate. '), `This counts every ${unit().one} the metric sees, not only the ${unit().many} the change reaches, so the real test will likely run longer — set below how many of them will see the change.`)
         : null,
     );
   }
@@ -427,7 +448,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
       fits === false ? h('span', { class: 'p-note p-note-warn' }, `over ${form.limit} days`) : null,
     ]);
     append(card, [
-      h('div', { class: 'p-muted', style: 'font-size:14px' }, reachable ? (supply !== null ? 'Enough people. Run it for about' : 'Run it for about') : 'Run time'),
+      h('div', { class: 'p-muted', style: 'font-size:14px' }, reachable ? (supply !== null ? `Enough ${unit().many}. Run it for about` : 'Run it for about') : 'Run time'),
       h(
         'div',
         { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' },
@@ -446,7 +467,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
         ? h(
             'p',
             { class: 'p-muted', style: 'margin:8px 0 0' },
-            days === null ? 'There is no traffic estimate: under “How many people will come?” pick Forecast and say how many.' : 'At today’s level a change this small cannot be told apart from noise.',
+            days === null ? `There is no traffic estimate: under “How many ${unit().many} will enter the test?” pick Forecast and say how many.` : 'At today’s level a change this small cannot be told apart from noise.',
           )
         : h(
             'p',
@@ -483,16 +504,16 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
   /** A forecast that brings too few people: how many more, or a bigger change. */
   function paintShort(card: HTMLElement, comp: PlanComparison, people: number, supply: number): void {
     const more = Math.ceil(people - supply);
-    append(bar, [h('span', { class: 'p-muted' }, `Catch ${pct(form.mde)}:`), h('b', null, 'not enough people')]);
+    append(bar, [h('span', { class: 'p-muted' }, `Catch ${pct(form.mde)}:`), h('b', null, `not enough ${unit().many}`)]);
     append(card, [
-      h('div', { class: 'p-muted', style: 'font-size:14px' }, 'Will there be enough people?'),
+      h('div', { class: 'p-muted', style: 'font-size:14px' }, `Will there be enough ${unit().many}?`),
       h('div', { class: 'p-big' }, 'Not enough'),
       h(
         'p',
         { class: 'p-note p-note-warn', style: 'margin:10px 0 0' },
         'The test needs ',
         h('b', { class: 'p-mono' }, fmtInt(Math.ceil(people))),
-        ' people to come; the forecast brings ',
+        ` ${unit().many} to enter; the forecast brings `,
         h('b', { class: 'p-mono' }, fmtInt(supply)),
         '. About ',
         h('b', { class: 'p-mono' }, fmtInt(more)),
@@ -607,7 +628,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     if (text.includes('traffic_per_day') && form.source === 'history') {
       card.append(
         h('div', { class: 'p-label' }, 'No recent traffic found'),
-        h('p', { style: 'margin:6px 0 0' }, `There is no data for ${form.metric} in ${periodWords()}, so the traffic cannot be read from history. Under “How many people will come?” pick Forecast and say how many you expect.`),
+        h('p', { style: 'margin:6px 0 0' }, `There is no data for ${form.metric} in ${periodWords()}, so the traffic cannot be read from history. Under “How many ${unit().many} will enter the test?” pick Forecast and say how many you expect.`),
       );
       return;
     }

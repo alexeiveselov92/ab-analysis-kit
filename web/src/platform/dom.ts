@@ -78,6 +78,8 @@ const ICONS: Record<string, string> = {
   external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
   bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  'chevron-down': '<path d="M6 9l6 6 6-6"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
 };
 
 export function icon(name: keyof typeof ICONS | string, size = 18): HTMLElement {
@@ -98,7 +100,6 @@ export function hint(text: string): HTMLElement {
     {
       type: 'button',
       class: 'p-hint',
-      title: text,
       'aria-label': text,
       onclick: (event: Event) => {
         event.stopPropagation();

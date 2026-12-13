@@ -35,7 +35,7 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
   let disposed = false;
   main.append(
     libraryHeader('audiences'),
-    h('p', { class: 'p-lead' }, 'An audience is who a change reaches. Plans read today’s level and daily inflow for exactly these people.'),
+    h('p', { class: 'p-lead' }, 'An audience is who a change reaches. Plans read today’s level and daily inflow for exactly this audience — users, clubs or whatever the experiment counts.'),
   );
   const split = h('div', { class: 'p-split', style: 'margin-top:20px' });
   const side = h('aside', { class: 'p-side p-card' }, loading());
@@ -153,7 +153,7 @@ export function renderAudiences(session: Session, route: Route, main: HTMLElemen
       const pending = !inflow && !error ? '…' : '—';
       statsHost.append(
         stat('New a day', inflow ? `~${fmtInt(inflow.new_per_day)}` : pending, 'the last week’s average'),
-        stat(`In ${DAYS} days`, inflow ? fmtInt(inflow.units) : pending, 'different people · people come back, so less than days × a day'),
+        stat(`In ${DAYS} days`, inflow ? fmtInt(inflow.units) : pending, 'counted once each · whoever returns counts once, so less than days × a day'),
         stat('Experiments on it', String(audience?.used_by.length ?? 0), audience?.used_by.length ? `latest: ${audience.used_by[audience.used_by.length - 1]}` : 'none yet'),
       );
     }

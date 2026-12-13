@@ -73,6 +73,7 @@ import type {
 } from '../shared/payload';
 import { baselineNote, controlArm } from '../shared/payload';
 import { makeBrandLockup } from '../shared/logo';
+import { installTooltips } from '../shared/tooltip';
 
 // ----------------------------------------------------------------------------
 // Constants + tiny helpers
@@ -117,6 +118,7 @@ function render(payload: ReportPayload, mount: HTMLElement): void {
 
   const root = el('div', 'abk-root');
   mount.appendChild(root);
+  installTooltips(mount);
 
   const charts: Chart[] = [];
 
@@ -1733,6 +1735,10 @@ function injectStyle(): void {
 .${ROOT_CLASS} .abk-pair-picker-label{color:var(--abk-muted);letter-spacing:0.06em;
   text-transform:uppercase;font-size:10px;}
 .${ROOT_CLASS} .abk-pair-toggle{display:inline-flex;align-items:center;gap:5px;cursor:pointer;}
+.${ROOT_CLASS} .abk-pair-toggle input{-webkit-appearance:none;appearance:none;width:16px;height:16px;margin:0;border:1.5px solid var(--abk-border);border-radius:4px;background:var(--abk-card);display:inline-grid;place-content:center;cursor:pointer;}
+.${ROOT_CLASS} .abk-pair-toggle input:checked{background:var(--abk-series-1);border-color:var(--abk-series-1);}
+.${ROOT_CLASS} .abk-pair-toggle input:checked::after{content:'';width:4px;height:8px;border:solid var(--abk-card);border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg);}
+.${ROOT_CLASS} .abk-pair-toggle input:focus-visible{outline:2px solid var(--abk-series-1);outline-offset:2px;}
 /* A readout gets printed and PDF'd, and until DEC-3 nothing on it could hide a
    CHART: a collapsed <details> prints as its summary and a [hidden] block does
    not print at all, so a 3-arm PDF would silently lose the arm-vs-arm charts

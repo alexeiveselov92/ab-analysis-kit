@@ -60,6 +60,7 @@ import {
   token,
 } from '../shared/chart';
 import { makeBrandLockup } from '../shared/logo';
+import { installTooltips } from '../shared/tooltip';
 import type {
   BootEntry,
   DashboardPayload,
@@ -272,6 +273,7 @@ export function render(payload: DashboardPayload, mount: HTMLElement, backend: B
   };
   mount.classList.add(ROOT_CLASS);
   mount.innerHTML = '';
+  installTooltips(mount);
 
   const root = el('div', 'abk-root');
   mount.appendChild(root);

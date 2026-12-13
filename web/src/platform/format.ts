@@ -94,7 +94,7 @@ export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.n
       word: 'On hold: split is off',
       tone: 'hold',
       marker: 'abk-srm-fail',
-      sentence: 'Versions got a different share of users than planned, so the numbers can’t be trusted.',
+      sentence: 'Versions got a different share of the traffic than planned, so the numbers can’t be trusted.',
       detail: `SRM check failed (p ${fmtP(row.srm_pvalue)}). ${detail}`,
     };
   }
@@ -157,7 +157,7 @@ export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.n
       word: 'Not enough data',
       tone: 'wait',
       marker: 'abk-insufficient',
-      sentence: 'Too few users so far to compare the versions.',
+      sentence: 'Too little data so far to compare the versions.',
       detail,
     };
   }
@@ -314,4 +314,26 @@ export function progress(entry: Entry, now = Date.now()): Progress {
 /** Past the planned end, or marked concluded/archived. */
 export function isOver(status: string | null | undefined, horizonMs: number | null, now = Date.now()): boolean {
   return status === 'concluded' || status === 'archived' || (horizonMs !== null && horizonMs <= now);
+}
+
+/**
+ * What one experiment unit is called, from its unit key: `user_id` → users,
+ * `club_id` → clubs, `device_id` → devices. Experiments are not always on
+ * people, so the page never assumes they are; an unreadable key is "units".
+ */
+export function unitWords(key: string | null | undefined): { one: string; many: string } {
+  const base = (key ?? '')
+    .toLowerCase()
+    .replace(/(_id|_key|_uuid|id)$/, '')
+    .replace(/_/g, ' ')
+    .trim();
+  if (base.length < 2) return { one: 'unit', many: 'units' };
+  const many = /s$/.test(base) ? base : /[^aeiou]y$/.test(base) ? `${base.slice(0, -1)}ies` : `${base}s`;
+  return { one: base, many };
+}
+
+/** "Share of users", "Average per club": a metric's kind in its unit's words. */
+export function metricKind(type: string, unitKey: string | null | undefined): string {
+  const u = unitWords(unitKey);
+  return type === 'fraction' ? `Share of ${u.many}` : type === 'ratio' ? 'Ratio' : `Average per ${u.one}`;
 }

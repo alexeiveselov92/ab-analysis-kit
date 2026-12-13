@@ -18,6 +18,7 @@
 import { RowStore, apiClient, loadBoard, sessionPaths, type Session } from './api';
 import { clear, h, icon, logo, message } from './dom';
 import { type Place, parseRoute } from './nav';
+import { Dropdown, installTooltips } from './pickers';
 import { CSS } from './style';
 import type { Me, PlatformConfig, ProjectsReply } from './types';
 import { renderActivity } from './views/activity';
@@ -85,19 +86,18 @@ function shell(
   const { me, projects } = session;
   let project: HTMLElement;
   if (projects.projects.length > 1) {
-    const select = h(
-      'select',
-      { class: 'p-project p-mono', 'aria-label': 'Project' },
-      projects.projects.map((listed) =>
-        h('option', { value: listed.name, selected: listed.name === session.project }, listed.name),
-      ),
-    ) as HTMLSelectElement;
-    select.addEventListener('change', () => {
-      const params = new URLSearchParams(window.location.search);
-      params.set('project', select.value);
-      window.location.href = `${window.location.pathname}?${params.toString()}#/`;
+    const select = new Dropdown({
+      label: 'Project',
+      className: 'p-project-drop',
+      options: projects.projects.map((listed) => ({ value: listed.name, label: listed.name })),
+      value: session.project,
+      onChange: (v) => {
+        const params = new URLSearchParams(window.location.search);
+        params.set('project', v);
+        window.location.href = `${window.location.pathname}?${params.toString()}#/`;
+      },
     });
-    project = select;
+    project = select.el;
   } else {
     project = h('span', { class: 'p-project p-mono' }, session.project);
   }
@@ -143,6 +143,7 @@ function shell(
   );
   clear(mount);
   mount.appendChild(app);
+  installTooltips(app);
   return {
     main,
     mark(place: Place): void {

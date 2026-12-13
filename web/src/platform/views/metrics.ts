@@ -9,7 +9,9 @@
 import type { Session } from '../api';
 import { rangeBar, sharedScale, timelineChart } from '../charts';
 import { append, clear, h, hint, icon } from '../dom';
-import { type Tone, fmtDate, fmtEffect, fmtRange, isOver, isoMs, pairWord } from '../format';
+import { type Tone, fmtDate, fmtEffect, fmtRange, isOver, isoMs, metricKind, pairWord } from '../format';
+import { filterMetrics, metricTags, tagChips } from '../metricpick';
+import { Dropdown } from '../pickers';
 import { type Route, link, setQuery } from '../nav';
 import type { HistoryEntry, HistoryPair, MetricHistory, MetricSummary } from '../types';
 import { chip, failed, loading, tabs } from '../ui';
@@ -73,49 +75,62 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
   let filterText = '';
   const selected = (): string | null => route.parts[0] ?? null;
 
+  // The library grows for years: the list keeps its own scroll inside a panel
+  // that stays on screen, narrowed by a search and a tag, never by paging.
+  let sideTag: string | null = null;
   function paintSide(): void {
     clear(side);
-    const input = h('input', { type: 'search', placeholder: 'Find a metric', 'aria-label': 'Find a metric', value: filterText }) as HTMLInputElement;
+    const input = h('input', { type: 'search', placeholder: `Find among ${metrics.length} metrics`, 'aria-label': 'Find a metric', value: filterText }) as HTMLInputElement;
+    const tagsHost = h('div', { class: 'p-side-tags' });
+    const count = h('div', { class: 'p-side-count' });
+    const list = h('ul', { class: 'p-side-list' });
     input.addEventListener('input', () => {
       filterText = input.value.trim().toLowerCase();
       paintList();
-      input.focus();
     });
-    const list = h('ul');
-    side.append(h('div', { style: 'padding:12px' }, h('label', { class: 'p-search' }, icon('search', 16), input)), list);
+    side.append(h('div', { class: 'p-side-head' }, h('label', { class: 'p-search' }, icon('search', 16), input), tagsHost, count), list);
+    const allTags = metricTags(metrics);
+    function paintTags(): void {
+      clear(tagsHost);
+      const chips = tagChips(allTags, sideTag, (t) => {
+        sideTag = t;
+        paintTags();
+        paintList();
+      });
+      if (chips) tagsHost.appendChild(chips);
+    }
     function paintList(): void {
       clear(list);
-      const shown = metrics
-        .filter((m) => !filterText || `${m.name} ${m.description ?? ''}`.toLowerCase().includes(filterText))
-        .sort((a, b) => (usage.get(b.name) ?? 0) - (usage.get(a.name) ?? 0) || a.name.localeCompare(b.name));
-      if (shown.length === 0) list.appendChild(h('li', { class: 'p-muted', style: 'padding:8px 10px' }, 'No metric matches.'));
+      const shown = filterMetrics(metrics, filterText, sideTag, usage);
+      count.textContent = shown.length === metrics.length ? `${metrics.length} metrics, most measured first` : `${shown.length} of ${metrics.length} metrics`;
+      if (shown.length === 0) list.appendChild(h('li', { class: 'p-muted', style: 'padding:8px 10px' }, 'No metric matches. Try another word or tag.'));
       for (const m of shown) {
         const on = m.name === selected();
+        const used = usage.get(m.name) ?? 0;
         list.appendChild(
           h(
             'li',
             null,
             h(
               'button',
-              { type: 'button', 'aria-current': on ? 'true' : 'false', onclick: () => (window.location.hash = link('metrics', m.name)) },
+              { type: 'button', 'aria-current': on ? 'true' : 'false', 'data-metric': m.name, onclick: () => (window.location.hash = link('metrics', m.name)) },
               h(
                 'span',
                 { style: 'flex:1;min-width:0' },
-                h('span', { style: `display:block;font-weight:${on ? 650 : 500}` }, m.name),
-                h('span', { class: 'p-muted', style: 'display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, m.description || kindLabel(m.type)),
+                h('span', { style: `display:block;font-weight:${on ? 650 : 500};overflow:hidden;text-overflow:ellipsis;white-space:nowrap` }, m.name),
+                h('span', { class: 'p-muted', style: 'display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, m.description || metricKind(m.type, m.unit_key)),
               ),
-              h('span', { class: 'p-count', title: `${usage.get(m.name) ?? 0} experiments measure it` }, String(usage.get(m.name) ?? 0)),
+              h('span', { class: 'p-count', title: `${used} experiment${used === 1 ? '' : 's'} measure it` }, String(used)),
             ),
           ),
         );
       }
+      (list.querySelector('[aria-current="true"]') as HTMLElement | null)?.scrollIntoView?.({ block: 'nearest' });
     }
+    paintTags();
     paintList();
   }
 
-  function kindLabel(type: string): string {
-    return type === 'fraction' ? 'Share of users' : type === 'ratio' ? 'Ratio' : 'Average per user';
-  }
 
   function paintContent(): void {
     clear(content);
@@ -134,7 +149,7 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
         'div',
         { style: 'display:flex;align-items:baseline;gap:12px;flex-wrap:wrap' },
         h('h2', { class: 'p-h1', style: 'font-size:22px' }, summary.name),
-        h('span', { class: 'p-muted', style: 'font-size:14px' }, kindLabel(summary.type)),
+        h('span', { class: 'p-muted', style: 'font-size:14px' }, metricKind(summary.type, summary.unit_key)),
         h('div', { class: 'p-spacer' }),
         session.proposals ? h('a', { class: 'p-btn p-btn-sm', href: `#/plan?metric=${encodeURIComponent(summary.name)}` }, 'Plan a test on it') : null,
       ),
@@ -220,15 +235,15 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
         ['none', 'No change'],
         ['open', 'Still running'],
       ];
-      const tagSelect = h(
-        'select',
-        { class: 'p-input', style: 'height:36px', 'aria-label': 'Tag' },
-        h('option', { value: '' }, 'Tag: any'),
-        tagsHere.map((t) => h('option', { value: t, selected: t === tagFilter }, `Tag: ${t}`)),
-      ) as HTMLSelectElement;
-      tagSelect.addEventListener('change', () => {
-        tagFilter = tagSelect.value || null;
-        paintBody();
+      const tagSelect = new Dropdown({
+        label: 'Tag',
+        prefix: 'Tag',
+        options: [{ value: '', label: 'any' }, ...tagsHere.map((t) => ({ value: t, label: t }))],
+        value: tagFilter ?? '',
+        onChange: (v) => {
+          tagFilter = v || null;
+          paintBody();
+        },
       });
       body.appendChild(
         h(
@@ -238,7 +253,7 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
             h('button', { type: 'button', class: 'p-chip', 'aria-pressed': id === outcome ? 'true' : 'false', onclick: () => { outcome = id; paintBody(); } }, label),
           ),
           h('div', { class: 'p-spacer' }),
-          tagsHere.length ? tagSelect : null,
+          tagsHere.length ? tagSelect.el : null,
         ),
       );
       if (all.length === 0) {
@@ -372,7 +387,7 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
           h(
             'dl',
             { class: 'p-dl' },
-            pair('Kind', kindLabel(full.type)),
+            pair('Kind', metricKind(full.type, full.unit_key)),
             pair('Counted per', full.unit_key ?? 'the experiment’s unit'),
             pair('Columns', Object.entries(full.columns).map(([role, col]) => `${role}: ${col}`).join(' · ') || '—'),
             pair('Tags', full.tags.length ? full.tags.join(', ') : '—'),

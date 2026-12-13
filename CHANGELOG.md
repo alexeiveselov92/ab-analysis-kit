@@ -13,6 +13,30 @@ number change).
 
 ## [Unreleased]
 
+### Changed
+
+- **Nothing on the web opens in the browser's own style.** Every drop-down (the
+  saved view, owner, metric, sort, the extra tags, the project switch), the start
+  and history dates (a calendar), the "Save this view" name prompt and every
+  hover hint are now drawn by abkit in its own theme, light and dark; the slider,
+  scroll bars and the "How this is worked out" toggles follow it too. The report,
+  `abk explore` and the local dashboard draw their hints, checkboxes and sliders
+  the same way.
+- **Plan's metric field is a searchable picker**: a search over names,
+  descriptions and tags, tag chips, the most measured metrics first, and each
+  metric's description beside its name. The Metrics page's list searches and
+  filters by tag the same way and scrolls on its own instead of growing the page.
+- **The web counts the metric's unit, not "people".** Plan, the checks and the
+  results say "clubs" for a `club_id` metric, "users" for `user_id`, and so on.
+- **All** is the first tab of the experiment list; logos, tabs and cards no
+  longer underline on hover.
+
+### Fixed
+
+- **Plan refused every metric that is not counted per user.** The web's draft
+  was always `unit_key: user_id`, so a club metric was refused as a unit
+  mismatch; the draft now takes the metric's own `unit_key`.
+
 ## [0.14.2] - 2026-12-13
 
 ### Changed

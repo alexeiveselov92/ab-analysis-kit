@@ -474,3 +474,16 @@ paths:
   column of dashes reads as "zero". `.p-list>li` is `display:flex`, which beats
   the UA's `[hidden]` — hence the `[hidden]` rule; an empty hidden row showed as
   a blank band once the calibration line stopped sitting below it.
+- **Nothing that opens is the browser's.** `platform/pickers.ts` holds
+  `Dropdown` (every select: options, an action row, an optional search),
+  `datePicker` (the calendar), `promptBox` (over `ui.dialog`) and
+  `installTooltips` — which moves any `title` (or SVG `<title>`) into
+  `data-tip` on hover so the native tooltip never shows. The baked renderers
+  have their own copy in `shared/tooltip.ts` (on `--abk-*` tokens). A smoke test
+  greps the platform sources for `h('select'`, a native date/time type and
+  `window.prompt|confirm|alert`; the owner rejected each native control on
+  sight, so a new one is a regression, not a shortcut. `metricpick.ts` is the
+  searchable metric picker and the list helpers Metrics shares.
+- **Words follow the unit** (`format.unitWords(unit_key)`: `club_id` →
+  clubs), and the web's draft plan takes the metric's `unit_key`
+  (`api_v1._metric_unit`) — fixed at `user_id` it refused every non-user metric.
