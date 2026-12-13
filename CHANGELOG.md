@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-13
+
 ### Changed
 
 - **The web's Results tab shows every metric at once.** Instead of a picker and

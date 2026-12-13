@@ -10,10 +10,10 @@ paths:
 
 > Milestone history: what shipped when, the status narrative, the release record. Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists.
 
-## Status narrative as of `0.14.1` (moved from the core file)
+## Status narrative as of `0.14.2` (moved from the core file)
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M15, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.14.1`)** and
+> Reflects: **M1–M15, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.14.2`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -64,7 +64,9 @@ paths:
 > withdrawn (#159), MTH-4 the clustered-fraction warning + `ratio-delta` = CR0
 > (#160), MTH-5 the exit gate against a real `v0.13.1` capture (#161); no
 > `ALGORITHM_VERSION` moved (facts in areas/stats.md); **`0.14.1`** adds the
-> false-alarm check on the web's Checks tab (#164; facts in areas/surfaces.md). Record:
+> false-alarm check on the web's Checks tab (#164); **`0.14.2`** the Results tab with
+> every metric at once, the groups by name and a forest-plot range bar (#166; facts in
+> areas/surfaces.md). Record:
 > [m15-implementation-plan.md](../../../docs/specs/m15-implementation-plan.md).
 > Design contracts for what is being *built next* (M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
