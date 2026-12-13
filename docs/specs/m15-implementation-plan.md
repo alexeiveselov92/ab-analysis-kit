@@ -75,7 +75,7 @@ default moves, so no published series moves.
 | WP | Content | PR |
 |---|---|---|
 | MTH-0 | This plan | — |
-| MTH-1 | `reference: student` (D1, D2): `df` through the four kernels, the five methods, batch parity, the planner note | — |
+| MTH-1 ✅ | `reference: student` (D1, D2): `df` through the four kernels, the five methods, batch parity, the planner note | as built §2 |
 | MTH-2 | `requires_samples` (D3) + `mann-whitney` (D4) | — |
 | MTH-3 | `ci: bca` (D5) | — |
 | MTH-4 | The cluster diagnosis + the CR0 equivalence (D6) | — |
@@ -85,3 +85,29 @@ Each WP follows the plugin checklist ([contributing.md](../../.claude/rules/cont
 known-answer tests against an independent reference (scipy/statsmodels or a
 direct formula), dual entry where the math allows, `test_identity.py` hashes,
 batch parity for anything vectorized, a statistics-changes entry, CHANGELOG.
+
+## 2. As built
+
+### MTH-1 — `reference: student`
+
+Authoritative record: [statistics-changes.md §4.7](statistics-changes.md). Deltas
+from the design:
+
+1. **D1 is amended: the variance changes too.** The design said Welch df "on each
+   method's own per-arm variance-of-mean terms", i.e. the legacy ddof-0 ones.
+   Under `student` every ddof-0 per-arm term becomes `n − 1` (`effects.bessel`);
+   ddof-1 terms and CUPED's θ are untouched. Half the small-sample bias is the
+   variance, and the scipy agreement (rel-1e-12) is only possible with it.
+2. **The refusals needed their own words, not just the flag.** D2's "no new
+   surface code" held for the GATES; the SENTENCES said "asymmetric", which is false
+   of a t interval. `BaseMethod.student_only_interval` selects the wording at the
+   five places that print it (config-lint, the CI-inversion error, validate's skip
+   note, the plan's sizing note and ASN line); the STAT-3/STAT-4 sentences stay
+   byte-identical under the plan golden.
+3. **The helpers run through numpy even for scalars** (`effects._scalar_or_array`):
+   an `n = 1` arm in Python float arithmetic raised `ZeroDivisionError` where the
+   batch row NaN-poisons — found by the parity sweep, which now runs every mean
+   method under both references.
+4. **Explore needed nothing**: knobs are derived from `param_specs`, and the knob's
+   tier is E (suffstats reconstruct exactly), so a `reference` drag recomputes
+   through the method itself.

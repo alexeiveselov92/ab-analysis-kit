@@ -32,6 +32,7 @@ from abkit.stats.base import (
     CALCULATE_MDE_PARAM,
     COVARIATE_LOOKBACK_PARAM,
     POWER_PARAM,
+    REFERENCE_PARAM,
     RELATIVE_INTERVAL_PARAM,
     TEST_TYPE_PARAM,
     BaseMethod,
@@ -44,8 +45,10 @@ from abkit.stats.effects import (
     _libm_pow,
     absolute_effect,
     absolute_effect_array,
+    bessel,
     normal_test,
     normal_test_array,
+    welch_df,
 )
 from abkit.stats.exceptions import AbkitStatsWarning, SampleValidationError
 from abkit.stats.power import get_cuped_ttest_mde
@@ -88,6 +91,7 @@ class CupedTTest(BaseMethod):
         POWER_PARAM,
         COVARIATE_LOOKBACK_PARAM,
         RELATIVE_INTERVAL_PARAM,
+        REFERENCE_PARAM,
     )
 
     def from_samples(self, sample_1: Sample, sample_2: Sample) -> TestResult:
@@ -133,11 +137,19 @@ class CupedTTest(BaseMethod):
         # var0(cup_i) exactly from raw co-moments: Σ(y−θx − mean)² = m2 − 2θ·cross + θ²·cov_m2.
         var_cup_1 = (stats_1.m2 - 2.0 * theta * stats_1.cross_c + theta**2 * stats_1.cov_m2) / n_1
         var_cup_2 = (stats_2.m2 - 2.0 * theta * stats_2.cross_c + theta**2 * stats_2.cov_m2) / n_2
+        var_control = stats_1.var
+        df = None
+        if self.student:
+            var_cup_1 = bessel(var_cup_1, n_1)
+            var_cup_2 = bessel(var_cup_2, n_2)
+            var_control = bessel(var_control, n_1)
+            df = welch_df(var_cup_1 / n_1, n_1, var_cup_2 / n_2, n_2)
 
         if self.test_type == "absolute":
             test = normal_test(
                 absolute_effect(mean_cup_1, mean_cup_2, var_cup_1 / n_1, var_cup_2 / n_2),
                 self.alpha,
+                df=df,
             )
         else:
             # np.cov parity (ddof=1): cov(cup_1, y1) = (m2 − θ·cross_c)/(n1 − 1);
@@ -147,10 +159,11 @@ class CupedTTest(BaseMethod):
                 mean_num=mean_cup_2 - mean_cup_1,
                 var_num=var_cup_2 / n_2 + var_cup_1 / n_1,
                 mean_den=stats_1.mean,  # ORIGINAL control mean (baseline §3.3 subtlety)
-                var_den=stats_1.var / n_1,
+                var_den=var_control / n_1,
                 covariance=-cov1_cup_value / n_1,
                 alpha=self.alpha,
                 interval=str(self.params["interval"]),
+                df=df,
             )
 
         mde_1 = mde_2 = None
@@ -242,20 +255,28 @@ class CupedTTest(BaseMethod):
             theta_sq = _libm_pow(theta, 2.0)
             var_cup_1 = (m2_1 - 2.0 * theta * cross_c_1 + theta_sq * cov_m2_1) / n_1
             var_cup_2 = (m2_2 - 2.0 * theta * cross_c_2 + theta_sq * cov_m2_2) / n_2
+            var_control = m2_1 / n_1
+            df = None
+            if self.student:
+                var_cup_1 = bessel(var_cup_1, n_1)
+                var_cup_2 = bessel(var_cup_2, n_2)
+                var_control = bessel(var_control, n_1)
+                df = welch_df(var_cup_1 / n_1, n_1, var_cup_2 / n_2, n_2)
 
             if self.test_type == "absolute":
                 effect, var = absolute_effect_array(
                     mean_cup_1, mean_cup_2, var_cup_1 / n_1, var_cup_2 / n_2
                 )
-                return normal_test_array(effect, var, self.alpha)
+                return normal_test_array(effect, var, self.alpha, df)
             # np.cov parity (ddof=1): cov(cup_1, y1) = (m2 − θ·cross_c)/(n1 − 1).
             cov1_cup_value = (m2_1 - theta * cross_c_1) / (n_1 - 1.0)
             return relative_normal_test_array(
                 mean_num=mean_cup_2 - mean_cup_1,
                 var_num=var_cup_2 / n_2 + var_cup_1 / n_1,
                 mean_den=mean_1,  # ORIGINAL control mean (baseline §3.3 subtlety)
-                var_den=(m2_1 / n_1) / n_1,
+                var_den=var_control / n_1,
                 covariance=-cov1_cup_value / n_1,
                 alpha=self.alpha,
                 interval=str(self.params["interval"]),
+                df=df,
             )

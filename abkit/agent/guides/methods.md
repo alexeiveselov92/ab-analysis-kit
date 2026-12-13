@@ -74,6 +74,7 @@ variants):
 | `covariate_lookback` | — | **CUPED only**: pre-period window, e.g. `14d`. IDENTITY-BEARING |
 | `interval` | `pooled` | **`z-test` only**: `pooled` (legacy) \| `score`. IDENTITY-BEARING |
 | `interval` | `delta` | **mean methods**: `delta` (legacy) \| `fieller` — the RELATIVE interval. IDENTITY-BEARING |
+| `reference` | `normal` | **mean methods**: `normal` (legacy) \| `student` — Welch's small-sample test. IDENTITY-BEARING |
 
 `interval: score` swaps the z-test's interval for the inversion of the test it
 already runs (Miettinen–Nurminen). **P-values do not change** — the statistic at
@@ -111,6 +112,17 @@ so such a comparison is not called a WIN. Same three constraints as `score`:
 identity-bearing, incompatible with `sequential: {enabled: true}`, and — because
 it only governs the relative branch — writing it beside `test_type: absolute` is a
 config ERROR, not a silent no-op (it would fork the series for nothing).
+
+`reference: student` (m15 MTH-1) is for SMALL arms: Welch's test — unbiased
+(`n − 1`) per-arm variances, Welch–Satterthwaite degrees of freedom (`n − 1` for a
+paired design), the Student-t quantile and p-value. On an exact null at α = 0.05
+the default normal reading gives 8% false positives at 10 users an arm and 6% at
+30; `student` gives 4.9% and 5.1%. At a few hundred users an arm the two agree to
+the second digit, so recommend it for small segments and small rollouts, not by
+default. The effect never moves; the interval only widens. On skewed data at ~30
+users an arm it is conservative (4.0%) — suggest a bootstrap there. It combines
+with `fieller` and CUPED; it is identity-bearing and refused beside
+`sequential: {enabled: true}`.
 
 CUPED needs **no extra SQL**: with `covariate_lookback` set, abkit re-renders the
 same metric query over the pre-period window (exposure filter dropped) and uses
@@ -196,7 +208,8 @@ you need peeking-valid early reads, choose a parametric method.
 The two inverted-test intervals are the parametric exceptions, and they fail
 LOUDLY rather than silently: `z-test` with `interval: score` and the mean methods
 with `interval: fieller` are both asymmetric, so either pair is a config ERROR
-naming both settings. See {{guide:experiments}} for the toggle and
+naming both settings. `reference: student` is refused the same way (its interval
+is symmetric, but it is read off a t quantile, not z). See {{guide:experiments}} for the toggle and
 {{guide:overview}} for why peeking matters.
 
 ## Quarantined branches (raise, never silently substitute)

@@ -68,6 +68,7 @@ non-first control, which has no `0.8.0` counterpart to compare against at all â€
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -403,9 +404,27 @@ class TestTwoArmByteCompatibility:
     def test_the_cockpit_knob_block_reproduces_0_8_0(self, two_arm, golden):
         """The cockpit's own block gains nothing: M14 put its keys at the payload
         TOP level, so an empty ``added`` set here is the statement."""
-        assert_reproduces(
-            two_arm["explore"]["block"], golden["two_arm"]["explore"]["block"], "explore.block"
-        )
+        block = copy.deepcopy(two_arm["explore"]["block"])  # the fixture is shared
+        captured = golden["two_arm"]["explore"]["block"]
+        # m15 MTH-1 adds ONE knob, `reference`, to every mean method. The params list
+        # is a list, so the comparator would refuse any growth; strip exactly the new
+        # knob (and its tier) and assert it is the only thing that grew, so the gate
+        # still sees any other addition.
+        grown = 0
+        for metric, entry in block["metrics"].items():
+            for index, method in enumerate(entry["methods"]):
+                names = [spec["name"] for spec in method["params"]]
+                old = captured["metrics"][metric]["methods"][index]
+                if "reference" not in names:
+                    continue
+                assert names[-1] == "reference" and len(names) == len(old["params"]) + 1
+                assert method["params"][-1]["choices"] == ["normal", "student"]
+                assert method["params"][-1]["default"] == "normal"
+                assert method["tiers"].pop("reference") == "E"
+                method["params"] = method["params"][:-1]
+                grown += 1
+        assert grown, "no mean method carries the m15 `reference` knob â€” the strip is a no-op"
+        assert_reproduces(block, captured, "explore.block")
 
     def test_the_cockpit_carries_the_report_payload_through_verbatim(self, two_arm):
         """DEC-4 released DEC-3's hold here, and the architecture rules forbid

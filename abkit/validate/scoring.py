@@ -216,6 +216,12 @@ def _sequential_skip_note(method: BaseMethod) -> str:
     a degenerate horizon and false of an asymmetric interval, where the column is
     skipped by construction and no anchoring was ever attempted.
     """
+    if method.asymmetric_ci and method.student_only_interval:
+        return (
+            "always-valid column skipped — this method reads a Student-t interval "
+            "(reference: student), which the confidence sequence cannot be derived from "
+            "by widening (the fixed columns below are unaffected)"
+        )
     if method.asymmetric_ci:
         return (
             "always-valid column skipped — this method builds an asymmetric interval, "

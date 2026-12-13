@@ -19,8 +19,13 @@ import math
 
 import numpy as np
 
-from abkit.stats.base import COVARIATE_LOOKBACK_PARAM, RELATIVE_INTERVAL_PARAM, TEST_TYPE_PARAM
-from abkit.stats.effects import EffectEstimate, normal_test
+from abkit.stats.base import (
+    COVARIATE_LOOKBACK_PARAM,
+    REFERENCE_PARAM,
+    RELATIVE_INTERVAL_PARAM,
+    TEST_TYPE_PARAM,
+)
+from abkit.stats.effects import EffectEstimate, bessel, normal_test, paired_df
 from abkit.stats.exceptions import SampleValidationError
 from abkit.stats.parametric.cuped_ttest import correlation_warning
 from abkit.stats.parametric.paired_ttest import BasePairedMethod
@@ -44,7 +49,12 @@ class PairedCupedTTest(BasePairedMethod):
     name = "paired-cuped-t-test"
     requires_covariate = True
     is_paired = True
-    param_specs = (TEST_TYPE_PARAM, COVARIATE_LOOKBACK_PARAM, RELATIVE_INTERVAL_PARAM)
+    param_specs = (
+        TEST_TYPE_PARAM,
+        COVARIATE_LOOKBACK_PARAM,
+        RELATIVE_INTERVAL_PARAM,
+        REFERENCE_PARAM,
+    )
 
     def from_suffstats(self, stats_1: PairedSufficientStats, stats_2: None = None) -> TestResult:
         joint = self._as_joint(stats_1, stats_2)
@@ -83,22 +93,29 @@ class PairedCupedTTest(BasePairedMethod):
         weights_cup_diff = weights_diff_y - theta * weights_diff_x
         difference_mean = moments.linear_mean(weights_cup_diff)
         difference_mean_var = moments.linear_var0(weights_cup_diff) / n
+        weights_y1 = joint.weights(y1=1.0)
+        var_den = moments.linear_var0(weights_y1) / n
+        df = None
+        if self.student:
+            difference_mean_var = bessel(difference_mean_var, n)
+            var_den = bessel(var_den, n)
+            df = paired_df(n)
 
         if self.test_type == "absolute":
             test = normal_test(
-                EffectEstimate(effect=difference_mean, var=difference_mean_var), self.alpha
+                EffectEstimate(effect=difference_mean, var=difference_mean_var), self.alpha, df=df
             )
         else:
-            weights_y1 = joint.weights(y1=1.0)
             test = relative_normal_test(
                 mean_num=difference_mean,
                 var_num=difference_mean_var,
                 mean_den=moments.linear_mean(weights_y1),  # ORIGINAL control mean
-                var_den=moments.linear_var0(weights_y1) / n,
+                var_den=var_den,
                 # np.cov parity (ddof=1): −cov(cup_2 − cup_1, y1)/n — baseline fact #1.
                 covariance=-moments.linear_cov1(weights_cup_diff, weights_y1) / n,
                 alpha=self.alpha,
                 interval=str(self.params["interval"]),
+                df=df,
             )
 
         index_y1 = moments.index("y1")

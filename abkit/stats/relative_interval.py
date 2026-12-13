@@ -58,6 +58,7 @@ import scipy.special as special
 from abkit.stats.effects import (
     H5_UNDEFINED_DENOMINATOR,
     H5_UNSTABLE,
+    STUDENT_DF_WARNING,
     BatchEffectResult,
     FloatArray,
     NormalTest,
@@ -66,6 +67,8 @@ from abkit.stats.effects import (
     normal_test_array,
     relative_delta_effect,
     relative_delta_effect_array,
+    student_df_usable,
+    student_quantiles,
 )
 
 #: ``interval`` values this module dispatches on. They must stay exactly the
@@ -103,7 +106,7 @@ def _asarray(value: object) -> FloatArray:
 
 
 def leading_coefficient(
-    mean_den: FloatArray | float, var_den: FloatArray | float, critical: float
+    mean_den: FloatArray | float, var_den: FloatArray | float, critical: float | FloatArray
 ) -> FloatArray:
     """``A = b² − c²V_b`` — positive exactly when a bounded interval exists.
 
@@ -121,7 +124,7 @@ def fieller_bounds(
     mean_den: FloatArray,
     var_den: FloatArray,
     covariance: FloatArray,
-    critical: float,
+    critical: float | FloatArray,
 ) -> tuple[FloatArray, FloatArray]:
     """``{θ : (a − θb)² ≤ c²(V_a − 2θV_ab + θ²V_b)}`` as ``(left, right)``.
 
@@ -189,6 +192,7 @@ def _fieller_pieces(
     var_den: FloatArray,
     covariance: FloatArray,
     alpha: float,
+    df: FloatArray | None = None,
 ) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray, FloatArray]:
     """``(effect, left, right, ci_length, pvalue)`` for the Fieller branch.
 
@@ -204,8 +208,12 @@ def _fieller_pieces(
     ``normal_test``'s degenerate return keeps ``estimate.effect`` verbatim, so
     reporting NaN here would lose a number on the opt-in path that the default
     path still prints.
+
+    ``df`` (m15 MTH-1) swaps the critical value for ``t_{df}(1 − α/2)`` and the
+    p-value for the Student-t one — still the absolute comparison's own p-value,
+    so the coherence holds with ``stdtr`` exactly as it does with ``ndtr``.
     """
-    _, z_high = _two_sided_quantiles(alpha)
+    critical = _critical(alpha, df)
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         undefined = (mean_den == 0.0) | ~np.isfinite(mean_den)
         ratio = mean_num / np.where(undefined, 1.0, mean_den)
@@ -217,15 +225,28 @@ def _fieller_pieces(
             & np.isfinite(var_den)
             & np.isfinite(covariance)
         )
+        if df is not None:
+            usable = usable & student_df_usable(df)
 
-        left, right = fieller_bounds(mean_num, var_num, mean_den, var_den, covariance, z_high)
+        left, right = fieller_bounds(mean_num, var_num, mean_den, var_den, covariance, critical)
         left = np.where(usable, left, np.nan)
         right = np.where(usable, right, np.nan)
 
         scale = np.sqrt(np.where(usable, var_num, np.nan))
         z_zero = (0.0 - mean_num) / scale  # cdf(0) standardization, scipy op order
-        pvalue = 2.0 * np.minimum(special.ndtr(z_zero), special.ndtr(-z_zero))
+        if df is None:
+            pvalue = 2.0 * np.minimum(special.ndtr(z_zero), special.ndtr(-z_zero))
+        else:
+            pvalue = 2.0 * np.minimum(special.stdtr(df, z_zero), special.stdtr(df, -z_zero))
     return effect, left, right, right - left, pvalue
+
+
+def _critical(alpha: float, df: FloatArray | float | None) -> float | FloatArray:
+    """The two-sided critical value: ``z_{1−α/2}``, or ``t_{df}(1−α/2)`` under
+    ``reference: student`` — the one quantity Fieller's ``c²`` reads."""
+    if df is None:
+        return _two_sided_quantiles(alpha)[1]
+    return student_quantiles(alpha, df)[1]  # type: ignore[no-any-return]
 
 
 def relative_normal_test(
@@ -237,6 +258,7 @@ def relative_normal_test(
     covariance: float,
     alpha: float,
     interval: str,
+    df: float | None = None,
 ) -> NormalTest:
     """The relative branch of every closed-form mean method — one dispatch point.
 
@@ -246,6 +268,9 @@ def relative_normal_test(
     ``interval="fieller"`` computes the same point estimate, the inverted-test
     bounds, and the absolute p-value; it reports no ``effect_distribution``,
     because a Fieller set is not the quantile range of any normal.
+
+    ``df`` (m15 MTH-1, ``reference: student``) reaches both branches: delta reads
+    ``effect ± t·SE``, Fieller solves with ``c = t``.
     """
     if interval == DELTA:
         return normal_test(
@@ -257,22 +282,26 @@ def relative_normal_test(
                 covariance=covariance,
             ),
             alpha,
+            df=df,
         )
 
     batch = np.array([mean_num]), np.array([var_num])
     denominator = np.array([mean_den]), np.array([var_den])
+    batch_df = None if df is None else np.array([df], dtype=np.float64)
     effect, left, right, ci_length, pvalue = _fieller_pieces(
-        *batch, *denominator, np.array([covariance]), alpha
+        *batch, *denominator, np.array([covariance]), alpha, batch_df
     )
     # Five causes, five sentences: a reader told "near-zero control mean" about a
     # zero-variance table, or "unbounded" about an EMPTY set, goes looking at the
     # wrong half of their data.
     result_warnings: list[str] = []
-    _, z_high = _two_sided_quantiles(alpha)
+    critical = float(np.asarray(_critical(alpha, df)))
     if mean_den == 0.0 or not math.isfinite(mean_den):
         result_warnings.append(H5_UNDEFINED_DENOMINATOR)
     elif not math.isfinite(mean_num / mean_den):
         result_warnings.append(H5_UNSTABLE)
+    elif df is not None and not bool(student_df_usable(df)):
+        result_warnings.append(STUDENT_DF_WARNING)
     elif not (
         math.isfinite(var_num)
         and var_num > 0.0
@@ -281,7 +310,7 @@ def relative_normal_test(
     ):
         result_warnings.append(FIELLER_DEGENERATE_WARNING)
     elif not math.isfinite(float(left[0])):
-        bounded_shape = float(leading_coefficient(mean_den, var_den, z_high)) > 0.0
+        bounded_shape = float(leading_coefficient(mean_den, var_den, critical)) > 0.0
         result_warnings.append(
             FIELLER_EMPTY_WARNING if bounded_shape else FIELLER_UNBOUNDED_WARNING
         )
@@ -306,6 +335,7 @@ def relative_normal_test_array(
     covariance: FloatArray,
     alpha: float,
     interval: str,
+    df: FloatArray | None = None,
 ) -> BatchEffectResult:
     """Array-wise :func:`relative_normal_test` — the validate hot path (M7 WP2).
 
@@ -322,10 +352,10 @@ def relative_normal_test_array(
             var_den=var_den,
             covariance=covariance,
         )
-        return normal_test_array(effect, var, alpha)
+        return normal_test_array(effect, var, alpha, df)
 
     effect, left, right, ci_length, pvalue = _fieller_pieces(
-        mean_num, var_num, mean_den, var_den, covariance, alpha
+        mean_num, var_num, mean_den, var_den, covariance, alpha, df
     )
     return BatchEffectResult(
         effect=effect,

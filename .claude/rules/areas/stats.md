@@ -492,3 +492,32 @@ paths:
   90.7% → 93.3% against a nominal 95%), and `interval: delta` is invisible to
   BOTH two-sided columns while two thirds of its false positives fall below zero
   — the blindness STAT-2 exists to fix, reproduced end to end.
+
+### M15 MTH-1 facts an assistant must know (`reference: student`)
+
+- **`df` is a keyword on the four kernels** (`normal_test`, `normal_test_array`,
+  `relative_normal_test`, `relative_normal_test_array`; Fieller's `_critical`).
+  `None` runs the untouched normal code — never route the default through the t
+  branch "with df = inf": `stdtrit(inf, p)` is not bit-equal to `ndtri(p)`.
+- **Under `student` the VARIANCE changes, not only the quantile**: every ddof-0
+  per-arm term is multiplied by `n/(n−1)` (`effects.bessel`), ddof-1 terms
+  (`np.cov`-shaped covariances) are left alone, CUPED's θ is untouched. That is
+  what makes `t-test`/`paired-t-test` equal scipy's Welch/paired tests at
+  rel-1e-12 — the known-answer tests use scipy, not the method's own moments.
+- **`bessel`/`welch_df`/`paired_df` go through numpy for scalars too**, then back
+  to a float: Python float division raises at `n = 1` where the batch row
+  NaN-poisons. Products, never `**` (numpy's pow is 1 ULP off libm), so
+  scalar↔batch parity stays an EQUALITY — swept for every mean method under both
+  references in `test_vectorized_parity.py`.
+- **`student` sets `asymmetric_ci` but is WORDED as a Student-t reference.** The
+  flag means "not `effect ± z·SE`", which a t interval satisfies; the sentence
+  "asymmetric" is false of it. `BaseMethod.student_only_interval` picks the
+  wording at every printing site; a new surface that refuses on `asymmetric_ci`
+  must do the same, and the STAT-3/STAT-4 sentences must stay byte-identical (the
+  `abk plan` golden pins them).
+- **An arm with < 2 units is `STUDENT_DF_WARNING`, checked BEFORE the variance
+  gate** — its unbiased variance is inf/NaN, and "non-finite variance" would send
+  the reader to their data.
+- **The A/A artifact is `docs/research/2026-12-m15-methods-aa/`** (one script per
+  option, chunked, run under `ulimit -v`): the default reads 8% FPR at 10/10, the
+  option 4.9%; on lognormal 30/30 the option is conservative (4.0%).

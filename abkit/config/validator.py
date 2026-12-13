@@ -204,6 +204,13 @@ def asymmetric_interval_conflict(method: Any, *, sequential_enabled: bool) -> st
     """
     if not (sequential_enabled and getattr(method, "asymmetric_ci", False)):
         return None
+    if getattr(method, "student_only_interval", False):
+        return (
+            f"method '{method.name}' is configured with reference: student, and this "
+            "experiment sets sequential.enabled — the always-valid transform needs a normal "
+            "'effect ± z·SE' interval, because it recovers the SE by inverting the CI width "
+            "with a normal quantile. Choose one: reference: normal, or the fixed-horizon mode."
+        )
     return (
         f"method '{method.name}' is configured with an asymmetric confidence interval, "
         "and this experiment sets sequential.enabled — the always-valid transform needs "

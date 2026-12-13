@@ -1,0 +1,61 @@
+{
+  "alpha": 0.05,
+  "iterations": 40000,
+  "seed": 20261213,
+  "cells": [
+    {
+      "cell": "n=10/10 normal",
+      "fpr_normal": 0.0797,
+      "se_normal": 0.0014,
+      "negative_share_normal": 0.501,
+      "fpr_student": 0.0489,
+      "se_student": 0.0011,
+      "negative_share_student": 0.494
+    },
+    {
+      "cell": "n=30/30 normal",
+      "fpr_normal": 0.0602,
+      "se_normal": 0.0012,
+      "negative_share_normal": 0.502,
+      "fpr_student": 0.0509,
+      "se_student": 0.0011,
+      "negative_share_student": 0.505
+    },
+    {
+      "cell": "n=15/60 sd 3:1 normal",
+      "fpr_normal": 0.0785,
+      "se_normal": 0.0013,
+      "negative_share_normal": 0.498,
+      "fpr_student": 0.051,
+      "se_student": 0.0011,
+      "negative_share_student": 0.494
+    },
+    {
+      "cell": "n=100/100 normal",
+      "fpr_normal": 0.053,
+      "se_normal": 0.0011,
+      "negative_share_normal": 0.485,
+      "fpr_student": 0.0502,
+      "se_student": 0.0011,
+      "negative_share_student": 0.488
+    },
+    {
+      "cell": "n=30/30 lognormal",
+      "fpr_normal": 0.0514,
+      "se_normal": 0.0011,
+      "negative_share_normal": 0.495,
+      "fpr_student": 0.0404,
+      "se_student": 0.001,
+      "negative_share_student": 0.497
+    },
+    {
+      "cell": "n=200/200 lognormal",
+      "fpr_normal": 0.0483,
+      "se_normal": 0.0011,
+      "negative_share_normal": 0.505,
+      "fpr_student": 0.0467,
+      "se_student": 0.0011,
+      "negative_share_student": 0.502
+    }
+  ]
+}

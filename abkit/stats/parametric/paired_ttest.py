@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 
 from abkit.stats.base import (
+    REFERENCE_PARAM,
     RELATIVE_INTERVAL_PARAM,
     TEST_TYPE_PARAM,
     BaseMethod,
@@ -32,8 +33,10 @@ from abkit.stats.effects import (
     BatchEffectResult,
     EffectEstimate,
     FloatArray,
+    bessel,
     normal_test,
     normal_test_array,
+    paired_df,
 )
 from abkit.stats.exceptions import SampleValidationError
 from abkit.stats.registry import register
@@ -98,7 +101,7 @@ class PairedTTest(BasePairedMethod):
     name = "paired-t-test"
     is_paired = True
     supports_vectorized = True
-    param_specs = (TEST_TYPE_PARAM, RELATIVE_INTERVAL_PARAM)
+    param_specs = (TEST_TYPE_PARAM, RELATIVE_INTERVAL_PARAM, REFERENCE_PARAM)
 
     def from_suffstats(self, stats_1: PairedSufficientStats, stats_2: None = None) -> TestResult:
         joint = self._as_joint(stats_1, stats_2)
@@ -111,21 +114,28 @@ class PairedTTest(BasePairedMethod):
         difference_mean = moments.linear_mean(weights_diff)
         # np.var parity (ddof=0): var of the per-pair differences over n (baseline §4.5).
         difference_mean_var = moments.linear_var0(weights_diff) / n
+        var_den = moments.linear_var0(weights_y1) / n
+        df = None
+        if self.student:
+            difference_mean_var = bessel(difference_mean_var, n)
+            var_den = bessel(var_den, n)
+            df = paired_df(n)
 
         if self.test_type == "absolute":
             test = normal_test(
-                EffectEstimate(effect=difference_mean, var=difference_mean_var), self.alpha
+                EffectEstimate(effect=difference_mean, var=difference_mean_var), self.alpha, df=df
             )
         else:
             test = relative_normal_test(
                 mean_num=difference_mean,
                 var_num=difference_mean_var,
                 mean_den=mean_1,
-                var_den=moments.linear_var0(weights_y1) / n,
+                var_den=var_den,
                 # np.cov parity (ddof=1): −cov(y2−y1, y1)/n — baseline fact #1.
                 covariance=-moments.linear_cov1(weights_diff, weights_y1) / n,
                 alpha=self.alpha,
                 interval=str(self.params["interval"]),
+                df=df,
             )
 
         index_y1 = moments.index("y1")
@@ -180,19 +190,26 @@ class PairedTTest(BasePairedMethod):
             # w·C·wᵀ for w = (−1, +1): (m2_y1 − c) + (m2_y2 − c) — the matmul's
             # own rounding sequence; then np.var parity (/n), then /n.
             difference_mean_var = (((m2_y1 - c_y1y2) + (m2_y2 - c_y1y2)) / n) / n
+            var_den = (m2_y1 / n) / n
+            df = None
+            if self.student:
+                difference_mean_var = bessel(difference_mean_var, n)
+                var_den = bessel(var_den, n)
+                df = paired_df(n)
 
             if self.test_type == "absolute":
                 effect: FloatArray = difference_mean
                 var: FloatArray = difference_mean_var
-                return normal_test_array(effect, var, self.alpha)
+                return normal_test_array(effect, var, self.alpha, df)
             return relative_normal_test_array(
                 mean_num=difference_mean,
                 var_num=difference_mean_var,
                 mean_den=mean_y1,
-                var_den=(m2_y1 / n) / n,
+                var_den=var_den,
                 # np.cov parity (ddof=1): −cov(y2−y1, y1)/n — baseline fact #1;
                 # w_diff·C·w_y1ᵀ = c_y1y2 − m2_y1.
                 covariance=-((c_y1y2 - m2_y1) / (n - 1.0)) / n,
                 alpha=self.alpha,
                 interval=str(self.params["interval"]),
+                df=df,
             )

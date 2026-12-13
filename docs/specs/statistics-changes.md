@@ -103,6 +103,7 @@ Also flagged (reproduce-for-parity, document the asymmetry):
   version bump **if** the A/A matrix shows under-coverage.
 - **`TTest` family uses Normal, not Student-t** — fine at large N; ship an opt-in
   Student-t + Welch–Satterthwaite df variant (v2) for small-N experiments.
+  **Shipped as `reference: student` (m15 MTH-1, §4.7).**
 
 ## 4. New families the legacy lacked (opt-in or validation-layer)
 
@@ -633,6 +634,64 @@ Two readings are worth carrying in this document because they are about the
    every SE understates the truth by a factor no interval construction affects.
    The A/A permutation *would* see it — it permutes units — which is a case
    where this instrument is the right one for a question M13 does not ask.
+
+### 4.7 The Student-t reference: `reference: student` — as built (M15 MTH-1)
+
+**What.** An identity-bearing param on the five mean/ratio methods (`t-test`,
+`cuped-t-test`, `paired-t-test`, `paired-cuped-t-test`, `ratio-delta`):
+`normal` (default — the baseline, untouched code) or `student`, Welch's
+small-sample test. Under `student`:
+
+1. every ddof-0 per-arm variance term becomes the unbiased `n − 1` one
+   (`effects.bessel`); a term that is already `np.cov`-shaped (CUPED's and the
+   paired designs' covariance terms) is left alone, and CUPED's θ is untouched —
+   the option is the reference, not the estimator;
+2. the degrees of freedom are Welch–Satterthwaite's over the arms' variances of the
+   mean (`effects.welch_df`), `n − 1` for a paired design (`effects.paired_df`);
+3. the interval and the p-value are read off `t_df` (`stdtrit`/`stdtr` in the
+   same expression shape as `ndtri`/`ndtr`); under `interval: fieller` the
+   critical value `c` is `t_df(1 − α/2)`, so STAT-4's coherence (Fieller's p IS
+   the absolute p) holds as an equality with the t p-value too;
+4. `effect_distribution` is the `t(df, effect, SE)` the interval is the quantile
+   range of (`LazyStudent`); an arm with fewer than two units has no df — NaN with
+   its own warning, before the variance gate.
+
+**Why the variance changes too.** Reading a t quantile off the legacy ddof-0
+variance removes half of the small-sample bias and keeps the other half: at 10
+units an arm the `n/(n−1)` factor is 11% of variance, comparable to the quantile's
+own correction. The textbook test is the reference users will check against, and
+for `t-test` and `paired-t-test` abkit now agrees with scipy's
+`ttest_ind(equal_var=False)` / `ttest_rel` at rel-1e-12 (p and both bounds).
+
+**Numeric impact.** None on any existing series (default `normal`, byte-identical;
+a new identity under `student`). The A/A reading
+([docs/research/2026-12-m15-methods-aa/](../research/2026-12-m15-methods-aa/REPORT.md),
+40 000 null draws per cell, α = 0.05, σ ≈ 0.0011):
+
+| Cell | FPR normal | FPR student |
+|---|---|---|
+| 10/10 normal | 0.0797 | 0.0489 |
+| 30/30 normal | 0.0602 | 0.0509 |
+| 15/60, sd 3:1, normal | 0.0785 | 0.0510 |
+| 100/100 normal | 0.0530 | 0.0502 |
+| 30/30 lognormal | 0.0514 | 0.0404 |
+| 200/200 lognormal | 0.0483 | 0.0467 |
+
+The default is anti-conservative below ~100 units an arm; `student` is nominal
+there. On a skewed outcome at 30/30 `student` is conservative — the skew, not the
+quantile, dominates, and the bootstrap is the better instrument. The sign column is
+0.5 everywhere (a symmetric interval on symmetric data leans nowhere).
+
+**Surfaces.** `student` declares `asymmetric_values` — the flag's contract is "the
+interval is not `effect ± z·SE`" — so the sequential refusal, validate's omitted
+sequential column, explore's α-tier gap and the planner note follow with no new
+gate. Each refusal WORDS it as a Student-t reference
+(`BaseMethod.student_only_interval`): a t interval is symmetric, and "asymmetric"
+would send the reader looking for a skew. The STAT-3/STAT-4 sentences are
+byte-identical (the `abk plan` golden pins them). `abk plan` sizes with the normal
+formula and says the readout's interval is wider by about `(z²+1)/(4·df)`.
+
+No `ALGORITHM_VERSION` moved.
 
 ## 5. CUPED covariate window — DECIDED: fixed lookback (2026-07)
 

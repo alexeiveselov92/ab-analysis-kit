@@ -13,6 +13,20 @@ number change).
 
 ## [Unreleased]
 
+### Added
+
+- **`reference: student` on the five mean methods** (`t-test`, `cuped-t-test`,
+  `ratio-delta` and the paired variants) — Welch's small-sample test: unbiased
+  `n − 1` per-arm variances, Welch–Satterthwaite degrees of freedom (`n − 1` when
+  paired), the Student-t interval and p-value. For small arms: on an exact null at
+  α = 0.05 the default reads 8% false positives at 10 users an arm and 6% at 30;
+  `student` reads 4.9% and 5.1%. `t-test`/`paired-t-test` agree with scipy's
+  Welch/paired t-tests to 1e-12. Opt-in and identity-bearing (a new series); the
+  default is untouched, no `ALGORITHM_VERSION` moved. Refused beside
+  `sequential: {enabled: true}` like the other non-`z·SE` intervals, with its own
+  wording; `abk plan` notes that it still sizes with the normal formula.
+  ([statistics-changes §4.7](docs/specs/statistics-changes.md))
+
 ## [0.13.1] - 2026-12-12
 
 The two planning follow-ups of `0.13.0`, and a refreshed website. No statistical number moved: the
