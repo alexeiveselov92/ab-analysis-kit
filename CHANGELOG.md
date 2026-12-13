@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-13
+
 ### Added
 
 - **The false-alarm check on the `abk serve` web.** The experiment page's Checks
