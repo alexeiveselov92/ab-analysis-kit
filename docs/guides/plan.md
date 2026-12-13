@@ -143,8 +143,12 @@ A plan stands on three things, and each can come from its own place:
 | Part | The question | Where it comes from |
 |---|---|---|
 | **Whose numbers** (the metric's level and spread) | What are these people like? | An audience (or everyone), read from **a period**: the days before the start, or `--history-until DAY` — the N days before another day, e.g. a past campaign like this one |
-| **How many people will come** | How many, over what time? | **As in history** (the inflow those people had), or a **forecast**: `--arrival-rate N` per day, or `--forecast-total N --forecast-days K` for N people over K days, with an optional `--forecast-note` |
+| **How many units will come** | How many, over what time? | **As in history** (the inflow those people had), or a **forecast**: `--arrival-rate N` per day, or `--forecast-total N --forecast-days K` for N people over K days, with an optional `--forecast-note` |
 | **How many of them see the change** | What share reaches it? | `--traffic-share` |
+
+"People" here is the experiment's unit: a test randomized by `club_id` counts
+clubs, and the web words every question that way ("How many clubs will enter
+the test?").
 
 This is how to plan a test whose people do not exist yet, or are too few today:
 a campaign that buys new users, a launch in a new market, a mailing, a season.

@@ -7,7 +7,7 @@
 
 import type { Session } from '../api';
 import { rangeBar } from '../charts';
-import { append, clear, h, hint, icon } from '../dom';
+import { clear, h, hint, icon } from '../dom';
 import {
   BUCKETS,
   type Bucket,
@@ -23,6 +23,7 @@ import { type Route, link, setQuery } from '../nav';
 import type { Entry, ExperimentRow } from '../types';
 import { pullConfigs } from '../actions';
 import { busy, tabs, tags as tagList, toast, verdictChip } from '../ui';
+import { Dropdown, promptBox } from '../pickers';
 
 /**
  * The colour of the main metric's change is ITS verdict's, not the whole
@@ -105,10 +106,7 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
   };
 
   // ── static parts: heading, view picker, filter bar ──
-  const viewSelect = h('select', {
-    class: 'p-input',
-    'aria-label': 'Saved view',
-  }) as HTMLSelectElement;
+  const viewSelect = new Dropdown({ label: 'Saved view', onChange: (v) => void onView(v) });
   const head = h(
     'div',
     { class: 'p-pagehead' },
@@ -128,7 +126,7 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
           style: 'display:flex;align-items:center;gap:8px;font-size:14px',
         },
         h('span', { class: 'p-hide-phone' }, 'View'),
-        viewSelect,
+        viewSelect.el,
       ),
       session.me.checkout_refresh && session.can('analyst')
         ? h(
@@ -162,24 +160,31 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
   const tabsHost = h('div', { class: 'p-status-tabs', style: 'margin-top:18px' });
   const search = h('input', {
     type: 'search',
-    placeholder: 'Find by name, question, tag or owner',
+    placeholder: 'Find an experiment',
+    title: 'Searches names, questions, tags and owners',
     'aria-label': 'Find an experiment',
     value: state.text,
   }) as HTMLInputElement;
   const tagHost = h('div', { class: 'p-taghost' });
-  const ownerSelect = h('select', {
-    class: 'p-input p-select-compact',
-    'aria-label': 'Owner',
-  }) as HTMLSelectElement;
-  const metricSelect = h('select', {
-    class: 'p-input p-select-compact',
-    'aria-label': 'Metric',
-  }) as HTMLSelectElement;
-  const sortSelect = h(
-    'select',
-    { class: 'p-input p-select-compact', 'aria-label': 'Sort' },
-    SORTS.map((s) => h('option', { value: s.id, selected: s.id === state.sort }, s.label)),
-  ) as HTMLSelectElement;
+  const onFilter = (key: 'owner' | 'metric') => (v: string): void => {
+    state[key] = v || null;
+    state.page = 0;
+    persist();
+    paint();
+  };
+  const ownerSelect = new Dropdown({ label: 'Owner', prefix: 'Owner', onChange: onFilter('owner') });
+  const metricSelect = new Dropdown({ label: 'Metric', prefix: 'Metric', onChange: onFilter('metric'), search: true });
+  const sortSelect = new Dropdown({
+    label: 'Sort',
+    prefix: 'Sort',
+    options: SORTS.map((x) => ({ value: x.id, label: x.label.replace(/^Sort:\s*/, '') })),
+    value: state.sort,
+    onChange: (v) => {
+      state.sort = v as SortId;
+      persist();
+      paint();
+    },
+  });
   // On a phone the owner/metric/sort selects and the tags fold behind one
   // "Filters" button (with a count of what is set), so the list starts on the
   // first screen; on a desktop the wrapper is `display: contents`.
@@ -208,7 +213,7 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
       h('label', { class: 'p-search p-filter-search' }, icon('search', 16), search),
       toggleFilters,
       tagHost,
-      h('span', { class: 'p-filter-extra' }, ownerSelect, metricSelect, sortSelect),
+      h('span', { class: 'p-filter-extra' }, ownerSelect.el, metricSelect.el, sortSelect.el),
     ),
   );
   const tableHost = h('div', { style: 'margin-top:14px' });
@@ -224,36 +229,37 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
           .filter((o): o is string => !!o),
       ),
     ].sort();
-    clear(ownerSelect);
-    append(ownerSelect, [
-      h('option', { value: '' }, 'Owner: anyone'),
-      session.me.identity ? h('option', { value: '@me', selected: state.owner === '@me' }, 'Owner: me') : null,
-      ...owners.map((o) => h('option', { value: o, selected: state.owner === o }, `Owner: ${o}`)),
-    ]);
-    ownerSelect.style.display = owners.length || session.me.identity ? '' : 'none';
-    const metrics = [...new Set(entries().flatMap((e) => e.comparisons.map((c) => c.metric)))].sort();
-    clear(metricSelect);
-    metricSelect.append(
-      h('option', { value: '' }, 'Metric: any'),
-      ...metrics.map((m) => h('option', { value: m, selected: state.metric === m }, `Metric: ${m}`)),
+    ownerSelect.setOptions(
+      [
+        { value: '', label: 'anyone' },
+        ...(session.me.identity ? [{ value: '@me', label: 'me' }] : []),
+        ...owners.map((o) => ({ value: o, label: o })),
+      ],
+      state.owner ?? '',
     );
+    ownerSelect.el.style.display = owners.length || session.me.identity ? '' : 'none';
+    const metrics = [...new Set(entries().flatMap((e) => e.comparisons.map((c) => c.metric)))].sort();
+    metricSelect.setOptions([{ value: '', label: 'any' }, ...metrics.map((m) => ({ value: m, label: m }))], state.metric ?? '');
   }
   function fillViews(): void {
     const saved = loadViews(session);
     const current = new URLSearchParams(window.location.hash.split('?')[1] ?? '').toString();
-    clear(viewSelect);
-    append(viewSelect, [
-      h('option', { value: '', selected: current === '' }, 'All experiments'),
-      session.me.identity ? h('option', { value: 'owner=%40me', selected: current === 'owner=%40me' }, 'Mine') : null,
-      ...saved.map((v) => h('option', { value: v.query, selected: v.query === current }, v.name)),
-      h('option', { value: '__save' }, 'Save this view…'),
-      saved.length ? h('option', { value: '__delete' }, 'Delete a saved view…') : null,
-    ]);
+    const known = current === '' || current === 'owner=%40me' || saved.some((v) => v.query === current);
+    viewSelect.setOptions(
+      [
+        { value: '', label: 'All experiments' },
+        ...(session.me.identity ? [{ value: 'owner=%40me', label: 'Mine' }] : []),
+        ...saved.map((v) => ({ value: v.query, label: v.name })),
+        ...(known ? [] : [{ value: current, label: 'This view (not saved)' }]),
+        { value: '__save', label: 'Save this view…', action: true },
+        ...saved.map((v) => ({ value: `__delete:${v.query}`, label: `Delete “${v.name}”`, action: true, danger: true })),
+      ],
+      current,
+    );
   }
-  viewSelect.addEventListener('change', () => {
-    const value = viewSelect.value;
+  async function onView(value: string): Promise<void> {
     if (value === '__save') {
-      const name = window.prompt('Name this view (it is saved in this browser):');
+      const name = await promptBox('Save this view', 'Name (kept in this browser)', 'Save');
       if (name && name.trim()) {
         const query = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
         query.delete('page');
@@ -265,38 +271,21 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
       fillViews();
       return;
     }
-    if (value === '__delete') {
-      const views = loadViews(session);
-      const name = window.prompt(`Delete which view? (${views.map((v) => v.name).join(', ')})`);
-      if (name)
-        storeViews(
-          session,
-          views.filter((v) => v.name !== name.trim()),
-        );
+    if (value.startsWith('__delete:')) {
+      const query = value.slice('__delete:'.length);
+      storeViews(
+        session,
+        loadViews(session).filter((v) => v.query !== query),
+      );
+      toast('View deleted.');
       fillViews();
       return;
     }
     window.location.hash = value ? `#/?${value}` : '#/';
-  });
+  }
   search.addEventListener('input', () => {
     state.text = search.value.trim();
     state.page = 0;
-    persist();
-    paint();
-  });
-  for (const [select, key] of [
-    [ownerSelect, 'owner'],
-    [metricSelect, 'metric'],
-  ] as const) {
-    select.addEventListener('change', () => {
-      state[key] = select.value || null;
-      state.page = 0;
-      persist();
-      paint();
-    });
-  }
-  sortSelect.addEventListener('change', () => {
-    state.sort = sortSelect.value as SortId;
     persist();
     paint();
   });
@@ -360,19 +349,19 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
       );
     }
     if (top.length > shown.length) {
-      const more = h(
-        'select',
-        { class: 'p-input p-select-compact', 'aria-label': 'More tags', style: 'height:36px' },
-        h('option', { value: '' }, `+${top.length - shown.length} more`),
-        ...top.filter(([tag]) => !shown.includes(tag)).map(([tag, n]) => h('option', { value: tag }, `${tag} (${n})`)),
-      ) as HTMLSelectElement;
-      more.addEventListener('change', () => {
-        state.tag = more.value || null;
-        state.page = 0;
-        persist();
-        paint();
+      const more = new Dropdown({
+        label: 'More tags',
+        className: 'p-drop-chip',
+        text: () => `+${top.length - shown.length} more`,
+        options: top.filter(([tag]) => !shown.includes(tag)).map(([tag, n]) => ({ value: tag, label: tag, note: `${n} experiment${n === 1 ? '' : 's'}` })),
+        onChange: (v) => {
+          state.tag = v || null;
+          state.page = 0;
+          persist();
+          paint();
+        },
       });
-      tagHost.append(more);
+      tagHost.append(more.el);
     }
   }
 
@@ -404,6 +393,8 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
     tabsHost.appendChild(
       tabs<TabId>(
         [
+          // everything first: the narrower tabs read as cuts of it
+          { id: 'all', label: 'All', count: counts.all },
           ...BUCKETS.map((b) => ({
             id: b.id as TabId,
             label: b.label,
@@ -416,7 +407,6 @@ export function renderExperiments(session: Session, route: Route, main: HTMLElem
                   ? 'p-count-good'
                   : '',
           })),
-          { id: 'all', label: 'All', count: counts.all },
         ],
         state.tab,
         (id) => {

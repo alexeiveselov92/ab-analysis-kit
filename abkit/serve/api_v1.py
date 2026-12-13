@@ -498,6 +498,9 @@ def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
     draft: dict[str, Any] = {
         "name": params["name"] or "draft",
         "variants": list(_DRAFT_ARMS[:arms]),
+        # the draft counts what the metric counts: a club metric plans clubs,
+        # and a draft fixed at user_id was refused as a unit mismatch
+        **_metric_unit(handle, metric),
         "start_ts": start,
         "duration_days": params["days"],
         "comparisons": [{"metric": metric, "is_main_metric": True}],
@@ -527,6 +530,12 @@ def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
         power=params["power"],
         alpha=params["alpha"],
     )
+
+
+def _metric_unit(handle: Any, metric: str) -> dict[str, Any]:
+    """``{"unit_key": …}`` when the metric declares its unit, else nothing (the draft default)."""
+    unit = getattr(handle.metrics.get(metric), "unit_key", None)
+    return {"unit_key": unit} if unit else {}
 
 
 def _forecast_params(params: dict[str, Any]) -> dict[str, Any]:

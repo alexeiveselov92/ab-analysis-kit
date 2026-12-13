@@ -470,7 +470,7 @@ test('Plan answers at once, and the slider moves along the server’s curve with
   ];
   const page = await booted({
     routes: {
-      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: null }] },
+      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: 'user_id' }] },
       'GET /projects/demo/plan': (call) => ({
         experiment: call.query.name ?? 'draft',
         power: 0.8,
@@ -514,7 +514,7 @@ test('Plan asks whose numbers, how many people come and how many see it', async 
   });
   const page = await booted({
     routes: {
-      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: null }] },
+      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: 'user_id' }] },
       'GET /projects/demo/audiences': { count: 1, problems: [], audiences: [{ name: 'paywall_viewers', description: 'Saw the paywall', owner: null, tags: [], used_by: [] }] },
       'GET /projects/demo/plan': reply,
     },
@@ -565,7 +565,7 @@ test('Plan takes a forecast and another period, and says when the people are not
   };
   const page = await booted({
     routes: {
-      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: null }] },
+      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: 'user_id' }] },
       'GET /projects/demo/audiences': { count: 0, problems: [], audiences: [] },
       'GET /projects/demo/plan': reply,
     },
@@ -578,7 +578,7 @@ test('Plan takes a forecast and another period, and says when the people are not
   await until(() => plans().some((c) => c.query.until));
   assert.match(plans().at(-1).query.until, /^\d{4}-\d{2}-\d{2}$/);
   pressed('Forecast').click();
-  const total = page.mount.querySelector('input[aria-label="People in total"]');
+  const total = page.mount.querySelector('input[aria-label="users in total"]');
   assert.ok(total, 'a forecast asks how many people in total');
   total.value = '20000';
   total.dispatchEvent(new page.dom.window.Event('input'));
@@ -587,13 +587,13 @@ test('Plan takes a forecast and another period, and says when the people are not
   assert.equal(asked.query.over, '7');
   assert.equal(asked.query.traffic, undefined);
   await until(() => page.mount.textContent.includes('Not enough'));
-  assert.match(page.mount.textContent, /needs 30,000 people to come; the forecast brings 20,000\. About 10,000 more are needed/);
+  assert.match(page.mount.textContent, /needs 30,000 users to enter; the forecast brings 20,000\. About 10,000 more are needed/);
   const bring = [...page.mount.querySelectorAll('.p-plan-tips button')].find((b) => b.textContent.startsWith('Bring'));
   assert.equal(bring.textContent, 'Bring 30,000 instead');
   const bigger = [...page.mount.querySelectorAll('.p-plan-tips button')].find((b) => b.textContent.startsWith('Catch'));
   assert.equal(bigger.textContent, 'Catch 8% → enough');
   bigger.click();
-  await until(() => page.mount.textContent.includes('Enough people. Run it for about'));
+  await until(() => page.mount.textContent.includes('Enough users. Run it for about'));
 });
 
 test('Audiences: the library, a day-by-day inflow, and a way into Plan', async () => {
@@ -633,7 +633,7 @@ test('Activity renders server text as text', async () => {
 
 test('a ?project= picks the project; an unknown one says so', async () => {
   const picked = await booted({ projects: ['demo', 'other'], url: `${ORIGIN}/?project=other`, expect: 'o1' });
-  assert.equal(picked.mount.querySelector('select.p-project').value, 'other');
+  assert.equal(picked.mount.querySelector('.p-project-drop .p-drop-value').textContent, 'other');
   const unknown = await booted({ projects: ['demo'], url: `${ORIGIN}/?project=nope` });
   assert.match(unknown.mount.querySelector('.p-notice').textContent, /no project named “nope”/);
 });
@@ -720,7 +720,7 @@ test('a forecast is checked after launch, and a maturing metric says so under th
     },
   });
   await navigate(page, '#/e/exp/checks');
-  await until(() => page.mount.textContent.includes('Fewer people came than forecast'));
+  await until(() => page.mount.textContent.includes('Fewer users came than forecast'));
   assert.match(page.mount.textContent, /2,800 came of the 4,000 forecast/);
   assert.equal(page.mount.querySelector('.p-traffic-came').style.width, '70%');
   await navigate(page, '#/plan');
@@ -802,4 +802,56 @@ test('the false-alarm check, never run, says what it is and offers to run it', a
   assert.match(page.mount.querySelector('.p-cal').textContent, /Not checked yet/);
   assert.ok([...page.mount.querySelectorAll('.p-cal button')].some((b) => b.textContent === 'Run the check'));
   assert.equal(page.mount.querySelector('.p-cal-table'), null);
+});
+
+test('nothing that opens is drawn by the browser: no native select, date input or dialog in the web', () => {
+  const dir = path.join(here, '..', 'src', 'platform');
+  const files = ['main.ts', 'ui.ts', 'pickers.ts', 'metricpick.ts', 'actions.ts', 'charts.ts', ...['experiments', 'experiment', 'metrics', 'plan', 'activity', 'audiences'].map((v) => `views/${v}.ts`)];
+  for (const f of files) {
+    const src = readFileSync(path.join(dir, f), 'utf8');
+    assert.doesNotMatch(src, /h\(\s*'select'/, `${f} builds a native <select>`);
+    assert.doesNotMatch(src, /type: '(date|datetime-local|time|month|week|color)'/, `${f} uses a native picker`);
+    assert.doesNotMatch(src, /window\.(prompt|confirm|alert)\(/, `${f} opens a browser dialog`);
+  }
+});
+
+test('the metric picker searches, filters by tag and picks; the calendar picks a day', async () => {
+  const metrics = [
+    { name: 'revenue', type: 'mean', description: 'Revenue per player', tags: ['money'], columns: {}, unit_key: 'user_id' },
+    { name: 'club_retention_d7', type: 'fraction', description: 'Clubs active on day 7', tags: ['club'], columns: {}, unit_key: 'club_id' },
+    { name: 'gift_sent', type: 'fraction', description: 'Sent a gift', tags: ['money', 'social'], columns: {}, unit_key: 'user_id' },
+  ];
+  const reply = () => ({ experiment: 'draft', power: 0.8, variants: ['control', 'b'], comparisons: [{ metric: 'revenue', refused: null, test_type: 'relative', required_n_control: 6000, required_n_total: 12000, fits_horizon: true, runtime: { days_to_required_n: 9.2, rate_control_per_day: 650 }, baseline: { kind: 'sample', value: 3.2, source: 'history' }, notes: [], curve: [{ mde: 0.05, required_n_control: 6000, required_n_total: 12000, days: 9.2 }] }], warnings: [], draft: { yaml: 'name: draft\n', notes: [] } });
+  const page = await booted({ routes: { 'GET /projects/demo/metrics': { metrics }, 'GET /projects/demo/audiences': { count: 0, problems: [], audiences: [] }, 'GET /projects/demo/plan': reply } });
+  await navigate(page, '#/plan?metric=revenue');
+  await until(() => page.mount.querySelector('.p-mpick-btn'));
+  assert.equal(page.mount.querySelector('select'), null);
+  assert.match(page.mount.querySelector('.p-mpick-btn').textContent, /revenueRevenue per player/);
+  page.mount.querySelector('.p-mpick-btn').click();
+  const opts = () => [...page.mount.querySelectorAll('.p-mpick-opt')].map((o) => o.dataset.metric);
+  assert.equal(opts().length, 3);
+  const input = page.mount.querySelector('.p-mpick-pop input');
+  input.value = 'club';
+  input.dispatchEvent(new page.dom.window.Event('input'));
+  assert.deepEqual(opts(), ['club_retention_d7']);
+  input.value = '';
+  input.dispatchEvent(new page.dom.window.Event('input'));
+  [...page.mount.querySelectorAll('.p-mpick-tag')].find((b) => b.textContent.startsWith('social')).click();
+  assert.deepEqual(opts(), ['gift_sent']);
+  [...page.mount.querySelectorAll('.p-mpick-tag')].find((b) => b.textContent === 'All').click();
+  page.mount.querySelector('.p-mpick-opt[data-metric="club_retention_d7"]').click();
+  await until(() => page.calls.some((c) => c.key === 'GET /projects/demo/plan' && c.query.metric === 'club_retention_d7'));
+  // the words follow the metric's unit: a club metric counts clubs, not people
+  await until(() => page.mount.textContent.includes('How many clubs will enter the test?'));
+  // the start date is our calendar
+  const dateBtn = page.mount.querySelector('.p-date-btn');
+  dateBtn.click();
+  const days = [...page.mount.querySelectorAll('.p-cal-day:not(.p-cal-out)')];
+  const before = page.calls.filter((c) => c.key === 'GET /projects/demo/plan').length;
+  days.find((d) => d.textContent === '3').click();
+  await until(() => page.calls.filter((c) => c.key === 'GET /projects/demo/plan').length > before);
+  assert.match(page.calls.filter((c) => c.key === 'GET /projects/demo/plan').at(-1).query.start, /-03$/);
+  assert.ok(page.mount.querySelector('.p-date-pop').hidden, 'the calendar closes on a pick');
+  // let the last debounced plan land before the page is torn down
+  await new Promise((resolve) => setTimeout(resolve, 600));
 });

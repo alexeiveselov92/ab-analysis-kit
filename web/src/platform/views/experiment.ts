@@ -27,6 +27,7 @@ import {
   isOver,
   pairWord,
   progress,
+  unitWords,
 } from '../format';
 import { type Route, link } from '../nav';
 import type {
@@ -76,6 +77,8 @@ interface Check {
   action?: HTMLElement | null;
 }
 
+const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
+
 export function renderExperiment(session: Session, route: Route, main: HTMLElement): () => void {
   const name = route.parts[0];
   const entry = session.board.experiments.find((e) => e.name === name);
@@ -89,6 +92,8 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   }
   let tab: Tab = (['results', 'checks', 'setup', 'history'].includes(route.parts[1]) ? route.parts[1] : 'results') as Tab;
   let decl: Declaration | null = null;
+  /** what this experiment counts (users, clubs, devices…), from its unit key */
+  const units = (): { one: string; many: string } => unitWords(decl?.unit_key);
   let declError: unknown = null;
   const series = new Map<string, Promise<SeriesReply>>();
   // the Results view: which metric is opened under its row (in the link), which
@@ -294,20 +299,20 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         ? {
             state: 'bad',
             title: 'Traffic split is off',
-            text: 'The versions got a different share of users than planned. Until that is explained, no result here can be trusted.',
+            text: `The versions got a different share of ${units().many} than planned. Until that is explained, no result here can be trusted.`,
             detail: `Sample ratio mismatch: chi-square p ${fmtP(r.srm_pvalue)}.`,
           }
         : {
             state: 'ok',
             title: 'Traffic split as planned',
-            text: 'Each version got the share of users it was meant to.',
+            text: `Each version got the share of ${units().many} it was meant to.`,
             detail: r.srm_pvalue !== null ? `SRM check p ${fmtP(r.srm_pvalue)}.` : undefined,
           },
     );
     out.push(
       r.insufficient
-        ? { state: 'warn', title: 'Not enough users yet', text: 'The latest look has too few users per version to compare them.' }
-        : { state: 'ok', title: 'Enough users to compare', text: 'The latest look has enough users in every version.' },
+        ? { state: 'warn', title: `Not enough ${units().many} yet`, text: `The latest look has too few ${units().many} per version to compare them.` }
+        : { state: 'ok', title: `Enough ${units().many} to compare`, text: `The latest look has enough ${units().many} in every version.` },
     );
     // a rollup's `guardrail_regressed` lists ARMS; the rollup's own metric is
     // the main one, not the safety metric that dropped
@@ -417,7 +422,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       return { ...w, moved: p.verdict === 'WIN' || p.verdict === 'LOSE' };
     }
     if (c.role === 'guardrail' && p.regressed) return { word: 'Got worse', tone: 'lose', moved: true };
-    if (p.significant === null || p.significant === undefined) return { word: 'Too few users', tone: 'wait', moved: false };
+    if (p.significant === null || p.significant === undefined) return { word: `Too few ${units().many}`, tone: 'wait', moved: false };
     if (p.significant) return good ? { word: 'Better', tone: 'win', moved: true } : { word: 'Worse', tone: 'lose', moved: true };
     return c.role === 'guardrail' ? { word: 'Holds', tone: 'flat', moved: false } : { word: 'No clear change', tone: 'flat', moved: false };
   }
@@ -445,7 +450,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     };
   }
 
-  /** The groups the experiment splits users into, for headers and the strip. */
+  /** The groups the experiment splits its units into, for headers and the strip. */
   function groupsText(control: string, treatments: string[]): string {
     return `${treatments.length + 1} groups: ${control} (baseline), ${treatments.join(', ')}`;
   }
@@ -503,7 +508,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       h(
         'div',
         { class: 'p-res-groups' },
-        h('span', { class: 'p-res-groups-label' }, `${treatments.length + 1} groups`, hint('The groups users are split into, by their names in the config. Every change below is a new version against the baseline.')),
+        h('span', { class: 'p-res-groups-label' }, `${treatments.length + 1} groups`, hint(`The groups ${units().many} are split into, by their names in the config. Every change below is a new version against the baseline.`)),
         h('span', { class: 'p-res-arm p-res-arm-base' }, h('b', null, reply.control), ` baseline${share(reply.control)}`),
         multi
           ? seg(
@@ -666,7 +671,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               'tr',
               null,
               h('th', null, 'Version'),
-              h('th', { class: 'p-num' }, 'Users'),
+              h('th', { class: 'p-num' }, cap(units().many)),
               h('th', { class: 'p-num' }, 'Value'),
               h('th', { class: 'p-num' }, 'Change'),
               h('th', { class: 'p-hide-phone' }, 'Likely range'),
@@ -733,7 +738,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
             ? seg(reply.treatments.map((t) => ({ id: t, label: t })), arm, (id) => { chartArm = id; paintBody(); }, 'Version on the chart')
             : null,
         ),
-        h('p', { class: 'p-sub' }, 'Each point uses all data up to that day. The band narrows as users arrive; once it stays clear of 0, the answer stops changing.'),
+        h('p', { class: 'p-sub' }, `Each point uses all data up to that day. The band narrows as ${units().many} arrive; once it stays clear of 0, the answer stops changing.`),
         chartHost,
       ),
     );
@@ -797,7 +802,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       body.appendChild(loading());
       return;
     }
-    // shown only for an experiment planned on a forecast: did the people come?
+    // shown only for an experiment planned on a forecast: did they come?
     const trafficHost = h('li', { hidden: '' });
     session.api<TrafficReply>(`${session.e(name)}/traffic`).then(
       (reply) => paintTraffic(trafficHost, reply),
@@ -864,7 +869,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
           {
             type: 'button',
             class: 'p-btn',
-            title: 'Runs `abk validate` on this experiment: fake A/A tests on its own users. A few minutes; results are not touched.',
+            title: `Runs abk validate on this experiment: fake A/A tests on its own ${units().many}. A few minutes; results are not touched.`,
             onclick: (event: Event) =>
               void busy(event.currentTarget as HTMLElement, async () => {
                 const job = await validateExperiment(session, name);
@@ -883,7 +888,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         )
       : null;
     const about =
-      "abkit splits this experiment's own users into fake groups many times, where there is nothing to find, and counts how often each metric still finds a difference. If it happens too often, a verdict on that metric may be noise.";
+      `abkit splits this experiment's own ${units().many} into fake groups many times, where there is nothing to find, and counts how often each metric still finds a difference. If it happens too often, a verdict on that metric may be noise.`;
     host.appendChild(
       h(
         'div',
@@ -898,7 +903,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
             newest
               ? [
                   `Checked ${fmtDate(newest)}`,
-                  iterations ? `${fmtInt(iterations)} fake tests on this experiment's own users` : null,
+                  iterations ? `${fmtInt(iterations)} fake tests on this experiment's own ${units().many}` : null,
                   alpha !== null ? `at α ${+(alpha * 100).toFixed(2)}%` : null,
                 ]
                   .filter(Boolean)
@@ -925,7 +930,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               null,
               mismatch
                 ? `The last check ran at α ${pct(mismatch.calibrated_alpha)}; this experiment now tests at α ${pct(mismatch.alpha)}. Run it again for the current setting.`
-                : 'abkit can run fake tests on this experiment’s own users, where there is nothing to find, and count how often each metric still “finds” a difference. If that happens too often, a win on that metric may be noise. It takes a few minutes and does not touch the results.',
+                : `abkit can run fake tests on this experiment’s own ${units().many}, where there is nothing to find, and count how often each metric still “finds” a difference. If that happens too often, a win on that metric may be noise. It takes a few minutes and does not touch the results.`,
             ),
             canRun ? null : h('div', { class: 'p-muted', style: 'font-size:14px;margin-top:4px' }, 'An analyst can start it here, or run `abk validate`.'),
           ),
@@ -978,7 +983,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       ['False alarms', `How often the metric showed a difference in fake A/A tests, where there is none, looking once at the planned end. Should stay under ${lim} (α × 1.5 unless the project sets its own budget).`, false],
       ['If checked daily', 'The same, if you stopped the first day the result looked significant. abkit waits for a stable result, so this is the worst case. Always-valid intervals (sequential) bring it back near α.', true],
       ...(hasPower ? ([[`Catches a real ${injected !== null ? fmtEffect(injected, 'relative') : 'change'}`, 'How often a real change was found when abkit planted one in the fake tests (power).', true]] as Array<[string, string, boolean]>) : []),
-      ...(hasMde ? ([['Smallest change it sees', 'The smallest change found 80% of the time with this many users (achieved MDE).', true]] as Array<[string, string, boolean]>) : []),
+      ...(hasMde ? ([['Smallest change it sees', `The smallest change found 80% of the time with this many ${units().many} (achieved MDE).`, true]] as Array<[string, string, boolean]>) : []),
       ...(hasCov ? ([['Range holds the truth', 'How often the likely range contained the planted change. Should be close to 95%.', true]] as Array<[string, string, boolean]>) : []),
       ['Verdict', 'Trustworthy: false alarms within the limit. Too many false alarms: treat wins and losses on this metric with care.', false],
     ];
@@ -1124,9 +1129,9 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     const tone = state === 'ok' ? 'p-check-ok' : state === 'warn' ? 'p-check-warn' : '';
     const title =
       c.status === 'behind'
-        ? 'Fewer people came than forecast'
+        ? `Fewer ${units().many} came than forecast`
         : c.status === 'ahead'
-          ? 'More people came than forecast'
+          ? `More ${units().many} came than forecast`
           : c.status === 'on_track'
             ? 'People came as forecast'
             : 'Traffic forecast: too early to compare';
@@ -1140,7 +1145,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       h(
         'div',
         { style: 'flex:1' },
-        h('div', { style: 'font-weight:600' }, h('span', { class: tone }, title), hint(`${forecastWords} The people counted are everyone in every version at each look.`)),
+        h('div', { style: 'font-weight:600' }, h('span', { class: tone }, title), hint(`${forecastWords} The ${units().many} counted are everyone in every version at each look.`)),
         h('div', { class: 'p-muted', style: 'font-size:14px' }, c.words),
         c.ratio !== null && c.came !== null && c.expected !== null
           ? h(
