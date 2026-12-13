@@ -1310,7 +1310,9 @@ option of the Plan picker (one warehouse query each — needs a cache first); a
 cache of audience reads on the server; the pipeline's own handling of a
 maturing metric (a look still counts people whose value is not final).
 
-### M15 — new methods (bucket C, statistics) → `0.14.0` 📐 contour
+### M15 — new methods (bucket C, statistics) → `0.14.0` 🚧 designed (2026-12-13)
+**Plan: [m15-implementation-plan.md](docs/specs/m15-implementation-plan.md)** — ten decisions, MTH-1…MTH-5: `reference: student` on the five mean/ratio methods, the `requires_samples` capability + `mann-whitney`, `ci: bca` on the bootstrap mean family, the cluster diagnosis + the CR0 equivalence, the exit gate. Cross-fitted CUPED is decided by measurement (D7); the M14 hand-offs and the `statsmodels` pin stay deferred (D8). The contour below is the input it was designed from.
+
 Student-t (Welch–Satterthwaite), BCa bootstrap, Mann-Whitney, cross-fitted
 CUPED/CUPAC, cluster-robust SE — each through the plugin checklist
 (`BaseMethod` + `ParamSpec` + dual entry + identity test + A/A through the

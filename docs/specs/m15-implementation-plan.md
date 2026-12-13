@@ -1,0 +1,87 @@
+# M15 Implementation Plan — new methods → `0.14.0`
+
+> **STATUS: 📐 designed 2026-12-13 (MTH-0).** Inputs: the contour in
+> [ROADMAP.md](../../ROADMAP.md) §M15, the stats-core review
+> ([B5/B7/B8/C2](../research/2026-07-multi-arm-and-stats-core/stats-core-review.md)),
+> [statistics-changes.md §4](statistics-changes.md) (the v2 list) and a code pass
+> at `44b9b2c` (the `0.13.1` cut). Where this document says what the code does
+> today, that was read, not remembered. Once a WP ships, its "as built" block
+> becomes authoritative where it contradicts the design (the m9–m18 shape).
+
+## 0. Scope, posture & decisions
+
+### 0.1 The problem, in one paragraph
+
+abkit's estimators are large-sample by construction: every closed-form method
+reads its interval off the NORMAL distribution, the bootstrap reports the
+first-order percentile interval, and nothing tests a hypothesis other than a
+difference in means. That is the right default for an experiment with tens of
+thousands of units per arm and it is wrong in three places analysts actually go:
+**small segments** (a few hundred units, where `z` instead of `t` under-covers),
+**heavy-tailed revenue** (where the percentile interval's skew error is the
+whole story), and **"did the distribution move at all"** questions (rank tests).
+M15 adds each as an **opt-in**: a new param value or a new registry name. No
+default moves, so no published series moves.
+
+### 0.2 What the code pass established
+
+1. **Every closed-form interval goes through two kernels** — `effects.normal_test`
+   / `normal_test_array` (absolute) and `relative_interval.relative_normal_test`
+   (/`_array`) (relative, delta or Fieller) — and the quantile comes from ONE
+   place, `effects._two_sided_quantiles`. A reference-distribution switch is
+   therefore a `df` argument to four functions, not a fork of five methods.
+2. **"Needs per-unit samples" is proxied by "declares a `seed` param"** in at
+   least five places (`tuning/recompute._needs_seed`, the planner's refusal,
+   `pipeline/state._needs_seed`, `analyze.compare_pairs`, `validate`). True
+   today only because every sample-only method is a bootstrap. A deterministic
+   sample-only method (a rank test) has no seed, and each proxy would then
+   misclassify it: explore would try Tier E from persisted moments, the planner
+   would size it with a t-test formula, the STATE writer would materialise it.
+3. **The pipeline always hands a method per-unit containers** (`analyze.build_container`
+   builds a `Sample` from the loaded arrays; the incremental backend reshapes
+   per-unit totals into the same path). So any sample-only method runs in
+   `abk run` unchanged; only the suffstats consumers (explore Tier E, `abk
+   validate`'s panel engine, the planner) need the capability.
+4. **`abk validate` scores through `from_suffstats`** (scalar) or
+   `from_suffstats_array` (vector). A sample-only method fails each cell with
+   its own `StatsError` — exactly what the bootstrap family has done since M4
+   (D7 there). The A/A evidence for sample-only methods therefore comes from a
+   committed research script, the m13 revalidation precedent, not from the
+   matrix.
+5. **The analysis unit IS the randomization unit for every sample metric**: the
+   packaged macro joins facts to the cohort and the metric SQL aggregates per
+   `unit_key`. The one place clustering leaks in is a **fraction metric whose
+   `nobs` counts trials within a unit** (sessions per user): `build_container`
+   sums `count`/`nobs` across units and `z-test` treats every trial as
+   independent — the textbook cluster error, with an FPR above α.
+
+### 0.3 Decisions
+
+| # | Decision |
+|---|---|
+| D1 | **Student-t is a param, not a method**: `reference: normal \| student` on the five mean/ratio methods (`t-test`, `cuped-t-test`, `paired-t-test`, `paired-cuped-t-test`, `ratio-delta`). Welch–Satterthwaite df for two independent arms (on each method's own per-arm variance-of-mean terms), `n − 1` for paired designs. Under `test_type: relative` the same df is used (delta: `effect ± t·SE`; Fieller: `c = t²`). Identity-bearing; default `normal` ⇒ byte-identical. |
+| D2 | **`student` declares `asymmetric_values`** — the flag's contract is "the CI is not `effect ± z·SE`", which a `t` quantile satisfies. So the sequential refusal (level 2), validate's omitted sequential column, explore's α-tier gap and the planner note follow with no new surface code (the STAT-4 pattern). The planner note's wording is generalised from "score-type" to "not a normal-quantile interval". |
+| D3 | **A new capability, `requires_samples: ClassVar[bool]`**, set on the bootstrap base and on every rank method. Every "needs per-unit data" decision reads it; `seed` keeps meaning only "derive a per-row seed". The proxies in §0.2(2) are swept in the WP that introduces the first seedless sample-only method, with a roster test that fails if a module asks the seed question to mean the samples question. |
+| D4 | **`mann-whitney` is a new registry name** with a coherent pair: effect = Cliff's δ = `P(T > C) − P(T < C)` (∈ [−1, 1], 0 under the null, ties half), interval and p-value from ONE Wald statistic on the unconditional (DeLong / Brunner–Munzel) variance, normal reference. Coherent by construction (`0 ∉ CI ⟺ p < α`), valid off the null (the conditional permutation variance is not), O(N log N) via mid-ranks. `test_type` is `absolute` only — δ has no relative form. Refused by the planner (no versioned power formula), STATE-ineligible, explore Tier S. |
+| D5 | **BCa is a param on the bootstrap mean family**: `ci: percentile \| bca` on `bootstrap`, `paired-bootstrap`, `poisson-bootstrap`, `paired-poisson-bootstrap`; `stat: mean` only (the jackknife of a median is inconsistent — refused, not approximated). Bias-correction `z0` from the replicates (ties half), acceleration from the closed-form leave-one-out jackknife over every unit. **The p-value moves with the interval**: it is the BCa interval inverted at 0 (closed form), so `0 ∉ CI ⟺ p < α` — the STAT-4 coherence rule. `pvalue_kind` beside `bca` is refused. Default `percentile` ⇒ byte-identical. |
+| D6 | **Cluster-robust SE ships as a diagnosis plus an equivalence, not a new estimator.** A cluster-randomized design is a ratio metric per cluster (`unit_key` = the cluster, numerator = Σ outcome, denominator = members), and `ratio-delta`'s delta-method variance IS the CR0 cluster-robust variance of a difference in means — proven by a test against a direct sandwich computation. The new code is the diagnosis of §0.2(5): a fraction metric with any unit carrying `nobs > 1` gets a persisted row warning naming the fix (`ratio-delta` over `count`/`nobs` per unit). |
+| D7 | **Cross-fitted CUPED is decided by measurement.** abkit's covariate is a pre-period render, so CUPAC's leakage case (a model fitted on the outcome period) cannot arise through the covariate role; what remains is θ's in-sample optimism, O(1/n). The A/A research artifact measures CUPED coverage at small n; if it is nominal, cross-fitting is dropped with the measurement as the record. CUPAC is documented as "any pre-period prediction in the covariate SQL". |
+| D8 | **The M14 hand-offs stay named and deferred** (MCB / best-subset, the planner's per-contrast achievable MDE, the pair-aware calibration chip, the adjusted SRM residual), and so does the `statsmodels < 0.15` pin: lifting it is a sizing-number change for non-converged solves, which deserves its own change control rather than riding a methods milestone. |
+| D9 | **A/A evidence is one committed, re-runnable artifact** (`docs/research/2026-12-m15-methods-aa/`): per new option, FPR, two-sided coverage and the false-positive sign share (STAT-2's column) on heavy-tailed and small-n synthetic data, run in memory-bounded chunks. Each WP's numbers land in its statistics-changes entry. |
+| D10 | **No `ALGORITHM_VERSION` moves.** Every addition is a new identity (a non-default param or a new name); existing identities compute byte-identically, pinned by the exit gate against a `v0.13.1` capture. |
+
+## 1. Work packages
+
+| WP | Content | PR |
+|---|---|---|
+| MTH-0 | This plan | — |
+| MTH-1 | `reference: student` (D1, D2): `df` through the four kernels, the five methods, batch parity, the planner note | — |
+| MTH-2 | `requires_samples` (D3) + `mann-whitney` (D4) | — |
+| MTH-3 | `ci: bca` (D5) | — |
+| MTH-4 | The cluster diagnosis + the CR0 equivalence (D6) | — |
+| MTH-5 | The exit gate: the `v0.13.1` compatibility capture, the A/A artifact (D9, D7's measurement), the docs | — |
+
+Each WP follows the plugin checklist ([contributing.md](../../.claude/rules/contributing.md)):
+known-answer tests against an independent reference (scipy/statsmodels or a
+direct formula), dual entry where the math allows, `test_identity.py` hashes,
+batch parity for anything vectorized, a statistics-changes entry, CHANGELOG.
