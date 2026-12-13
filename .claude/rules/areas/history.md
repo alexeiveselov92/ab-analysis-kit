@@ -10,10 +10,10 @@ paths:
 
 > Milestone history: what shipped when, the status narrative, the release record. Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists.
 
-## Status narrative as of `0.13.1` (moved from the core file)
+## Status narrative as of `0.14.0` (moved from the core file)
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M14, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.13.1`)** and
+> Reflects: **M1–M15, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.14.0`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -59,7 +59,13 @@ paths:
 > the traffic forecast (#150; facts in areas/audiences.md). **`0.13.1`**
 > adds its two follow-ups — a metric's `maturity_days` and the traffic check
 > after launch (#152) — and the refreshed website (#153).
-> Design contracts for what is being *built next* (M15, then M16)
+> **M15 shipped as `0.14.0`** — MTH-1 `reference: student` (#156), MTH-2
+> `requires_samples` + `mann-whitney` (#157), MTH-3 BCa measured and
+> withdrawn (#159), MTH-4 the clustered-fraction warning + `ratio-delta` = CR0
+> (#160), MTH-5 the exit gate against a real `v0.13.1` capture (#161); no
+> `ALGORITHM_VERSION` moved (facts in areas/stats.md). Record:
+> [m15-implementation-plan.md](../../../docs/specs/m15-implementation-plan.md).
+> Design contracts for what is being *built next* (M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
 > this file must never claim unbuilt code exists.
 > Keep in sync with `docs/` and the agent guides `abk mcp` serves
@@ -174,7 +180,7 @@ column `fpr_negative_share`, with **no default moved** and no
 
 **Next — the polish track continues: M17 is closed (`0.10.0`, `0.10.1`, `0.10.2`) and M18 is
 closed (`0.11.0`, the readout in the warehouse), the web + agent-guides
-interstitial shipped as `0.12.0`, audiences for planning + the traffic forecast shipped as `0.13.0`, then M15 → `0.14.0`, M16 → `0.15.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
+interstitial shipped as `0.12.0`, audiences for planning + the traffic forecast shipped as `0.13.0`, M15 (new methods) shipped as `0.14.0`, then M16 → `0.15.0`** (reordered 2026-11-29: the hosted backend + MCP goes first; track
 approved 2026-07-18; it absorbs the whole "Post-baseline hardening" backlog —
 see the track section in [ROADMAP.md](../../../ROADMAP.md);
 [m7](../../../docs/specs/m7-implementation-plan.md),
@@ -210,7 +216,7 @@ exploratory path, writes + proposals, the web) — **APP-1…APP-9 are merged an
 released** as `0.10.0`, `0.10.1` and `0.10.2` (facts in areas/serve.md);
 M18 (the readout in the warehouse) is **released as `0.11.0`** — record:
 [m18-implementation-plan.md](../../../docs/specs/m18-implementation-plan.md) (RO-0 ran
-2026-12-10; ✅ RO-1 — the snapshot tables + the `readout` step —, ✅ RO-2 — `_ab_cohort_looks` —, ✅ RO-3 — the readout's inputs in `_ab_experiments` — and ✅ RO-4 — the exit gate) — and M15 and M16 are still contours, each opening with its own design session. The `0.6.x`
+2026-12-10; ✅ RO-1 — the snapshot tables + the `readout` step —, ✅ RO-2 — `_ab_cohort_looks` —, ✅ RO-3 — the readout's inputs in `_ab_experiments` — and ✅ RO-4 — the exit gate) — M15 (new methods) is **released as `0.14.0`** — record: [m15-implementation-plan.md](../../../docs/specs/m15-implementation-plan.md) — and M16 is still a contour, opening with its own design session. The `0.6.x`
 **PLAN-1/PLAN-2** interstitial is closed (released as `0.6.1`/`0.6.2`; design
 contract: [cli-and-dx.md](../../../docs/specs/cli-and-dx.md) "`abk plan` sizing
 gaps"); the second `0.6.x` interstitial is closed too, released as `0.6.4` —

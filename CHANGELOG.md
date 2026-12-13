@@ -13,6 +13,12 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-13
+
+M15 — new methods. Every addition is opt-in and a new identity; no default and
+no `ALGORITHM_VERSION` moved, and every existing method reproduces `0.13.1` case
+for case (the exit gate compares against a real `v0.13.1` capture).
+
 ### Added
 
 - **`reference: student` on the five mean methods** (`t-test`, `cuped-t-test`,

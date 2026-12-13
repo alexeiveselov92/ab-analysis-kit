@@ -202,7 +202,7 @@ first cut, `0.10.0`, released the read-only doors and the local path; the second
 `0.10.1`, the writes, `local` proposals and the web; the third, `0.10.2`, `pr`-mode
 proposals and the exit gate — M17 is closed);
 **Extended 2026-12-07 (maintainer):** M18 (the readout in the warehouse) is
-added after M17 as `0.11.0` (released 2026-12-11). **2026-12-12:** an interstitial — the hosted web redesign and the agent guides over MCP (`abk init-claude` removed) — shipped as `0.12.0`; a second one — audiences for planning and the traffic forecast — shipped as `0.13.0` (its follow-ups as `0.13.1`), so M15 is `0.14.0` and M16 `0.15.0`. The milestone NAMES are kept,
+added after M17 as `0.11.0` (released 2026-12-11). **2026-12-12:** an interstitial — the hosted web redesign and the agent guides over MCP (`abk init-claude` removed) — shipped as `0.12.0`; a second one — audiences for planning and the traffic forecast — shipped as `0.13.0` (its follow-ups as `0.13.1`), so M15 is `0.14.0` (released 2026-12-13) and M16 `0.15.0`. The milestone NAMES are kept,
 because every spec and record refers to them by name. Neither 1.0 nor 2.0 is part of this track — 1.0 = the
 polished library, 2.0 = the finished product; both come later. The plan itself
 passed a 3-critic adversarial review (11 findings, incl. 1 blocker — folded in
@@ -1310,7 +1310,7 @@ option of the Plan picker (one warehouse query each — needs a cache first); a
 cache of audience reads on the server; the pipeline's own handling of a
 maturing metric (a look still counts people whose value is not final).
 
-### M15 — new methods (bucket C, statistics) → `0.14.0` 🚧 designed (2026-12-13)
+### M15 — new methods (bucket C, statistics) → `0.14.0` ✅ shipped (released 2026-12-13)
 **Plan: [m15-implementation-plan.md](docs/specs/m15-implementation-plan.md)** — ten decisions, MTH-1…MTH-5 (✅ MTH-1 `reference: student`, ✅ MTH-2 `mann-whitney` + `requires_samples`, ✅ MTH-3 `ci: bca` measured and withdrawn — it doubled the A/A false positives on skewed data, statistics-changes §4.9; ✅ MTH-4 the clustered-fraction warning + `ratio-delta` = CR0, §4.10; ✅ MTH-5 the exit gate against a real `v0.13.1` capture + D7: CUPED cross-fitting measured unnecessary): `reference: student` on the five mean/ratio methods, the `requires_samples` capability + `mann-whitney`, `ci: bca` on the bootstrap mean family, the cluster diagnosis + the CR0 equivalence, the exit gate. Cross-fitted CUPED is decided by measurement (D7); the M14 hand-offs and the `statsmodels` pin stay deferred (D8). The contour below is the input it was designed from.
 
 Student-t (Welch–Satterthwaite), BCa bootstrap, Mann-Whitney, cross-fitted
@@ -1342,8 +1342,9 @@ cohort generation written through the existing exposures path, the SRM gate as
 a sanity check of our own split. **Never a default**; no-copy semantics per
 M8. Design session mandatory (boundary questions). ~3–4 sessions.
 
-> **M15 and M16 have no detailed WP breakdowns yet (M18's is
-> [m18-implementation-plan.md](docs/specs/m18-implementation-plan.md), 2026-12-10) — each opens with its own
+> **M16 has no detailed WP breakdown yet (M18's is
+> [m18-implementation-plan.md](docs/specs/m18-implementation-plan.md), 2026-12-10; M15's is
+> [m15-implementation-plan.md](docs/specs/m15-implementation-plan.md), 2026-12-13) — it opens with its own
 > design session** (verification pass → WP breakdown → design doc in
 > `docs/specs/`) before any implementation, exactly like the M7–M14 docs were
 > produced. (M13's ran on 2026-08-03 and shipped as
