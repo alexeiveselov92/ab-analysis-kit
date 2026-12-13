@@ -143,9 +143,10 @@ def closed_state_days(
     return days
 
 
-def _needs_seed(method_name: str) -> bool:
-    method_cls = get_method_class(method_name)
-    return any(spec.name == "seed" for spec in method_cls.param_specs)
+def _sample_only(method_name: str) -> bool:
+    """No sufficient-statistic path (resampling, ranks): day moments cannot
+    feed it, so it is never materialised (m15 D3 — not "declares a seed")."""
+    return get_method_class(method_name).requires_samples
 
 
 def _cohort_identity(experiment: ExperimentConfig, project_root: Path | None) -> dict[str, Any]:
@@ -306,7 +307,7 @@ def comparison_state_eligible(
     """
     return (
         metric.state_additive
-        and not _needs_seed(comparison.method.name)
+        and not _sample_only(comparison.method.name)
         and metric.columns.stratum is None
         and metric.columns.covariate is None
         and "ab_cov_" not in metric_sql

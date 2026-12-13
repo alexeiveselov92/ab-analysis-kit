@@ -693,6 +693,57 @@ formula and says the readout's interval is wider by about `(z²+1)/(4·df)`.
 
 No `ALGORITHM_VERSION` moved.
 
+### 4.8 The rank method: `mann-whitney` — as built (M15 MTH-2)
+
+**What.** A new registry name (a new method, so no existing series and no
+`ALGORITHM_VERSION`): effect = **Cliff's δ** = `P(T > C) − P(T < C)` = `2·AUC − 1`,
+ties half; per-unit samples only (`requires_samples`, below).
+
+1. **Placements from mid-ranks, O(N log N).** A unit's pooled mid-rank minus its
+   mid-rank within its own arm is the number of other-arm units below it (ties
+   half); divided by the other arm's size it is the unit's placement.
+2. **The unconditional variance** (DeLong; Brunner–Munzel):
+   `Var(AUC) = S_T/n_T + S_C/n_C`, each `S` the `n − 1` variance of one arm's
+   placements. The permutation variance the textbook test uses is exact only when
+   the two distributions are IDENTICAL; under stochastic equality with unequal
+   spreads — a null this method tests — it is wrong in both directions.
+3. **One statistic, a t reference.** CI = `δ ± t_df·SE`, p = the two-sided `t_df`
+   tail of `δ/SE`, `df` Welch–Satterthwaite over the two placement variances —
+   scipy's `brunnermunzel` (default `distribution="t"`), against which the method
+   agrees at rel-1e-10, ties included. Coherent by construction. Not clipped to
+   [−1, 1]. Zero variance (no overlap, or all tied) → δ with NaN outputs and a
+   warning naming that; an arm below two units → NaN with its own warning.
+
+**D4 is amended: the reference is t, not normal.** The A/A run measured the normal
+reading at 6.2% FPR on 20/20 identical normals; the t reference reads 5.4%. A new
+method owes no series a legacy default.
+
+**A/A** ([docs/research/2026-12-m15-methods-aa/](../research/2026-12-m15-methods-aa/REPORT.md),
+20 000 nulls a cell, α = 0.05, σ ≈ 0.0015), beside scipy's textbook
+`mannwhitneyu` on the same draws:
+
+| Cell | `mann-whitney` | textbook MWU |
+|---|---|---|
+| 20/20 identical normal | 0.0537 | 0.0500 |
+| 100/100 identical lognormal | 0.0537 | 0.0532 |
+| 50/50, sd 1 vs 3, same centre | 0.0527 | 0.0707 |
+| 30/120, sd 1 vs 3, same centre | 0.0478 | **0.0099** |
+| 120/30, sd 1 vs 3, same centre | 0.0501 | **0.1362** |
+| 200/200 Poisson(2) (heavy ties) | 0.0510 | 0.0506 |
+
+Brunner–Munzel is slightly liberal at small identical arms (≤ 2.5σ here), a known
+property; the textbook test is off by a factor of five to thirteen once the spreads
+differ — the case where "the change moved users apart without moving the middle".
+
+**`requires_samples` (D3).** A new `ClassVar` on `BaseMethod`, True on the bootstrap
+base and on `mann-whitney`. Every "can moments serve this?" decision reads it: explore's
+Tier E and its knob tiers, the α-inversion guard, the planner and the draft ranking,
+and the STATE writer's eligibility. "Declares a `seed`" now means only "derive a
+per-row seed"; an AST gate (`tests/stats/test_mann_whitney.py`) fails on any other
+module asking it. Before, a seedless sample-only method would have been treated as
+closed-form by all of them. No existing method's routing moved (every seeded method
+is sample-only — asserted).
+
 ## 5. CUPED covariate window — DECIDED: fixed lookback (2026-07)
 
 The legacy CUPED covariate uses a **growing** symmetric pre-window. The choice was

@@ -1,6 +1,6 @@
 ---
 summary: >-
-  The 12 statistical methods, how to pick one, their params and which change method_config_id.
+  The 13 statistical methods, how to pick one, their params and which change method_config_id.
 ---
 
 # abkit — Compute Methods
@@ -48,7 +48,7 @@ unit — same-unit before/after or crossover designs. They require the metric to
 yield matched units; most standard A/B tests are **unpaired** — use the plain
 variant unless the design is genuinely paired.
 
-## The 12 registered methods
+## The 13 registered methods
 
 | Family | Registry name | Notes |
 |---|---|---|
@@ -56,6 +56,7 @@ variant unless the design is genuinely paired.
 | parametric paired | `paired-t-test`, `paired-cuped-t-test` | align arms by unit |
 | bootstrap | `bootstrap`, `poisson-bootstrap`, `post-normed-bootstrap` | resampled CI/p-value |
 | bootstrap paired | `paired-bootstrap`, `paired-poisson-bootstrap`, `paired-post-normed-bootstrap` | |
+| rank | `mann-whitney` | Cliff's δ; per-unit samples only; absolute only |
 
 ## Params
 
@@ -123,6 +124,17 @@ default. The effect never moves; the interval only widens. On skewed data at ~30
 users an arm it is conservative (4.0%) — suggest a bootstrap there. It combines
 with `fieller` and CUPED; it is identity-bearing and refused beside
 `sequential: {enabled: true}`.
+
+`mann-whitney` (m15 MTH-2) is the RANK method: effect = Cliff's δ =
+P(T > C) − P(T < C) ∈ [−1, 1], ties half, so a whale or a log transform cannot
+move it. Recommend it when the question is "did a typical user move" on a
+heavy-tailed metric, BESIDE a mean method (δ says nothing about how much revenue
+changed). The variance is Brunner–Munzel's (unconditional — valid when a change
+moves the SPREAD, where the textbook Mann–Whitney p-value is wrong: 13.6% FPR at
+α = 0.05 on a null with unequal spreads, abkit's 5.0%), read off a t, and the
+interval and p-value are one decision. `test_type: absolute` only; `min_effect`
+is in δ units. Sample-only: `abk plan` refuses it, `abk validate` cannot score
+it, never from day state, no sequential mode.
 
 CUPED needs **no extra SQL**: with `covariate_lookback` set, abkit re-renders the
 same metric query over the pre-period window (exposure filter dropped) and uses

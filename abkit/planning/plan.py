@@ -65,6 +65,7 @@ from abkit.planning.sizing import (
     size_comparison,
 )
 from abkit.stats import TwoTierAlphas, get_method_class
+from abkit.stats.base import BaseMethod
 from abkit.stats.correction import READ_TIME_CORRECTIONS
 
 
@@ -1063,6 +1064,18 @@ def history_reader(
     return reader
 
 
+def sample_only_refusal(method_cls: type[BaseMethod]) -> str:
+    """Why a sample-only method is not sized — worded per family, decided by
+    ``requires_samples`` (m15 D3). A resampling method carries a ``seed``; the
+    bootstrap sentence is the one the plan golden pins."""
+    if any(spec.name == "seed" for spec in method_cls.param_specs):
+        return (
+            "resampling method — no closed-form power (measure it with "
+            "`abk validate --inject-effect`)"
+        )
+    return "rank method — no versioned power formula"
+
+
 def plan_comparison(
     experiment,
     comparison,
@@ -1088,16 +1101,11 @@ def plan_comparison(
     method_cls = get_method_class(method_name)
 
     # honest-refusal dispatch on DECLARATIVE capability (invariant 3), never a name check.
-    needs_seed = any(spec.name == "seed" for spec in method_cls.param_specs)
     if method_cls.is_paired:
         return ComparisonPlan(comparison.metric, method_name, role, refused="paired design")
-    if needs_seed:
+    if method_cls.requires_samples:
         return ComparisonPlan(
-            comparison.metric,
-            method_name,
-            role,
-            refused="resampling method — no closed-form power (measure it with "
-            "`abk validate --inject-effect`)",
+            comparison.metric, method_name, role, refused=sample_only_refusal(method_cls)
         )
     if method_cls.input_kind == "ratio":
         return ComparisonPlan(

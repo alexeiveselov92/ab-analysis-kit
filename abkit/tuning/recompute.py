@@ -119,7 +119,9 @@ _KIND_ROLES: dict[str, tuple[str, ...]] = {
 
 
 def _needs_seed(method_cls: type[BaseMethod]) -> bool:
-    """Resampling family: per-row derived seeds; percentile (non-normal) CIs."""
+    """Resampling family: a per-row seed is DERIVED for every recompute. Answers
+    the seed question only — "can moments serve it?" is ``requires_samples``
+    (m15 D3; a rank method is sample-only and seedless)."""
     return any(spec.name == "seed" for spec in method_cls.param_specs)
 
 
@@ -134,15 +136,15 @@ def classify_knob(method_cls: type[BaseMethod], knob: str) -> KnobTier:
     """The D1 tier a change of ``knob`` recomputes through, per family."""
     if knob == "covariate_lookback":
         return "R"  # a different lookback is a new pre-period render
-    if _needs_seed(method_cls):
+    if method_cls.requires_samples:
         return "S"
     return "E"
 
 
 def alpha_knob_tier(method_cls: type[BaseMethod]) -> KnobTier:
     """Tier for the experiment-level alpha knob under this family."""
-    if _needs_seed(method_cls):
-        return "S"  # percentile CI: re-resample from the cache
+    if method_cls.requires_samples:
+        return "S"  # no moments to invert from: recompute over the cached units
     return "E"
 
 
@@ -453,7 +455,7 @@ def _exact_suffstats(
     covariate source the config had at write time, so equal lookbacks are the
     strongest reconstruction claim this function can honestly make.
     """
-    if _needs_seed(method_cls):
+    if method_cls.requires_samples:
         return None
     if method_cls.requires_covariate and method_cls.input_kind != "sample":
         return None  # no persisted covariate-moment shape for these kinds
@@ -969,10 +971,9 @@ class RecomputeEngine:
         # Same identity: pass persisted numbers through, or α-invert them.
         if math.isclose(knobs.alpha, _row_float(row, "alpha") or -1.0, rel_tol=1e-12):
             return self._baseline_point(row)
-        # `reusable is not None` IS `not _needs_seed(method_cls)` (the caller's own
-        # definition) — spelled this way because the α-inversion guard needs the bound
-        # INSTANCE, not the class (m13 STAT-3a).
-        if reusable is not None and not _needs_seed(method_cls) and not reusable.asymmetric_ci:
+        # `reusable` is the bound INSTANCE the α-inversion guard needs (m13 STAT-3a);
+        # a sample-only method has no persisted moments to α-invert from (m15 D3).
+        if reusable is not None and not method_cls.requires_samples and not reusable.asymmetric_ci:
             # m13 STAT-3: the α tier re-derives a SYMMETRIC normal CI from persisted
             # numbers, which for a score/Fieller interval approximates nothing — and
             # the tier is already labelled "approx", so the drift would not read as a
@@ -1288,8 +1289,9 @@ class RecomputeEngine:
         min_effect = series.comparison.min_effect
         if min_effect is None:
             return None, "no min_effect configured — the power chip needs one (D5(b))"
-        if _needs_seed(method_cls):
-            return None, f"no power solve for resampling methods ({method_cls.name})"
+        if method_cls.requires_samples:
+            family = "resampling" if _needs_seed(method_cls) else "rank"
+            return None, f"no power solve for {family} methods ({method_cls.name})"
         if "calculate_mde" not in {spec.name for spec in method_cls.param_specs}:
             return None, f"method '{method_cls.name}' has no power/MDE capability"
         if None in (latest.value_1, latest.std_1, latest.size_1, latest.size_2):

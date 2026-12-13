@@ -1,0 +1,49 @@
+{
+  "alpha": 0.05,
+  "iterations": 20000,
+  "seed": 20261213,
+  "cells": [
+    {
+      "cell": "n=20/20 identical normal",
+      "fpr_mann_whitney": 0.0537,
+      "fpr_textbook_mwu": 0.05,
+      "se": 0.0015,
+      "negative_share": 0.51
+    },
+    {
+      "cell": "n=100/100 identical lognormal",
+      "fpr_mann_whitney": 0.0537,
+      "fpr_textbook_mwu": 0.0532,
+      "se": 0.0015,
+      "negative_share": 0.487
+    },
+    {
+      "cell": "n=50/50 sd 1 vs 3, same centre",
+      "fpr_mann_whitney": 0.0527,
+      "fpr_textbook_mwu": 0.0707,
+      "se": 0.0015,
+      "negative_share": 0.518
+    },
+    {
+      "cell": "n=30/120 sd 1 vs 3, same centre",
+      "fpr_mann_whitney": 0.0478,
+      "fpr_textbook_mwu": 0.0099,
+      "se": 0.0015,
+      "negative_share": 0.506
+    },
+    {
+      "cell": "n=120/30 sd 1 vs 3, same centre",
+      "fpr_mann_whitney": 0.0501,
+      "fpr_textbook_mwu": 0.1362,
+      "se": 0.0015,
+      "negative_share": 0.507
+    },
+    {
+      "cell": "n=200/200 rounded counts (ties)",
+      "fpr_mann_whitney": 0.051,
+      "fpr_textbook_mwu": 0.0506,
+      "se": 0.0015,
+      "negative_share": 0.492
+    }
+  ]
+}

@@ -24,7 +24,6 @@ import pytest
 from statsmodels.stats.proportion import proportions_ztest
 
 from abkit.stats.base import BaseMethod
-from abkit.stats.bootstrap import BaseBootstrapMethod
 from abkit.stats.exceptions import AbkitStatsWarning, SampleValidationError
 from abkit.stats.parametric import (
     CupedTTest,
@@ -56,7 +55,9 @@ METHOD_CLASSES: tuple[type[BaseMethod], ...] = tuple(
         (
             get_method_class(name)
             for name in available_methods()
-            if not issubclass(get_method_class(name), BaseBootstrapMethod)
+            # closed-form = has a sufficient-statistic path (m15 D3); the rank
+            # method is sample-only and has its own sweep in test_mann_whitney.py
+            if not get_method_class(name).requires_samples
         ),
         key=lambda cls: cls.name,
     )

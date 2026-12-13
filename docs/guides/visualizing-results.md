@@ -213,7 +213,7 @@ lives in the experiment YAML, not in `_ab_results`; the panel reports the
   config back
 - [`abk validate`](validate.md) — the A/A false-positive matrix that calibrates
   the peeking guard
-- [Compute methods](compute-methods.md) — what each of the 12 methods computes
+- [Compute methods](compute-methods.md) — what each of the 13 methods computes
   and its identity params
 - [Configuration & profiles](configuration.md) — where `internal_database` /
   `internal_schema` live

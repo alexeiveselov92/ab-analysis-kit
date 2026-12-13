@@ -9,7 +9,7 @@ cockpit, the A/A harness and notebook users from one math implementation.
 >>> result = method.compare_pair(Sample([...], name="control"), Sample([...], name="treatment"))
 """
 
-from abkit.stats import bootstrap, parametric  # noqa: F401  (register all methods)
+from abkit.stats import bootstrap, parametric, rank  # noqa: F401  (register all methods)
 from abkit.stats.accumulate import merge_joint_moments, merge_ratio_suffstats, merge_suffstats
 from abkit.stats.base import (
     BaseMethod,

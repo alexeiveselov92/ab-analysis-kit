@@ -5,7 +5,7 @@ Claude Code, Codex, Cursor, VS Code / Copilot, Gemini CLI, Claude Desktop and th
 rest. You connect one command, `abk mcp`, and the agent gets:
 
 - **The abkit guides for the version you have installed.** Every experiment and
-  metric field, the 12 methods, every `abk` command, plus step-by-step workflows:
+  metric field, the 13 methods, every `abk` command, plus step-by-step workflows:
   connect the warehouse, write a metric, design an experiment, size it, check a
   method on A/A, tune it, break a result down locally, report a bug. The agent
   reads them when it needs them, so they are never out of date: upgrade abkit and

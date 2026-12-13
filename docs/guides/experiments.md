@@ -330,12 +330,13 @@ not orphan the results series.
 ### Selecting a method
 
 `method.name` must be a registered method; `method.params` are that method's
-parameters. The twelve registered methods are:
+parameters. The thirteen registered methods are:
 
 | Family | Names |
 |---|---|
 | Parametric | `t-test`, `paired-t-test`, `z-test`, `cuped-t-test`, `paired-cuped-t-test`, `ratio-delta` |
 | Bootstrap | `bootstrap`, `paired-bootstrap`, `poisson-bootstrap`, `paired-poisson-bootstrap`, `post-normed-bootstrap`, `paired-post-normed-bootstrap` |
+| Rank | `mann-whitney` |
 
 Methods are plugins — nothing in the pipeline special-cases a method name. Each
 method's parameter schema (for example `test_type`, `calculate_mde`,
