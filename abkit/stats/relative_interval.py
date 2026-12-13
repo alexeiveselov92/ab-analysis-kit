@@ -58,6 +58,7 @@ import scipy.special as special
 from abkit.stats.effects import (
     H5_UNDEFINED_DENOMINATOR,
     H5_UNSTABLE,
+    STUDENT_DF_UNDEFINED_WARNING,
     STUDENT_DF_WARNING,
     BatchEffectResult,
     FloatArray,
@@ -69,6 +70,7 @@ from abkit.stats.effects import (
     relative_delta_effect_array,
     student_df_usable,
     student_quantiles,
+    student_too_few_units,
 )
 
 #: ``interval`` values this module dispatches on. They must stay exactly the
@@ -300,7 +302,7 @@ def relative_normal_test(
         result_warnings.append(H5_UNDEFINED_DENOMINATOR)
     elif not math.isfinite(mean_num / mean_den):
         result_warnings.append(H5_UNSTABLE)
-    elif df is not None and not bool(student_df_usable(df)):
+    elif student_too_few_units(df):
         result_warnings.append(STUDENT_DF_WARNING)
     elif not (
         math.isfinite(var_num)
@@ -309,6 +311,8 @@ def relative_normal_test(
         and math.isfinite(covariance)
     ):
         result_warnings.append(FIELLER_DEGENERATE_WARNING)
+    elif df is not None and not bool(student_df_usable(df)):
+        result_warnings.append(STUDENT_DF_UNDEFINED_WARNING)
     elif not math.isfinite(float(left[0])):
         bounded_shape = float(leading_coefficient(mean_den, var_den, critical)) > 0.0
         result_warnings.append(

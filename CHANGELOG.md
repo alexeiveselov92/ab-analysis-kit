@@ -37,6 +37,14 @@ number change).
   score it, no day state, no sequential mode; explore recomputes it from the
   cached units. ([statistics-changes §4.8](docs/specs/statistics-changes.md))
 
+### Fixed
+
+- **`reference: student` names the real cause of a NaN row.** A zero or undefined
+  arm variance made the Welch degrees of freedom NaN, and the row said "an arm has
+  fewer than two units" even when both arms had plenty; it now carries the same
+  sentence the normal reference gives (zero variance, a degenerate Fieller set,
+  H5). Only the warning text changes, never a number.
+
 ### Changed
 
 - **"Needs per-unit samples" is a declared capability, `requires_samples`**, not

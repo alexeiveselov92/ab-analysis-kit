@@ -244,3 +244,44 @@ def test_every_refusal_names_the_reference_and_keeps_the_old_wording_otherwise()
 
     assert "Student-t interval" in _sequential_skip_note(student)
     assert "asymmetric interval" in _sequential_skip_note(both)
+
+
+@pytest.mark.parametrize(
+    ("method", "params", "control", "treatment", "expected"),
+    [
+        (
+            "t-test",
+            {"test_type": "absolute"},
+            [3.0, 3.0, 3.0],
+            [3.0, 3.0, 3.0, 3.0],
+            "effect variance is zero",
+        ),
+        (
+            "t-test",
+            {"test_type": "relative", "interval": "fieller"},
+            [3.0, 3.0, 3.0],
+            [4.0, 4.0, 4.0, 4.0],
+            "relative interval undefined",
+        ),
+    ],
+)
+def test_undefined_variances_keep_their_own_sentence(method, params, control, treatment, expected):
+    """A NaN df that comes from undefined VARIANCES is not "an arm has fewer than
+    two units" (the m15 review's finding): both arms here have three or more, and
+    the student reading must name the same cause the normal one does."""
+    normal = create_method(method, params=params).from_samples(
+        Sample(control, name="control"), Sample(treatment, name="treatment")
+    )
+    student = create_method(method, params={**params, "reference": "student"}).from_samples(
+        Sample(control, name="control"), Sample(treatment, name="treatment")
+    )
+    assert any(expected in w for w in normal.warnings)
+    assert any(expected in w for w in student.warnings), student.warnings
+    assert STUDENT_DF_WARNING not in student.warnings
+    assert math.isnan(student.pvalue)
+
+
+def test_a_single_unit_arm_still_says_so():
+    method = create_method("t-test", params={"test_type": "absolute", "reference": "student"})
+    result = method.from_samples(Sample([1.0], name="c"), Sample([1.0, 2.0, 4.0], name="t"))
+    assert STUDENT_DF_WARNING in result.warnings

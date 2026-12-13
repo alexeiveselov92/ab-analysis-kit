@@ -119,6 +119,12 @@ STUDENT_DF_WARNING = (
     "Student-t degrees of freedom are undefined (an arm has fewer than two units); "
     "returning NaN test outputs"
 )
+#: The df is unusable for a reason the variance gate did not already name — kept
+#: apart from STUDENT_DF_WARNING, whose "fewer than two units" would be false here.
+STUDENT_DF_UNDEFINED_WARNING = (
+    "Student-t degrees of freedom are undefined (non-finite arm variances); "
+    "returning NaN test outputs"
+)
 
 
 def student_quantiles(alpha: float, df: Any) -> tuple[Any, Any]:
@@ -161,12 +167,18 @@ def welch_df(var_mean_1: Any, n_1: Any, var_mean_2: Any, n_2: Any) -> Any:
 
     ``v_i`` is arm i's variance OF THE MEAN. Products, never ``**``, so the scalar
     and the batch entry agree bit for bit (numpy's ``**`` is 1 ULP off libm).
+
+    An arm below two units answers exactly ``0`` — the one value that means "too
+    few units" to :func:`student_too_few_units` — rather than whatever ``v²/0``
+    happens to make. A NaN means the VARIANCES are undefined (both zero, or one
+    NaN), and the caller's variance gate names that cause instead.
     """
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         total = np.add(var_mean_1, var_mean_2)
         tail_1 = np.divide(np.multiply(var_mean_1, var_mean_1), np.subtract(n_1, 1.0))
         tail_2 = np.divide(np.multiply(var_mean_2, var_mean_2), np.subtract(n_2, 1.0))
         result = np.divide(np.multiply(total, total), np.add(tail_1, tail_2))
+        result = np.where(np.minimum(n_1, n_2) < 2, 0.0, result)
     return _scalar_or_array(result)
 
 
@@ -179,6 +191,12 @@ def student_df_usable(df: Any) -> Any:
     """Finite and positive — the only degrees of freedom a t quantile exists for."""
     with np.errstate(invalid="ignore"):
         return np.isfinite(df) & (np.asarray(df, dtype=np.float64) > 0.0)
+
+
+def student_too_few_units(df: float | None) -> bool:
+    """A finite ``df ≤ 0`` — what :func:`welch_df`/:func:`paired_df` answer for an
+    arm below two units, and the only case :data:`STUDENT_DF_WARNING` describes."""
+    return df is not None and math.isfinite(df) and df <= 0.0
 
 
 #: The two H5 refusals of the relative branch, as constants because the Fieller
@@ -272,10 +290,11 @@ def normal_test(estimate: EffectEstimate, alpha: float, df: float | None = None)
     pre-WP1 ``sps.norm`` path is pinned by ``test_normal_path_golden.py``.
     """
     result_warnings = list(estimate.warnings)
-    if df is not None and not bool(student_df_usable(df)):
+    if student_too_few_units(df):
         # Before the variance gate: an n = 1 arm's unbiased variance is inf/NaN,
         # and "the variance is non-finite" would send the reader to their data
-        # rather than to the arm that is too small to estimate one.
+        # rather than to the arm that is too small to estimate one. Any OTHER
+        # unusable df comes from undefined variances, which the gate below names.
         return _undefined_test(estimate, [*result_warnings, STUDENT_DF_WARNING])
     if not (math.isfinite(estimate.effect) and math.isfinite(estimate.var)) or estimate.var <= 0.0:
         if estimate.var == 0.0 and math.isfinite(estimate.effect):
@@ -304,6 +323,8 @@ def normal_test(estimate: EffectEstimate, alpha: float, df: float | None = None)
         )
 
     if df is not None:
+        if not bool(student_df_usable(df)):
+            return _undefined_test(estimate, [*result_warnings, STUDENT_DF_UNDEFINED_WARNING])
         return _student_test(estimate, alpha, float(df), result_warnings)
 
     scale = float(np.sqrt(estimate.var))
