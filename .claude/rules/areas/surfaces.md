@@ -457,8 +457,12 @@ paths:
   the row's own interval, and under a read-time scheme the two can differ, so the
   row's word reads `significant`. `correction.corrected` is "alpha below raw" for
   a compute-time scheme and "family > 1" for a read-time one (guardrails leave the
-  family under `guardrail_correction: none`). The range bar is scaled per row: the
-  metrics differ in unit and size, so it shows where zero sits, not magnitude.
+  family under `guardrail_correction: none`). `rangeBar(…, scale=null)` scales a
+  bar to itself (its range and zero) — the list and the results table, where the
+  metrics differ; a number shares one domain (one metric across experiments). The
+  first draft drew a sparkline per metric: at table size it showed nothing, and
+  the owner asked to drop it. The board entry carries `control`/`treatments` (the
+  config names) so the list can name the groups without a read.
 - **The false-alarm panel (Checks tab) reads `get_calibration` once per page**,
   on open rather than on the tab, because the tab's badge counts the metrics
   over budget. `reads.get_calibration` adds, per comparison, the D3-matched

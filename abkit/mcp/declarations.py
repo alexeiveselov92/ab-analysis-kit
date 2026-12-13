@@ -226,9 +226,8 @@ TOOLS: tuple[ToolDecl, ...] = (
         "pair, the latest cumulative look (values, users, effect, interval), the "
         "family decision at that look (`significant`), the verdict of a main metric "
         "or `regressed` for a safety one, how the level was corrected (scheme, raw "
-        "and planned alpha, family size) and a short `spark` of the effect over the "
-        "looks. Read this before `query_series`, which is one comparison's full "
-        "history." + _PROJECT,
+        "and planned alpha, family size or divisor). Read this before `query_series`, "
+        "which is one comparison's full history." + _PROJECT,
         True,
         "reader",
         BOTH,

@@ -737,8 +737,18 @@ class TestComparisonsSubList:
         entry = build_overview_boot_entries(ROOT, [(EXP_PATH, experiment)], project=PROJECT)[0]
 
         assert entry["comparisons"] == [
-            {"metric": "revenue", "is_main_metric": True, "is_guardrail": False, "test_type": "relative"},
-            {"metric": "signups", "is_main_metric": False, "is_guardrail": False, "test_type": "relative"},
+            {
+                "metric": "revenue",
+                "is_main_metric": True,
+                "is_guardrail": False,
+                "test_type": "relative",
+            },
+            {
+                "metric": "signups",
+                "is_main_metric": False,
+                "is_guardrail": False,
+                "test_type": "relative",
+            },
         ]
 
 
@@ -1014,7 +1024,16 @@ class TestBootEntries:
                 "start_ts": ms(datetime(2026, 1, 1)),
                 "horizon_ts": ms(datetime(2026, 1, 15)),
                 "main_metric": "revenue",
-                "comparisons": [{"metric": "revenue", "is_main_metric": True, "is_guardrail": False, "test_type": "relative"}],
+                "control": "control",
+                "treatments": ["treatment"],
+                "comparisons": [
+                    {
+                        "metric": "revenue",
+                        "is_main_metric": True,
+                        "is_guardrail": False,
+                        "test_type": "relative",
+                    }
+                ],
             }
         ]
 

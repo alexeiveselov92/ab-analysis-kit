@@ -803,9 +803,7 @@ def test_the_results_overview_is_every_metric_from_the_persisted_rows(world):
     [pair] = main["pairs"]
     assert pair["treatment"] == "treatment" and pair["verdict"] == verdict["verdict"]
     assert pair["effect"] == verdict["effect"] and pair["end_ts"] == verdict["end_ts"]
-    # the spark ends on the printed look and is capped
-    assert pair["spark"][-1][:2] == [pair["end_ts"], pair["effect"]]
-    assert 1 < len(pair["spark"]) <= reads.SPARK_POINTS and pair["looks"] >= len(pair["spark"])
+    assert pair["looks"] > 1 and pair["size_1"] and pair["size_2"]
     # two-tier Bonferroni with one other metric: nothing is divided
     assert main["correction"] == {
         "scheme": "bonferroni",

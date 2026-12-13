@@ -398,8 +398,9 @@ failed). The contract:
   one-metric picker unusable at 19 metrics): `get_results_overview` (MCP) / `GET
   …/experiments/{e}/results` — one `evaluate()` and one `composed_significance_by_row`
   for the whole page, each comparison's latest control-pair look, its verdict or
-  `regressed`, its correction and a ≤40-look spark. The full series is read only for
-  the metric a reader opens.
+  `regressed` and its correction. The full series is read only for the metric a
+  reader opens. No sparkline: at table size it showed nothing the opened chart does
+  not, and the range bar needed the room.
 - **The plan page answers as you type** (follow-up, after the owner found the first
   form "not obvious"): no Estimate button; the reply carries a per-comparison `curve`
   (`planning.plan.tradeoff_curve` — the run time at each `api_v1.PLAN_CURVE` stop,

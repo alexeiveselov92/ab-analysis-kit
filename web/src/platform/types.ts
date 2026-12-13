@@ -52,6 +52,9 @@ export interface Comparison {
 export interface Entry extends Omit<BootEntry, 'comparisons'> {
   owner?: string | null;
   description?: string | null;
+  /** the groups by their config names */
+  control?: string;
+  treatments?: string[];
   comparisons: Comparison[];
 }
 
@@ -149,8 +152,6 @@ export interface ResultsPair {
   mde?: number | null;
   /** a safety metric only: did it get worse */
   regressed?: boolean | null;
-  /** [end_ts, effect, left, right], at most 40 looks, the last one kept */
-  spark?: Array<[string, number | null, number | null, number | null]>;
 }
 
 export interface ResultsComparison {

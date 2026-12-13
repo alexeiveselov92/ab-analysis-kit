@@ -259,23 +259,6 @@ def query_series(
     )
 
 
-#: Looks one comparison's sparkline carries in ``get_results_overview``: enough
-#: to show the shape, few enough that twenty metrics stay one small reply.
-SPARK_POINTS = 40
-
-
-def _spark(series: list[dict], points: int = SPARK_POINTS) -> list[list[Any]]:
-    """``[end_ts, effect, left, right]`` at most *points* looks, evenly spaced, the
-    last look always kept (it is the number printed beside the line)."""
-    if len(series) > points:
-        step = (len(series) - 1) / (points - 1)
-        series = [series[round(i * step)] for i in range(points)]
-    return [
-        [row["end_ts"], row.get("effect"), row.get("left_bound"), row.get("right_bound")]
-        for row in series
-    ]
-
-
 def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
     """Every comparison of one experiment at a glance: each declared CONTROL pair's
     latest look, its decision and how that decision was corrected.
@@ -285,9 +268,9 @@ def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
     (values, sizes, effect, interval, the stored PER-ROW alpha), ``significant`` —
     the COMPOSED decision at that look (``readout.composed_significance_by_row``,
     the family rule the readout uses; ``null`` when the look is not informative) —
-    the readout's verdict for a main comparison, ``regressed`` for a safety one, and
-    a ``spark`` of at most :data:`SPARK_POINTS` looks. Nothing is computed here that
-    the readout does not compute itself.
+    the readout's verdict for a main comparison and ``regressed`` for a safety one.
+    Nothing is computed here that the readout does not compute itself; the day-by-day
+    history of one comparison is ``query_series``.
 
     ``correction`` says how each comparison's level was set: ``scheme`` (resolved
     experiment → project), ``raw_alpha``, the comparison's planned ``alpha`` and
@@ -389,7 +372,6 @@ def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
                         if comparison.is_guardrail
                         else None
                     ),
-                    "spark": _spark(series),
                 }
             )
         metric = handle.metrics.get(comparison.metric)

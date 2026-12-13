@@ -817,6 +817,9 @@ def build_overview_boot_entries(
                 "start_ts": _ms(experiment.start_instant()),
                 "horizon_ts": _ms(experiment.horizon_instant()),
                 "main_metric": main_metrics[0] if main_metrics else None,
+                # the groups by their config names: the list says who is compared
+                "control": experiment.control,
+                "treatments": list(experiment.treatments),
                 "comparisons": [
                     {
                         "metric": comparison.metric,

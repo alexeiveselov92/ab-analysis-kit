@@ -12,7 +12,7 @@ import {
   validateExperiment,
 } from '../actions';
 import type { Session } from '../api';
-import { rangeBar, seriesChart, sharedScale, sparkline } from '../charts';
+import { rangeBar, seriesChart, sharedScale } from '../charts';
 import { clear, h, hint, icon } from '../dom';
 import {
   type Judgement,
@@ -95,6 +95,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   // version the overview shows, and whether it lists every metric or the changed
   let openMetric: string | null = route.parts[1] === 'results' && route.parts[2] ? route.parts[2] : null;
   let resArm: string | null = null;
+  let chartArm: string | null = null;
   let resFilter: 'all' | 'moved' = 'all';
 
   const headHost = h('div');
@@ -159,7 +160,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     const meta = [
       ent.description,
       `${fmtDate(ent.start_ts)} → ${fmtDate(ent.horizon_ts)}${prog.over ? ', finished' : prog.text ? `, ${prog.text}` : ''}`,
-      decl ? `${decl.control} + ${decl.treatments.length} new version${decl.treatments.length === 1 ? '' : 's'}` : null,
+      decl ? groupsText(decl.control, decl.treatments) : null,
       ent.owner ? `owner ${ent.owner}` : null,
       r?.last_end_ts ? `data up to ${fmtWhen(r.last_end_ts)}` : null,
       ent.status && ent.status !== 'running' ? ent.status : null,
@@ -444,6 +445,16 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     };
   }
 
+  /** The groups the experiment splits users into, for headers and the strip. */
+  function groupsText(control: string, treatments: string[]): string {
+    return `${treatments.length + 1} groups: ${control} (baseline), ${treatments.join(', ')}`;
+  }
+
+  const rangeText = (p: ResultsPair, type: TestType): string =>
+    p.left_bound !== null && p.left_bound !== undefined && p.right_bound !== null && p.right_bound !== undefined
+      ? `${fmtEffect(p.left_bound, type)} … ${fmtEffect(p.right_bound, type)}`
+      : '';
+
   function resultsView(reply: ResultsReply): HTMLElement {
     const card = h('div', { class: 'p-card' });
     if (!reply.computed) {
@@ -451,56 +462,71 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       return card;
     }
     const treatments = reply.treatments;
-    if (!resArm || !treatments.includes(resArm)) {
-      const leader = row()?.leader;
-      resArm = leader && treatments.includes(leader) ? leader : treatments[0];
-    }
-    const arm = resArm;
-    const pick = (c: ResultsComparison): ResultsPair => c.pairs.find((p) => p.treatment === arm) ?? { treatment: arm, looks: 0 };
-    const words = new Map(reply.comparisons.map((c) => [c.metric, rowWord(c, pick(c))]));
-    const moved = reply.comparisons.filter((c) => words.get(c.metric)?.moved).length;
+    const multi = treatments.length > 1;
+    // two groups: the one new version; more: every version unless one is picked
+    if (!multi) resArm = treatments[0];
+    else if (resArm !== null && !treatments.includes(resArm)) resArm = null;
+    const arms = resArm ? [resArm] : treatments;
+    const pairOf = (c: ResultsComparison, t: string): ResultsPair => c.pairs.find((p) => p.treatment === t) ?? { treatment: t, looks: 0 };
+    const movedMetric = (c: ResultsComparison): boolean => arms.some((t) => rowWord(c, pairOf(c, t)).moved);
+    const moved = reply.comparisons.filter(movedMetric).length;
     const latest = reply.comparisons
       .flatMap((c) => c.pairs.map((p) => isoMs(p.end_ts ?? null)))
       .reduce<number | null>((a, b) => (b !== null && (a === null || b > a) ? b : a), null);
+    const split = decl?.expected_split ?? {};
+    const share = (g: string): string => (split[g] !== undefined ? ` · ${+(split[g] * 100).toFixed(1)}%` : '');
 
-    const head = h(
-      'div',
-      { class: 'p-card-head' },
+    card.appendChild(
       h(
         'div',
-        { style: 'flex:1;min-width:220px' },
-        h('h2', { class: 'p-h2' }, `Every metric: ${arm} vs ${reply.control}`),
+        { class: 'p-card-head' },
         h(
-          'p',
-          { class: 'p-sub' },
-          `${reply.comparisons.length} metrics, as of ${fmtDate(latest)}. Click a metric for its day-by-day chart and details.`,
+          'div',
+          { style: 'flex:1;min-width:220px' },
+          h('h2', { class: 'p-h2' }, `Every metric, against ${reply.control}`),
+          h('p', { class: 'p-sub' }, `${reply.comparisons.length} metrics, as of ${fmtDate(latest)}. Click a metric for its day-by-day chart and details.`),
+        ),
+        seg(
+          [
+            { id: 'all', label: `All ${reply.comparisons.length}` },
+            { id: 'moved', label: `Changed ${moved}` },
+          ],
+          resFilter,
+          (id) => { resFilter = id as 'all' | 'moved'; paintBody(); },
+          'Show',
         ),
       ),
-      treatments.length > 1
-        ? seg(treatments.map((t) => ({ id: t, label: t })), arm, (id) => { resArm = id; paintBody(); }, 'Version')
-        : null,
-      seg(
-        [
-          { id: 'all', label: `All ${reply.comparisons.length}` },
-          { id: 'moved', label: `Changed ${moved}` },
-        ],
-        resFilter,
-        (id) => { resFilter = id as 'all' | 'moved'; paintBody(); },
-        'Show',
+    );
+    // the groups, named as in the config; with several new versions they pick
+    // which ones the table compares to the baseline
+    card.appendChild(
+      h(
+        'div',
+        { class: 'p-res-groups' },
+        h('span', { class: 'p-res-groups-label' }, `${treatments.length + 1} groups`, hint('The groups users are split into, by their names in the config. Every change below is a new version against the baseline.')),
+        h('span', { class: 'p-res-arm p-res-arm-base' }, h('b', null, reply.control), ` baseline${share(reply.control)}`),
+        multi
+          ? seg(
+              [{ id: '__all', label: 'All new versions' }, ...treatments.map((t) => ({ id: t, label: `${t}${share(t)}` }))],
+              resArm ?? '__all',
+              (id) => { resArm = id === '__all' ? null : id; paintBody(); },
+              'Compare',
+            )
+          : h('span', { class: 'p-res-arm' }, h('b', null, treatments[0]), ` new version${share(treatments[0])}`),
       ),
     );
-    card.appendChild(head);
 
     const groups: Array<{ role: ResultsComparison['role']; title: string; help: string }> = [
       { role: 'main', title: 'Main metric', help: 'Decides the experiment.' },
       { role: 'guardrail', title: 'Safety metrics', help: 'Must not get worse, whatever the main metric does.' },
       { role: 'secondary', title: 'Other metrics', help: 'Context for the decision, not the decision.' },
     ];
+    const versionCol = arms.length > 1;
+    const COLS = versionCol ? 7 : 6;
     const tbody = h('tbody');
-    const COLS = 7;
     let shown = 0;
     for (const g of groups) {
-      const members = reply.comparisons.filter((c) => c.role === g.role && (resFilter === 'all' || words.get(c.metric)?.moved));
+      const members = reply.comparisons.filter((c) => c.role === g.role && (resFilter === 'all' || movedMetric(c)));
       if (members.length === 0) continue;
       tbody.appendChild(
         h(
@@ -511,50 +537,61 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       );
       for (const c of members) {
         shown += 1;
-        const p = pick(c);
-        const w = words.get(c.metric) as { word: string; tone: Tone };
-        const tone: Tone = c.role === 'main' ? w.tone : w.tone === 'win' || w.tone === 'lose' ? w.tone : 'flat';
         const level = levelText(c);
         const isOpen = openMetric === c.metric;
-        const scale = sharedScale([p.left_bound, p.right_bound, p.effect]);
-        const tr = h(
-          'tr',
-          {
-            class: isOpen ? 'p-res-row p-open' : 'p-res-row',
-            'data-metric': c.metric,
-            'aria-expanded': isOpen ? 'true' : 'false',
-            onclick: () => {
-              openMetric = isOpen ? null : c.metric;
-              history.replaceState(
-                null,
-                '',
-                `${window.location.pathname}${window.location.search}${openMetric ? link('e', name, 'results', openMetric) : link('e', name, 'results')}`,
-              );
-              paintBody();
-            },
-          },
-          h(
-            'td',
+        const toggle = (): void => {
+          openMetric = isOpen ? null : c.metric;
+          history.replaceState(
             null,
-            h('div', { class: 'p-res-name' }, h('span', { class: 'p-res-caret', 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'), c.metric),
-            h('div', { class: 'p-res-meta', title: `${c.method} · significance level ${level.long}` }, `${c.method} · ${level.short}`),
-          ),
-          h('td', { class: 'p-mono p-num p-hide-phone', 'data-label': reply.control }, p.looks ? fmtValue(p.value_1, c.metric_type) : '—'),
-          h('td', { class: 'p-mono p-num p-hide-phone', 'data-label': arm }, p.looks ? fmtValue(p.value_2, c.metric_type) : '—'),
-          h('td', { class: `p-mono p-num p-fg-${tone}`, 'data-label': 'Change' }, p.looks ? fmtEffect(p.effect ?? null, c.test_type) : '—'),
-          h(
-            'td',
-            { class: 'p-hide-phone', title: p.looks ? `likely ${fmtRange(p.left_bound ?? null, p.right_bound ?? null, c.test_type)}` : '' },
-            p.looks ? rangeBar(p.effect ?? null, p.left_bound ?? null, p.right_bound ?? null, scale, tone, 140) : null,
-          ),
-          h(
-            'td',
-            { 'data-label': 'Over time' },
-            p.spark && p.spark.length ? sparkline(p.spark, tone, 96, 28, `${c.metric}: the change look by look`) : null,
-          ),
-          h('td', { 'data-label': 'Result' }, chip(w.word, w.tone)),
-        );
-        tbody.appendChild(tr);
+            '',
+            `${window.location.pathname}${window.location.search}${openMetric ? link('e', name, 'results', openMetric) : link('e', name, 'results')}`,
+          );
+          paintBody();
+        };
+        const base = c.pairs.find((p) => p.looks);
+        arms.forEach((t, i) => {
+          const p = pairOf(c, t);
+          const w = rowWord(c, p);
+          const tone: Tone = c.role === 'main' ? w.tone : w.tone === 'win' || w.tone === 'lose' ? w.tone : 'flat';
+          const first = i === 0;
+          const span = { rowspan: arms.length > 1 ? arms.length : null };
+          const tr = h(
+            'tr',
+            {
+              class: `p-res-row${isOpen ? ' p-open' : ''}${first ? '' : ' p-res-more'}`,
+              'data-metric': c.metric,
+              'data-version': t,
+              'aria-expanded': isOpen ? 'true' : 'false',
+              onclick: toggle,
+            },
+            first
+              ? h(
+                  'td',
+                  { ...span, class: 'p-res-namecell' },
+                  h('div', { class: 'p-res-name' }, h('span', { class: 'p-res-caret', 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'), c.metric),
+                  h('div', { class: 'p-res-meta', title: `${c.method} · significance level ${level.long}` }, `${c.method} · ${level.short}`),
+                )
+              : null,
+            first
+              ? h('td', { ...span, class: 'p-mono p-num p-hide-phone', 'data-label': reply.control }, base ? fmtValue(base.value_1, c.metric_type) : '—')
+              : null,
+            versionCol ? h('td', { class: 'p-res-ver', 'data-label': 'Version' }, h('span', { class: 'p-res-arm' }, t)) : null,
+            h('td', { class: 'p-mono p-num p-hide-phone', 'data-label': t }, p.looks ? fmtValue(p.value_2, c.metric_type) : '—'),
+            h(
+              'td',
+              { class: 'p-num', 'data-label': 'Change' },
+              h('div', { class: `p-mono p-res-change p-fg-${tone}` }, p.looks ? fmtEffect(p.effect ?? null, c.test_type) : '—'),
+              p.looks ? h('div', { class: 'p-mono p-res-range' }, rangeText(p, c.test_type)) : null,
+            ),
+            h(
+              'td',
+              { class: 'p-res-barcell', 'data-label': 'Likely range', title: p.looks ? `likely ${fmtRange(p.left_bound ?? null, p.right_bound ?? null, c.test_type)}` : '' },
+              p.looks ? rangeBar(p.effect ?? null, p.left_bound ?? null, p.right_bound ?? null, null, tone, 150) : null,
+            ),
+            h('td', { 'data-label': 'Result' }, chip(w.word, w.tone)),
+          );
+          tbody.appendChild(tr);
+        });
         if (isOpen) tbody.appendChild(h('tr', { class: 'p-res-detail' }, h('td', { colspan: COLS }, metricDetail(reply, c))));
       }
     }
@@ -575,11 +612,16 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               'tr',
               null,
               h('th', null, 'Metric ', hint('The method and the significance level each metric is judged at. With many metrics, the level is corrected (÷ or a family rule) so that some will not look changed by chance.')),
-              h('th', { class: 'p-num p-hide-phone' }, reply.control),
-              h('th', { class: 'p-num p-hide-phone' }, arm),
-              h('th', { class: 'p-num' }, 'Change'),
-              h('th', { class: 'p-hide-phone' }, 'Likely range ', hint('Where the true change most likely is. If it crosses the dashed zero line, no difference is ruled out.')),
-              h('th', null, 'Over time ', hint('The change look by look, from the start. It settles as users arrive.')),
+              h('th', { class: 'p-num p-hide-phone' }, reply.control, h('div', { class: 'p-res-th-sub' }, 'baseline')),
+              versionCol ? h('th', null, 'Version') : null,
+              h('th', { class: 'p-num p-hide-phone' }, versionCol ? 'Value' : arms[0], h('div', { class: 'p-res-th-sub' }, versionCol ? 'new version' : 'new version')),
+              h('th', { class: 'p-num' }, 'Change', h('div', { class: 'p-res-th-sub' }, 'likely range')),
+              h(
+                'th',
+                { class: 'p-hide-phone' },
+                'Range vs 0 ',
+                hint('The dot is the best estimate, the line with caps the likely range, the vertical rule zero. Coloured when the range clears zero; grey when “no difference” is still possible. Each bar is scaled to itself.'),
+              ),
               h('th', null, 'Result'),
             ),
           ),
@@ -670,14 +712,27 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       ),
     );
     // day by day, for the version the overview shows
-    const arm = resArm ?? reply.treatments[0];
+    // the version the table is narrowed to, else the one picked here (the leader first)
+    if (resArm) chartArm = resArm;
+    if (!chartArm || !reply.treatments.includes(chartArm)) {
+      const leader = row()?.leader;
+      chartArm = leader && reply.treatments.includes(leader) ? leader : reply.treatments[0];
+    }
+    const arm = chartArm;
     const pair = c.pairs.find((p) => p.treatment === arm);
     const chartHost = h('div', { class: 'p-res-chart' }, loading());
     box.appendChild(
       h(
         'div',
         { class: 'p-res-sub' },
-        h('h3', { class: 'p-res-h3' }, `Day by day: ${arm} vs ${reply.control}`),
+        h(
+          'div',
+          { class: 'p-res-subhead' },
+          h('h3', { class: 'p-res-h3' }, `Day by day: ${arm} vs ${reply.control}`),
+          reply.treatments.length > 1 && !resArm
+            ? seg(reply.treatments.map((t) => ({ id: t, label: t })), arm, (id) => { chartArm = id; paintBody(); }, 'Version on the chart')
+            : null,
+        ),
         h('p', { class: 'p-sub' }, 'Each point uses all data up to that day. The band narrows as users arrive; once it stays clear of 0, the answer stops changing.'),
         chartHost,
       ),
