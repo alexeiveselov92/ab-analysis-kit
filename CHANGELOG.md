@@ -13,6 +13,14 @@ number change).
 
 ## [Unreleased]
 
+### Changed
+
+- **The website's A/A tile shows a measured matrix.** It carried invented
+  false-positive rates in a methods × sample-size grid no abkit surface draws; it
+  now shows the worked `abk validate` matrix from the validate guide, in the
+  report's own columns (one look, peeking, CI coverage, verdict), and a docs test
+  keeps the two in step.
+
 ## [0.14.0] - 2026-12-13
 
 M15 — new methods. Every addition is opt-in and a new identity; no default and

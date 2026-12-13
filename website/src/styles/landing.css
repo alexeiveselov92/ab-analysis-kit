@@ -1178,10 +1178,16 @@ a.badge:hover {
   min-width: 0;
 }
 .validate-stats {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 22px;
-  flex-wrap: wrap;
   margin-top: 26px;
+}
+@media (max-width: 560px) {
+  .validate-stats {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
 }
 .vstat-v {
   font-size: 28px;
@@ -1217,8 +1223,8 @@ a.badge:hover {
 }
 .aa-matrix {
   display: grid;
-  grid-template-columns: 62px repeat(5, 1fr);
-  gap: 5px;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  gap: 8px 8px;
   align-items: center;
 }
 .aa-colhead {
@@ -1227,14 +1233,51 @@ a.badge:hover {
   color: var(--subtle);
   text-align: center;
 }
+.aa-colhead.aa-left {
+  text-align: left;
+}
 .aa-rowhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.aa-method {
+  font-weight: 400;
   color: var(--muted);
+}
+.aa-verdict {
+  flex-basis: 100%;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.aa-v-good {
+  color: var(--win);
+}
+.aa-v-warn {
+  color: var(--inconclusive);
+}
+.aa-v-bad {
+  color: var(--lose);
+}
+.aa-num {
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted);
+}
+.aa-num-over {
+  color: var(--ink);
+  font-weight: 700;
 }
 .aa-cell {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--on-color);
   text-align: center;
@@ -1262,6 +1305,14 @@ a.badge:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.aa-legend .aa-source {
+  margin-left: auto;
+  color: var(--subtle);
+}
+.aa-source a {
+  color: inherit;
+  text-decoration: underline;
 }
 .aa-sw-good,
 .aa-sw-warn,

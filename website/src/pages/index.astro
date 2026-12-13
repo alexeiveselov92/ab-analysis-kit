@@ -182,16 +182,16 @@ const verdictCards = [
   { cls: 'srm', badge: 'SRM', effect: '⚠', desc: 'Split ratio failed the χ² gate. Results withheld, row flagged.' },
 ];
 
-// A/A false-positive matrix (methods × sample sizes) — observed α vs the 5% budget
-const aaCols = ['1k', '5k', '20k', '50k', 'peek'];
+// The A/A matrix `abk validate` measured on the synthetic fixture — the worked
+// example in docs/guides/validate.md (α 5%, budget α × 1.5 = 7.5%, 14 daily looks).
+// Real numbers in the real report's shape: keep them in step with that table.
+const aaBudget = 0.075;
 const aaRows = [
-  { name: 't-test', vals: [0.061, 0.052, 0.049, 0.048, 0.183] },
-  { name: 'z-test', vals: [0.058, 0.051, 0.05, 0.049, 0.176] },
-  { name: 'CUPED', vals: [0.064, 0.053, 0.05, 0.049, 0.181] },
-  { name: 'bootstrap', vals: [0.072, 0.055, 0.051, 0.05, 0.191] },
-  { name: 'ratio', vals: [0.069, 0.056, 0.052, 0.05, 0.188] },
+  { metric: 'arpu', method: 't-test', fpr: 0.053, peek: 0.086, coverage: 0.95, verdict: 'calibrated', tone: 'good' },
+  { metric: 'conversion', method: 'z-test', fpr: 0.424, peek: 0.435, coverage: 0.55, verdict: 'do not use', tone: 'bad' },
+  { metric: 'ctr', method: 'ratio-delta', fpr: 0.048, peek: 0.127, coverage: 0.95, verdict: 'peeking breaks it', tone: 'warn' },
 ];
-const aaBand = (v: number) => (v <= 0.055 ? 'good' : v <= 0.09 ? 'warn' : 'bad');
+const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
 const features = [
   { tag: '// declarative', title: 'YAML + SQL', desc: 'Experiments & reusable metrics — no analysis code to maintain.' },
@@ -561,34 +561,40 @@ const features = [
             nominal 5% you assumed.
           </p>
           <div class="validate-stats">
-            <div class="vstat"><div class="vstat-v verdict-win">4.8%</div><div class="vstat-k">fixed-horizon α</div></div>
-            <div class="vstat"><div class="vstat-v verdict-inconclusive">18.3%</div><div class="vstat-k">naïve daily-peek α</div></div>
-            <div class="vstat"><div class="vstat-v verdict-win">5.1%</div><div class="vstat-k">sequential α</div></div>
+            <div class="vstat"><div class="vstat-v verdict-win">5.3%</div><div class="vstat-k">t-test · revenue per user</div></div>
+            <div class="vstat"><div class="vstat-v verdict-lose">42.4%</div><div class="vstat-k">z-test · conversion with repeat visits</div></div>
+            <div class="vstat"><div class="vstat-v verdict-inconclusive">12.7%</div><div class="vstat-k">a calibrated method, peeked daily</div></div>
           </div>
         </div>
         <div class="aa-card">
           <div class="aa-head">
-            <span class="aa-title">A/A false-positive matrix</span>
-            <span class="aa-note">observed α vs 5% budget</span>
+            <span class="aa-title">abk validate — A/A matrix</span>
+            <span class="aa-note">false positives · α 5% · budget 7.5%</span>
           </div>
           <div class="aa-matrix">
-            <span class="aa-corner"></span>
-            {aaCols.map((c) => <span class="aa-colhead">{c}</span>)}
+            <span class="aa-colhead aa-left">metric · method</span>
+            <span class="aa-colhead">one look</span>
+            <span class="aa-colhead">peeking</span>
+            <span class="aa-colhead">CI coverage</span>
             {
               aaRows.map((r) => (
                 <Fragment>
-                  <span class="aa-rowhead">{r.name}</span>
-                  {r.vals.map((v) => (
-                    <span class={`aa-cell aa-${aaBand(v)}`}>{v.toFixed(3)}</span>
-                  ))}
+                  <span class="aa-rowhead">
+                    {r.metric}
+                    <span class="aa-method">{r.method}</span>
+                    <span class={`aa-verdict aa-v-${r.tone}`}>{r.verdict}</span>
+                  </span>
+                  <span class={`aa-cell aa-${r.fpr <= aaBudget ? 'good' : 'bad'}`}>{aaPct(r.fpr)}</span>
+                  <span class={`aa-num${r.peek > aaBudget ? ' aa-num-over' : ''}`}>{aaPct(r.peek)}</span>
+                  <span class={`aa-num${r.coverage < 0.9 ? ' aa-num-over' : ''}`}>{aaPct(r.coverage)}</span>
                 </Fragment>
               ))
             }
           </div>
           <div class="aa-legend">
             <span><i class="sw aa-sw-good"></i>within budget</span>
-            <span><i class="sw aa-sw-warn"></i>elevated</span>
             <span><i class="sw aa-sw-bad"></i>over budget</span>
+            <span class="aa-source">measured on the synthetic fixture · <a href="/guides/validate/">how to read it</a></span>
           </div>
         </div>
       </div>
