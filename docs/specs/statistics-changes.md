@@ -744,6 +744,52 @@ module asking it. Before, a seedless sample-only method would have been treated 
 closed-form by all of them. No existing method's routing moved (every seeded method
 is sample-only — asserted).
 
+### 4.9 The BCa interval — measured and NOT shipped (M15 MTH-3)
+
+**What was proposed (D5).** `ci: percentile | bca` on the four bootstrap mean
+methods: Efron's bias-corrected and accelerated interval, `z0` from the
+replicates (ties half), the acceleration from the closed-form leave-one-out
+jackknife (the multi-sample formula `scipy.stats.bootstrap(method="BCa")`
+uses), the p-value as the BCa interval inverted at 0. It was built and its
+pieces checked — the acceleration against an explicit jackknife at rel-1e-9,
+the adjusted levels against scipy's own `_bca_interval` on identical replicates
+at 2e-16, the closed-form p-value against a bisection over α — and then
+measured, and the measurement refused it.
+
+**A/A** ([docs/research/2026-12-m15-methods-aa/](../research/2026-12-m15-methods-aa/REPORT.md),
+4 000 nulls a cell, 1 000 replicates, α = 0.05, σ ≈ 0.0034; both intervals read
+off the SAME replicates of each draw):
+
+| Cell | percentile (default) | BCa | BCa false positives with `a` on the estimate's side |
+|---|---|---|---|
+| 30/30 identical normal | 0.053 | 0.056 | 0.53 |
+| 20/20 lognormal σ = 1.0 | 0.085 | **0.129** | 0.98 |
+| 40/40 lognormal σ = 1.5 | 0.076 | **0.149** | 1.00 |
+| 200/200 lognormal σ = 1.5 | 0.077 | **0.131** | 1.00 |
+| 40/40 lognormal σ = 1.5, relative | 0.086 | **0.122** | 0.90 |
+
+**Why.** BCa corrects the skew of ONE estimator's sampling distribution. The
+quantity abkit tests is a DIFFERENCE between two arms, and under the null the
+two arms are the same distribution, so the difference is symmetric and its true
+acceleration is zero. The jackknife estimate of it is not: on a heavy-tailed
+metric it is dominated by the single largest unit, `U³`, in whichever arm holds
+it — the same unit that pulled that arm's mean, and so the estimate, toward
+its own side. `a` and `θ̂` therefore move together, and BCa shifts the interval
+AWAY from zero exactly when chance already put the estimate there (98–100% of
+its false positives on skewed cells). The percentile interval's own excess
+(7.6–8.6%) is the default's known small-sample behaviour on whale data; the
+option that was supposed to fix it doubles it. The sign column stays near 0.5
+for both — the error is symmetric, so STAT-2's column cannot see it and only
+the FPR does.
+
+**Decision.** No `ci` param ships; D5 is withdrawn with this measurement as the
+record (the D7 shape). What the skewed small-sample case gets instead is
+already in the product: `reference: student` (§4.7) for means, `mann-whitney`
+(§4.8) when the question is the typical unit, and `abk validate` to measure
+the default on the metric's own data. A future interval for skewed differences
+(a studentized bootstrap, or a one-sample BCa of a genuinely one-sample
+statistic) must clear this same table before it is offered.
+
 ## 5. CUPED covariate window — DECIDED: fixed lookback (2026-07)
 
 The legacy CUPED covariate uses a **growing** symmetric pre-window. The choice was

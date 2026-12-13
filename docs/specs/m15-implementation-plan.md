@@ -77,7 +77,7 @@ default moves, so no published series moves.
 | MTH-0 | This plan | — |
 | MTH-1 ✅ | `reference: student` (D1, D2): `df` through the four kernels, the five methods, batch parity, the planner note | as built §2 |
 | MTH-2 ✅ | `requires_samples` (D3) + `mann-whitney` (D4) | as built §2 |
-| MTH-3 | `ci: bca` (D5) | — |
+| MTH-3 ✅ | `ci: bca` (D5) — **measured and withdrawn**: BCa doubles the false positives on skewed data | as built §2 |
 | MTH-4 | The cluster diagnosis + the CR0 equivalence (D6) | — |
 | MTH-5 | The exit gate: the `v0.13.1` compatibility capture, the A/A artifact (D9, D7's measurement), the docs | — |
 
@@ -138,3 +138,19 @@ Authoritative record: [statistics-changes.md §4.8](statistics-changes.md). Delt
    "measure it with `abk validate --inject-effect`", which cannot score a
    sample-only method. The sentence is pinned by the plan golden; correcting it is
    its own change.
+
+### MTH-3 — `ci: bca`: measured, not shipped
+
+Authoritative record: [statistics-changes.md §4.9](statistics-changes.md).
+
+1. **D5 is withdrawn by D9's own instrument.** The interval was built to the
+   design and checked piece by piece against independent references (an explicit
+   jackknife, scipy's `_bca_interval`, a bisection over α for the inverted
+   p-value) — and on skewed A/A data it read 12–15% false positives at α = 0.05
+   against the percentile default's 8%.
+2. **The cause is structural, not a defect of the build**: under the null the
+   difference of two identical arms has zero true acceleration, and the jackknife
+   estimate is dominated by the same extreme unit that moved the estimate, so the
+   two co-move (98–100% of BCa's false positives on skewed cells).
+3. **Nothing ships** — no param, no code path, no CHANGELOG entry. The A/A
+   script is self-contained so the record stays re-runnable without the code.

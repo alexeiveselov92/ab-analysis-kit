@@ -1,0 +1,54 @@
+{
+  "alpha": 0.05,
+  "iterations": 4000,
+  "n_samples": 1000,
+  "seed": 20261213,
+  "fpr_standard_error": 0.0034,
+  "cells": [
+    {
+      "cell": "normal n=30",
+      "fpr_percentile": 0.0532,
+      "fpr_bca": 0.0558,
+      "negative_share_percentile": 0.465,
+      "negative_share_bca": 0.48,
+      "bca_fp_with_acceleration_on_the_estimate_side": 0.529,
+      "bca_undefined": 0
+    },
+    {
+      "cell": "lognormal \u03c3=1.0 n=20",
+      "fpr_percentile": 0.0853,
+      "fpr_bca": 0.1285,
+      "negative_share_percentile": 0.449,
+      "negative_share_bca": 0.473,
+      "bca_fp_with_acceleration_on_the_estimate_side": 0.981,
+      "bca_undefined": 0
+    },
+    {
+      "cell": "lognormal \u03c3=1.5 n=40",
+      "fpr_percentile": 0.0755,
+      "fpr_bca": 0.149,
+      "negative_share_percentile": 0.48,
+      "negative_share_bca": 0.508,
+      "bca_fp_with_acceleration_on_the_estimate_side": 1.0,
+      "bca_undefined": 0
+    },
+    {
+      "cell": "lognormal \u03c3=1.5 n=200",
+      "fpr_percentile": 0.0772,
+      "fpr_bca": 0.1305,
+      "negative_share_percentile": 0.479,
+      "negative_share_bca": 0.477,
+      "bca_fp_with_acceleration_on_the_estimate_side": 0.996,
+      "bca_undefined": 0
+    },
+    {
+      "cell": "lognormal \u03c3=1.5 n=40, relative",
+      "fpr_percentile": 0.0855,
+      "fpr_bca": 0.1217,
+      "negative_share_percentile": 0.477,
+      "negative_share_bca": 0.554,
+      "bca_fp_with_acceleration_on_the_estimate_side": 0.903,
+      "bca_undefined": 0
+    }
+  ]
+}

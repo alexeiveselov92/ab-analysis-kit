@@ -546,3 +546,12 @@ paths:
   `exact` point).
 - **The A/A artifact** is `docs/research/2026-12-m15-methods-aa/aa_mann_whitney.py`
   (pure-python loop, ~2 min at 20 000 a cell; run it under `ulimit -v`).
+
+### M15 MTH-3 fact an assistant must know (BCa was measured and refused)
+
+- **Do not re-propose BCa for a two-arm difference without beating
+  `aa_bca.py`'s table.** Built, matched scipy at 2e-16, and read 12–15% FPR at
+  α = 0.05 on skewed nulls (percentile: 8%): the null difference has zero true
+  acceleration, and the jackknife estimate is set by the same extreme unit that
+  moved `θ̂`, so the correction pushes away from zero. The sign column cannot
+  see it (symmetric error); only the FPR does.

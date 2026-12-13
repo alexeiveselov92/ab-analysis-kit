@@ -268,6 +268,17 @@ mean-only; it is cheaper than `bootstrap` at very large N.
 `post-normed-bootstrap` divides out a covariate ratio for variance reduction (the
 bootstrap analogue of CUPED) and requires a covariate on the metric.
 
+### Why there is no BCa interval
+
+A bias-corrected and accelerated (BCa) interval was built for the bootstrap mean
+methods in `0.14.0`'s development and withdrawn before release: on skewed A/A
+data it raised false positives from about 8% (the percentile default) to 12–15%
+at α = 0.05. Its acceleration is driven by the largest user in either arm — the
+same user who pulled the estimate away from zero — so it pushes the interval
+further the same way. For small or skewed arms use `reference: student` on a mean
+method, `mann-whitney` for the typical user, and `abk validate` to measure the
+method on your own metric (statistics-changes §4.9).
+
 ### Bootstrap results are deterministic
 
 `seed` is **identity-excluded**: two runs at the same config produce
