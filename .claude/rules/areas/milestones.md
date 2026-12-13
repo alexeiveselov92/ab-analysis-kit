@@ -14,7 +14,7 @@ paths:
 
 The status line it carried at the move:
 
-**Status:** M1–M14, M17 and M18 shipped; latest on PyPI: `0.13.1` (`maturity_days` + the traffic check after launch; `0.13.0` = audiences for planning + the traffic forecast; `0.12.0` = the web redesign + the agent guides over MCP; M18 — the readout in the warehouse: `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`, the readout's inputs in `_ab_experiments`; M17 — app integration, the hosted backend + MCP — shipped in three cuts, `0.10.0` the read-only doors + the local exploratory path, `0.10.1` hosted writes, `local` config proposals, the web and the bounded render, `0.10.2` APP-6's `pr` half + the APP-9 exit gate; M14 = the multi-arm decision layer was `0.9.0`); BOTH `0.6.x` interstitials closed (PLAN-1/PLAN-2 in `0.6.1`/`0.6.2`, UI-1 + UI-2 + PERF-1 in `0.6.4`); **next: M15 (new methods) → `0.14.0`, then M16 (owned randomization) → `0.15.0`**
+**Status:** M1–M15, M17 and M18 shipped; latest on PyPI: `0.14.0` (M15 — `reference: student`, `mann-whitney`, the clustered-fraction warning; `0.13.1` = `maturity_days` + the traffic check after launch; `0.13.0` = audiences for planning + the traffic forecast; `0.12.0` = the web redesign + the agent guides over MCP; M18 — the readout in the warehouse: `_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`, the readout's inputs in `_ab_experiments`; M17 — app integration, the hosted backend + MCP — shipped in three cuts, `0.10.0` the read-only doors + the local exploratory path, `0.10.1` hosted writes, `local` config proposals, the web and the bounded render, `0.10.2` APP-6's `pr` half + the APP-9 exit gate; M14 = the multi-arm decision layer was `0.9.0`); BOTH `0.6.x` interstitials closed (PLAN-1/PLAN-2 in `0.6.1`/`0.6.2`, UI-1 + UI-2 + PERF-1 in `0.6.4`); **next: M16 (owned randomization) → `0.15.0`**
 
 **Done — M1, the pure statistical core** (`abkit.stats`, importable standalone;
 see [ROADMAP.md](../../../ROADMAP.md) for the deferred-cleanup list): data model with the
@@ -280,7 +280,9 @@ against HEAD). Record:
 [m13-implementation-plan.md](../../../docs/specs/m13-implementation-plan.md).
 **Released as `0.8.0`** — tagged and published to PyPI.
 
-**Next — M15 → `0.14.0` and M16 → `0.15.0`** (M17 closed as `0.10.0`–`0.10.2`, M18 as `0.11.0`, the web + agent-guides interstitial as `0.12.0`, audiences + the traffic forecast as `0.13.0` (+ its follow-ups as `0.13.1`); track approved 2026-07-18; reordered 2026-11-29 — M17, the hosted backend + MCP after detectkit's RFC 0001, goes first, input in [ROADMAP.md](../../../ROADMAP.md) §M17). The `0.6.x` **PLAN-1/PLAN-2** interstitial is
+**Done — M15, new methods → `0.14.0`**: `reference: student` (Welch on the five mean methods), `requires_samples` + `mann-whitney` (Brunner–Munzel, Cliff's δ), BCa measured and withdrawn, the clustered-fraction warning + `ratio-delta` = CR0, and the exit gate against a real `v0.13.1` capture. No `ALGORITHM_VERSION` moved; every addition is opt-in. Record: [m15-implementation-plan.md](../../../docs/specs/m15-implementation-plan.md).
+
+**Next — M16 → `0.15.0`** (M15 closed as `0.14.0`; M17 closed as `0.10.0`–`0.10.2`, M18 as `0.11.0`, the web + agent-guides interstitial as `0.12.0`, audiences + the traffic forecast as `0.13.0` (+ its follow-ups as `0.13.1`); track approved 2026-07-18; reordered 2026-11-29 — M17, the hosted backend + MCP after detectkit's RFC 0001, goes first, input in [ROADMAP.md](../../../ROADMAP.md) §M17). The `0.6.x` **PLAN-1/PLAN-2** interstitial is
 closed (released as `0.6.1`/`0.6.2`); the second `0.6.x` interstitial —
 **UI-1/UI-2/PERF-1**, added 2026-08-02 — is closed too: **UI-1** (CRUD
 YAML editing in `abk dashboard`, `abkit/tuning/config_files.py` — validate both

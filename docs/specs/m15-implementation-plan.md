@@ -1,6 +1,8 @@
 # M15 Implementation Plan — new methods → `0.14.0`
 
-> **STATUS: 📐 designed 2026-12-13 (MTH-0).** Inputs: the contour in
+> **STATUS: ✅ shipped as `0.14.0` (2026-12-13)** — MTH-1, MTH-2, MTH-4, MTH-5
+> merged; MTH-3 (BCa) measured and withdrawn. An implementation record now.
+> Designed 2026-12-13 (MTH-0). Inputs: the contour in
 > [ROADMAP.md](../../ROADMAP.md) §M15, the stats-core review
 > ([B5/B7/B8/C2](../research/2026-07-multi-arm-and-stats-core/stats-core-review.md)),
 > [statistics-changes.md §4](statistics-changes.md) (the v2 list) and a code pass

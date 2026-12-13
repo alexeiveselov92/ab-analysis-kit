@@ -11,8 +11,8 @@ stabilization chart), writes them to a clean warehouse table any BI can read, an
 gives you a local cockpit to tune the analysis and a harness to prove your method is
 actually calibrated.
 
-> **Status: `0.13.1` (Alpha) — the latest on PyPI**
-> (milestones **M1–M14**, **M17, app integration** and **M18, the readout in
+> **Status: `0.14.0` (Alpha) — the latest on PyPI**
+> (milestones **M1–M15**, **M17, app integration** and **M18, the readout in
 > the warehouse** shipped:
 > `abk mcp` serves your project to an AI agent over MCP, `abk serve` hosts it
 > read-only behind a gateway, and `abk export` + `abkit.local` let an analyst or an
@@ -32,6 +32,9 @@ before launch, and a traffic forecast for people the history does not have yet
 (a campaign, a new market) — the plan says whether enough of them will come.
 `0.13.1` counts a metric's days to mature (day-7 retention: 7) in every run
 time, and checks the saved forecast against who really came after launch.
+`0.14.0` (M15) adds methods: `reference: student` (Welch's small-sample test on
+the mean methods), `mann-whitney` (Cliff's δ — does a typical user move?), and
+a warning when a conversion counts several trials per user.
 > M14 is the **multi-arm decision layer**: an
 > experiment declares its baseline (`assignment.control`), every declared pair
 > gets a verdict labelled as a ship decision (vs control) or as evidence
@@ -97,7 +100,7 @@ pip install ab-analysis-kit          # Python 3.10+; add a DB extra for real dat
 pip install "ab-analysis-kit[clickhouse]"   # or [postgres] / [mysql] / [all-db]
 ```
 
-(`pip install ab-analysis-kit` gets `0.13.1` — audiences, the traffic forecast and its check after launch for planning, the redesigned web, the agent guides over MCP, the readout in the warehouse
+(`pip install ab-analysis-kit` gets `0.14.0` — the M15 methods (`reference: student`, `mann-whitney`), audiences, the traffic forecast and its check after launch for planning, the redesigned web, the agent guides over MCP, the readout in the warehouse
 (`_ab_readouts`, `_ab_rollups`, `_ab_cohort_looks`), the MCP and hosted doors (reads, writes, the web) and
 the local exploratory path (`pip install 'ab-analysis-kit[serve]'` for the doors,
 `[parquet]` for Parquet files), the multi-arm decision layer
