@@ -7,8 +7,11 @@ Two routes, both behind the web door's token (the gate decides that):
   mode) asks ``/api/v1`` who the caller is, which projects exist and what is
   in them. A baked project list would be one more thing to keep in step with
   the selection a reload or a refresh moves.
-- ``GET /manifest.webmanifest`` and ``GET /icon.svg`` — the install half of a
-  PWA (a phone's "Add to Home Screen"). Deliberately no service worker: every
+- ``GET /manifest.webmanifest``, ``GET /icon.svg`` and ``GET /icons/<png>`` —
+  the install half of a PWA (a phone's "Add to Home Screen", a desktop's
+  install button). The page asks for the manifest WITH credentials: behind a
+  sign-in gateway an anonymous fetch is a redirect to the login page, and the
+  app is then not installable. Deliberately no service worker: every
   answer here is live warehouse state, and a cached page that shows yesterday's
   verdict as today's is worse than no page.
 - ``GET /report/<project>/<experiment>`` — the SAME report ``abk run
@@ -58,7 +61,21 @@ FONT_FILES = frozenset(
     }
 )
 FONT_PREFIX = "/fonts/"
-STATIC_PATHS = frozenset({MANIFEST_PATH, ICON_PATH, *(FONT_PREFIX + name for name in FONT_FILES)})
+#: The PNG app icons (abkit/serve/assets/icons/, rendered from ICON_SVG): Chrome's install wants a raster icon
+#: of 192 and 512 px, Android crops a ``maskable`` one to its own shape (so the glyph sits inside the safe
+#: circle), and iOS ignores an SVG touch icon altogether.
+ICON_PREFIX = "/icons/"
+ICON_FILES = frozenset(
+    {"icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"}
+)
+STATIC_PATHS = frozenset(
+    {
+        MANIFEST_PATH,
+        ICON_PATH,
+        *(FONT_PREFIX + name for name in FONT_FILES),
+        *(ICON_PREFIX + name for name in ICON_FILES),
+    }
+)
 
 #: The Diverge mark on the Iris tile (docs/design): the home-screen icon.
 ICON_SVG = (
@@ -74,13 +91,32 @@ MANIFEST = {
     "name": "abkit",
     "short_name": "abkit",
     "description": "A/B experiments: results, metrics, plans",
+    "id": "/",
     "start_url": "/",
     "scope": "/",
     "display": "standalone",
     "background_color": "#f5f1e8",
     "theme_color": "#6a45c4",
     "icons": [
-        {"src": ICON_PATH, "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+        {
+            "src": ICON_PREFIX + "icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any",
+        },
+        {
+            "src": ICON_PREFIX + "icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any",
+        },
+        {
+            "src": ICON_PREFIX + "icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable",
+        },
+        {"src": ICON_PATH, "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
     ],
 }
 
@@ -94,8 +130,10 @@ _TEMPLATE = """<!doctype html>
 <meta name="apple-mobile-web-app-title" content="abkit" />
 <title>abkit</title>
 <link rel="icon" href="__FAVICON__" />
-<link rel="apple-touch-icon" href="/icon.svg" />
-<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+<!-- use-credentials: a browser fetches the manifest WITHOUT cookies by default, and behind a sign-in gateway
+     that answers a redirect to the login page, so the app could never be installed. -->
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
 <script>
 /* The theme is chosen BEFORE the first paint: a stored choice, else the
    system's. The renderer owns every colour; the two backgrounds below only
@@ -224,6 +262,12 @@ class WebPages:
         if path == ICON_PATH:
             await _send_static(send, ICON_SVG.encode("utf-8"), b"image/svg+xml")
             return
+        if path.startswith(ICON_PREFIX) and path[len(ICON_PREFIX) :] in ICON_FILES:
+            body = (
+                files("abkit.serve") / "assets" / "icons" / path[len(ICON_PREFIX) :]
+            ).read_bytes()
+            await _send_static(send, body, b"image/png", max_age=86400)
+            return
         if path.startswith(FONT_PREFIX) and path[len(FONT_PREFIX) :] in FONT_FILES:
             body = (
                 files("abkit.serve") / "assets" / "fonts" / path[len(FONT_PREFIX) :]
@@ -318,6 +362,7 @@ class WebPages:
 
 __all__ = [
     "FONT_FILES",
+    "ICON_FILES",
     "FONT_PREFIX",
     "ICON_PATH",
     "MANIFEST_PATH",

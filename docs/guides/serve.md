@@ -423,7 +423,12 @@ winner. An analyst can start the check from the page (it runs
 
 `tags:` and `owner:` in an experiment's YAML are what the list filters by.
 The page follows the system's light or dark setting (the moon button
-switches it) and can be installed as an app (`/manifest.webmanifest`).
+switches it) and can be installed as an app: the browser's install button on a
+desktop, "Add to Home Screen" on a phone (`/manifest.webmanifest`, PNG icons
+under `/icons/`). The page asks for the manifest with its cookies, so a
+sign-in gateway in front of it does not break the install — but the gateway
+must let a signed-in browser fetch `/manifest.webmanifest` and `/icons/*` like
+any other page.
 
 **What you can press follows your role.** A hidden button is only a
 convenience: every route checks the role again.

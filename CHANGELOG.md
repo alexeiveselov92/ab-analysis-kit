@@ -13,6 +13,17 @@ number change).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The web can be installed as an app behind a sign-in gateway.** A browser fetches the PWA manifest without
+  cookies unless the page says otherwise, so behind the gateway's sign-in the manifest request was a redirect to the
+  login page and no install button ever appeared. The page now asks for it with credentials
+  (`crossorigin="use-credentials"`). It also ships PNG icons (192 and 512 px, a maskable one for Android, a touch icon
+  for iOS, which ignores SVG) under `/icons/`; the SVG stays for the browser tab.
+- **The day-by-day chart starts at the first look with an estimate.** A day-7 metric has nothing to measure in its
+  first week, and the axis started at the experiment's start anyway, leaving an empty stretch on the left. A line
+  under the chart now says why the early days are not drawn.
+
 ### Changed
 
 - **The README says what abkit is for, not what each release added.** A logo, badges, one line on what it

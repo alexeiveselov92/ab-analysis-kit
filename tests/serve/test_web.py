@@ -694,6 +694,7 @@ def test_the_pwa_files_are_behind_the_web_token(world):
     for path, kind in (
         ("/manifest.webmanifest", "application/manifest+json"),
         ("/icon.svg", "image/svg+xml"),
+        ("/icons/icon-512.png", "image/png"),
         ("/fonts/schibsted-grotesk-400.woff2", "font/woff2"),
     ):
         assert client.get(path).status_code == 401
@@ -710,6 +711,22 @@ def test_the_pwa_files_are_behind_the_web_token(world):
     for name in FONT_FILES:
         assert client.get(f"/fonts/{name}", headers=headers()).content[:4] == b"wOF2"
     assert client.get("/fonts/../web.py", headers=headers()).status_code == 404
+    # every icon the manifest and the page name is served as a real PNG of its declared size
+    page = client.get("/", headers=headers()).text
+    named = {i["src"] for i in manifest["icons"]} | set(
+        re.findall(r'href="(/icons/[\w.-]+)"', page)
+    )
+    assert {"/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"} <= named
+    for icon in manifest["icons"]:
+        body = client.get(icon["src"], headers=headers()).content
+        if icon["type"] == "image/png":
+            assert body[:8] == b"\x89PNG\r\n\x1a\n"
+            w, h = int.from_bytes(body[16:20], "big"), int.from_bytes(body[20:24], "big")
+            assert f"{w}x{h}" == icon["sizes"]
+    assert any(i["purpose"] == "maskable" for i in manifest["icons"])
+    assert client.get("/icons/../web.py", headers=headers()).status_code == 404
+    # behind a sign-in gateway an anonymous manifest fetch is a login redirect: the page must send credentials
+    assert re.search(r'<link rel="manifest"[^>]*crossorigin="use-credentials"', page)
 
 
 def test_a_metrics_history_is_every_experiments_latest_look_on_it(world):

@@ -412,7 +412,9 @@ paths:
 - **The day-by-day chart scales to the later 70% of looks** and clips earlier
   bands at the edge: the first looks' intervals (a few users) otherwise
   flattened everything a reader came for. Charts size their viewBox to the
-  viewport (`chartWidth`), because a 900-unit box on a phone draws 5px labels.
+  viewport (`chartWidth`), because a 900-unit box on a phone draws 5px labels. The x-axis starts at the
+  first look WITH an estimate (a day-7 metric's first week is null looks; the
+  axis began at them and drew an empty stretch), and the page says why.
 - **The plan page answers without a button and the slider asks nothing.**
   Every input that changes the numbers re-plans (debounced, the newest reply
   wins); the reply's per-comparison `curve` (`planning.plan.tradeoff_curve`,
@@ -444,9 +446,15 @@ paths:
   A new reset goes inside `:where()` too. Compare a change against the mockup
   screenshots side by side, never from the code alone — this and the fonts were
   both invisible to every test.
-- **PWA + fonts**: `/manifest.webmanifest`, `/icon.svg` and `/fonts/<file>`
-  (a fixed `web.FONT_FILES` list; the woff2 + `OFL.txt` are wheel package
-  data) are web-door paths behind the web token (`web.STATIC_PATHS`). Without
+- **PWA + fonts**: `/manifest.webmanifest`, `/icon.svg`, `/icons/<png>` and
+  `/fonts/<file>` (fixed `web.ICON_FILES`/`web.FONT_FILES` lists; the PNGs,
+  woff2 + `OFL.txt` are wheel package data) are web-door paths behind the web
+  token (`web.STATIC_PATHS`). The manifest `<link>` carries
+  `crossorigin="use-credentials"`: a browser fetches a manifest WITHOUT cookies
+  by default, and behind the sign-in gateway that was a login redirect — the
+  app was not installable in prod until `0.14.5`. Raster icons because Chrome's
+  install wants 192/512 px and iOS ignores an SVG touch icon; the maskable one
+  keeps the glyph inside the safe circle. Without
   the bundled fonts `system-ui` falls back to DejaVu on Linux — the first
   build shipped that and it read as a different design; the shell sets `data-theme` from
   `localStorage` or the system before the bundle runs, so dark never flashes.
