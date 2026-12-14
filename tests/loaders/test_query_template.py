@@ -328,3 +328,41 @@ class TestPopulationRender:
         arm data. The sentinel is `_abk_`-prefixed like every other collision guard."""
         assert POPULATION_VARIANT.startswith("_abk_")
         assert POPULATION_VARIANT not in ("control", "treatment")
+
+
+def test_the_unit_sample_applies_only_to_the_population_render():
+    """A plan's sampled history read keeps the units whose hash bucket is below
+    the per-mille in every macro join; a cohort render never samples."""
+    from abkit.loaders.query_template import QueryTemplate, RenderWindow, build_builtins
+
+    sql = (
+        "{% import 'abkit_assignment.jinja' as ab %}SELECT user_id FROM db.t "
+        "{{ ab.exposed_units() }}"
+    )
+    window = RenderWindow(start_ts=datetime(2024, 1, 1), end_ts=datetime(2024, 1, 8))
+
+    def render(dialect, **kw):
+        builtins = build_builtins(
+            experiment_id="e",
+            unit_key="user_id",
+            variants=["a", "b"],
+            added_filters="",
+            window=window,
+            data_database="db",
+            internal_database="ab",
+            exposures_table="_ab_exposures",
+            dialect=dialect,
+            **kw,
+        )
+        return QueryTemplate().render(sql, builtins)
+
+    sampled = render(
+        "clickhouse", apply_cohort_join=False, apply_exposure_filter=False, unit_sample=100
+    )
+    assert "cityHash64(toString(user_id)) % 1000 < 100" in sampled
+    assert "hashtext" in render("postgres", apply_cohort_join=False, unit_sample=10)
+    assert "CRC32" in render("mysql", apply_cohort_join=False, unit_sample=10)
+    assert "% 1000" not in render("clickhouse", apply_cohort_join=False)
+    assert "% 1000" not in render("clickhouse", unit_sample=100)
+    with pytest.raises(ValueError, match="per mille"):
+        render("clickhouse", apply_cohort_join=False, unit_sample=1000)

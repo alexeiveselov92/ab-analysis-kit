@@ -17,6 +17,20 @@ number change).
 
 ### Fixed
 
+- **A plan's history read is aggregated in the warehouse, and steps down to a sample when it is too big.** The
+  read pulled every unit of the metric into the server and summed it there (a million rows for one plan, on a
+  `abk serve` sized for reading results); the warehouse now returns one row per metric — count, mean, variance,
+  and for CUPED the correlation with the pre-period value, which the population read did not supply before, so a
+  CUPED comparison planned from history is now sized on its deflated variance. When the whole population does not
+  fit the warehouse's limits for that user, the read retries on a 10%, then a 1% sample of units, chosen by a hash
+  of the unit (the same people in every subquery of the metric), scales the count back up and says so on the
+  line. In prod a plan of a four-table metric failed on the platform's 4 GB per-query limit; it now reads in 5 s.
+- **A refused history read is named, not called "no data".** A server that withholds error text still names the
+  warehouse's memory and time limits in fixed words, and the web's Plan page tells "too heavy to read", "could
+  not read" and "no data in the period" apart. It called every failed read "no recent traffic found".
+
+### Fixed
+
 - **The web can be installed as an app behind a sign-in gateway.** A browser fetches the PWA manifest without
   cookies unless the page says otherwise, so behind the gateway's sign-in the manifest request was a redirect to the
   login page and no install button ever appeared. The page now asks for it with credentials

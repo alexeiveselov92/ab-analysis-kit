@@ -1427,8 +1427,11 @@ class _HistoryBaselines:
         self.interval = interval
         self._expose_errors = expose_errors
         self._backend: Any = None
-        self._cache: dict[str, BaselineMoments | None] = {}
+        self._cache: dict[tuple[Any, ...], BaselineMoments | None] = {}
         self.failures: dict[str, str] = {}
+        #: The per-mille unit sample a metric was read at, when the whole population
+        #: did not fit (`HISTORY_SAMPLES`); absent = every unit.
+        self.samples: dict[str, int] = {}
         #: DISTINCT units the window yielded, by metric (m17 review #17). Not the
         #: moments' ``n``: for a fraction that is the TRIAL count (Σ nobs), which
         #: over-states traffic by trials-per-unit.
@@ -1459,62 +1462,151 @@ class _HistoryBaselines:
         must not cost the whole plan (the same discipline the row shaper uses).
         """
         metric_name = comparison.metric
-        if metric_name in self._cache:
-            return self._cache[metric_name]
+        key = (metric_name, comparison.method.name, comparison.method.covariate_lookback)
+        if key in self._cache:
+            return self._cache[key]
         try:
-            moments = self._load(metric_name, kind)
+            moments = self._load(comparison, kind)
         except Exception as exc:  # a render/SQL/shape failure on ONE metric
-            self.failures[metric_name] = (
-                str(exc)
-                if self._expose_errors
-                # A driver's message can quote SQL and a missing file's a server
-                # path; a hosted door gets the type, the log gets the rest.
-                else f"{type(exc).__name__} (details withheld by this server)"
-            )
+            self.failures[metric_name] = public_read_failure(exc, expose=self._expose_errors)
             moments = None
-        self._cache[metric_name] = moments
+        self._cache[key] = moments
         return moments
 
-    def _load(self, metric_name: str, kind: str) -> BaselineMoments | None:
-        from abkit.loaders.exposure_source import build_population_backend
-        from abkit.loaders.query_template import POPULATION_VARIANT
-        from abkit.pipeline.analyze import build_container
+    def _load(self, comparison: Any, kind: str) -> BaselineMoments | None:
+        """The metric's moments, AGGREGATED IN THE WAREHOUSE (one row comes back).
 
-        metric = self._metrics_by_name.get(metric_name)
-        if metric is None:
-            raise ValueError(f"metric '{metric_name}' is not in the library")
-        if self._backend is None:
-            self._backend = build_population_backend(self._manager, self._experiment)
-        loaded = self._backend.load_population_window(
-            metric, metric.get_query_text(self._project_root), self.interval, self._grid
+        The read used to pull every unit into this process and sum it here — a
+        million rows for one plan, on a server whose memory is sized for reading
+        results. The warehouse returns ``COUNT``/``AVG``/``VAR_POP`` (and, for a
+        CUPED comparison, the correlation with the pre-period value) instead —
+        the audience plan's ``moments_sql``, over the population render.
+
+        When the whole population does not fit the warehouse's limits, the read
+        steps down through :data:`HISTORY_SAMPLES`: a hash-chosen share of the
+        units, the same units in every subquery of the metric. Moments of a
+        random tenth of a million units are as good as the million's for sizing;
+        the unit count is scaled back up, and the plan line says it was sampled.
+        A data problem (no rows, duplicate rows) is not retried — a sample would
+        only repeat it.
+        """
+        from abkit.compute.recompute_backend import dialect_of
+        from abkit.loaders.audience_source import (
+            AudienceReadError,
+            check_macro_join,
+            moments_sql,
+            read_moments,
         )
-        if POPULATION_VARIANT not in loaded.variants():
-            raise ValueError("the history window returned no rows")
-        self.units[metric_name] = loaded.size(POPULATION_VARIANT)
-        # The pipeline's OWN container → suffstats path, never a hand-rolled np.std:
-        # `_ab_results.std_1` carries the legacy mixed-ddof convention, and two baseline
-        # sources that disagreed by a ddof would be quietly incomparable.
-        container = build_container(kind, POPULATION_VARIANT, loaded)
-        source = f"{self.label} @ {self._experiment.name}"
-        if kind == FRACTION:
-            return BaselineMoments(
-                FRACTION, container.prop, container.nobs, container.nobs, None, source
-            )
+        from abkit.loaders.exposure_source import build_population_backend
         from abkit.stats import SufficientStats
 
-        stats = SufficientStats.from_sample(container)
-        if stats.sample_size < 2 or not stats.std > 0:
-            raise ValueError(
-                f"the history window yielded {stats.sample_size} unit(s) with no spread"
+        metric = self._metrics_by_name.get(comparison.metric)
+        if metric is None:
+            raise ValueError(f"metric '{comparison.metric}' is not in the library")
+        if self._backend is None:
+            self._backend = build_population_backend(self._manager, self._experiment)
+        backend = self._backend
+        window = backend.preperiod_window(self.interval, self._grid)
+        metric_sql = metric.get_query_text(self._project_root)
+        wants_covariate = (
+            kind != FRACTION and get_method_class(comparison.method.name).requires_covariate
+        )
+        lookback = comparison.method.covariate_lookback
+        roles = metric.columns.role_map()
+        if not wants_covariate:
+            roles.pop("covariate", None)
+        read_kind = "fraction" if kind == FRACTION else "sample"
+        first_error: Exception | None = None
+        read = None
+        sample: int | None = None
+        for sample in HISTORY_SAMPLES:
+            rendered = backend.render_population(metric_sql, window, unit_sample=sample)
+            check_macro_join(rendered, metric.name)
+            covariate_sql = None
+            if wants_covariate and lookback is not None and metric.columns.covariate is None:
+                pre = backend.preperiod_window(lookback, window)
+                covariate_sql = backend.render_population_preperiod(
+                    metric_sql, pre, unit_sample=sample
+                )
+            sql = moments_sql(
+                rendered_metric_sql=rendered,
+                unit_col=metric.unit_key or self._experiment.unit_key,
+                kind=read_kind,
+                columns=roles,
+                dialect=dialect_of(self._manager),
+                covariate_sql=covariate_sql,
             )
+            try:
+                read = read_moments(
+                    self._manager,
+                    sql,
+                    kind=read_kind,
+                    metric_name=metric.name,
+                    empty="the history window returned no rows",
+                )
+            except AudienceReadError:
+                raise
+            except Exception as exc:  # the warehouse refused this size: try fewer units
+                first_error = first_error or exc
+                continue
+            break
+        if read is None:
+            assert first_error is not None
+            raise first_error
+        scale = 1.0 if sample is None else 1000.0 / sample
+        self.units[metric.name] = int(round(read.units * scale))
+        if sample is not None:
+            self.samples[metric.name] = sample
+        source = f"{self.label} @ {self._experiment.name}"
+        if kind == FRACTION:
+            if not read.trials:
+                raise ValueError("the history window returned no rows")
+            prop = (read.successes or 0.0) / read.trials
+            trials = read.trials * scale
+            return BaselineMoments(FRACTION, prop, trials, trials, None, source)
+        if read.mean is None or read.var_pop is None or read.n < 2 or not read.var_pop > 0:
+            raise ValueError(f"the history window yielded {int(read.n)} unit(s) with no spread")
+        # The pipeline's container convention (SufficientStats.from_sample's shape):
+        # m2 = population variance × n, the std then follows its own ddof rule.
+        stats = SufficientStats(n=int(read.n), mean=read.mean, m2=read.var_pop * read.n)
+        n = float(stats.sample_size) * scale
         return BaselineMoments(
             SAMPLE,
             stats.mean,
-            float(stats.sample_size),
-            float(stats.sample_size),
+            n,
+            n,
             stats.std,
             source,
+            read.corr if wants_covariate else None,
         )
+
+
+#: The unit samples (per mille) a history read steps down through when the whole
+#: population does not fit the warehouse's limits: every unit, a tenth, a hundredth.
+HISTORY_SAMPLES: tuple[int | None, ...] = (None, 100, 10)
+
+
+def public_read_failure(exc: BaseException, *, expose: bool) -> str:
+    """A history read's failure in words a door may show.
+
+    A hosted door withholds a driver's text (it can quote SQL or a host), which
+    left the web saying "no data" for a read the warehouse REFUSED. The two
+    refusals a plan meets are named in fixed words that quote nothing: the
+    query's memory limit, and its time limit.
+    """
+    text = str(exc)
+    lowered = text.lower()
+    if "memory limit" in lowered or "memory_limit_exceeded" in lowered or "code: 241" in lowered:
+        reason = "the query needs more memory than the warehouse allows this server"
+    elif "timeout" in lowered or "time limit" in lowered or "code: 159" in lowered:
+        reason = "the query takes longer than the warehouse allows this server"
+    else:
+        reason = None
+    if expose:
+        return text if reason is None else f"{reason} ({text.splitlines()[0][:300]})"
+    if reason is not None:
+        return reason
+    return f"{type(exc).__name__} (details withheld by this server)"
 
 
 def _history_notes(experiment: Any, history: _HistoryBaselines) -> list[str]:
@@ -1524,6 +1616,11 @@ def _history_notes(experiment: Any, history: _HistoryBaselines) -> list[str]:
         "(the experiment has no cohort to read yet), so `n` counts everyone the metric "
         "SQL yields, not the units this experiment will enroll"
     ]
+    for metric, sample in sorted(history.samples.items()):
+        notes.append(
+            f"{metric}: read from a {sample / 10:g}% sample of units — the whole "
+            "population did not fit the warehouse's limits; the count is scaled back up"
+        )
     if experiment.assignment.added_filters:
         notes.append(
             "assignment.added_filters narrows the real cohort, and a population read "

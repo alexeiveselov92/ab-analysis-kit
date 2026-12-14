@@ -39,6 +39,9 @@ Sizing needs per-arm moments (mean+std for `sample`, proportion for `fraction`):
    that has never run. **Population-wide** (there is no cohort yet), so `n` counts
    everyone the metric SQL yields and `assignment.added_filters` cannot be applied —
    both stated on the line. Tell the user it is indicative, not the experiment's own.
+   The warehouse aggregates it (one row back per metric); a population too big for
+   the warehouse's limits is read on a 10%, then a 1% hash sample of units, scaled
+   back up — the line then says "read from a 10% sample of units".
    **With an audience** (`--audience <name>`, or the experiment's `audience:`) it
    measures exactly the people the change reaches instead — see below.
 3. **Persisted** — the latest usable `_ab_results` row for the control/first-

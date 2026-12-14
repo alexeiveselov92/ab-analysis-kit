@@ -87,6 +87,7 @@ class RecomputeBackend:
         apply_exposure_filter: bool = True,
         cov_window: RenderWindow | None = None,
         apply_cohort_join: bool = True,
+        unit_sample: int | None = None,
     ) -> dict[str, Any]:
         experiment = self._experiment
         return build_builtins(
@@ -104,6 +105,7 @@ class RecomputeBackend:
             direct_source_sql=self._direct_source_sql,
             has_stratum=self._has_stratum,
             apply_cohort_join=apply_cohort_join,
+            unit_sample=unit_sample,
         )
 
     def _preperiod_window(self, lookback: str | int, grid: Grid) -> RenderWindow:
@@ -140,6 +142,41 @@ class RecomputeBackend:
         the way a run measures it before the experiment's start.
         """
         return self._preperiod_window(lookback, start)
+
+    def render_population(
+        self, metric_sql: str, window: RenderWindow, *, unit_sample: int | None = None
+    ) -> str:
+        """The COHORT-FREE render :meth:`load_population_window` executes, as SQL.
+
+        A plan aggregates it in the warehouse (``audience_source.moments_sql``)
+        instead of pulling every unit into this process; *unit_sample* (per mille)
+        keeps a hash-chosen share of the units when the whole population does not
+        fit the warehouse's limits.
+        """
+        return self._template.render(
+            metric_sql,
+            self._builtins(
+                window,
+                apply_exposure_filter=False,
+                apply_cohort_join=False,
+                unit_sample=unit_sample,
+            ),
+        )
+
+    def render_population_preperiod(
+        self, metric_sql: str, window: RenderWindow, *, unit_sample: int | None = None
+    ) -> str:
+        """The population's CUPED covariate render over the pre-period *window*."""
+        return self._template.render(
+            metric_sql,
+            self._builtins(
+                window,
+                apply_exposure_filter=False,
+                cov_window=window,
+                apply_cohort_join=False,
+                unit_sample=unit_sample,
+            ),
+        )
 
     def render_preperiod(self, metric_sql: str, window: RenderWindow) -> str:
         """The covariate render of *metric_sql* over *window* (no exposure filter)."""

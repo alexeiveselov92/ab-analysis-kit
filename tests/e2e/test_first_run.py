@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-from fake_db import FakeDatabaseManager, serve_assignment_pushdown
+from fake_db import FakeDatabaseManager, serve_assignment_pushdown, serve_moments
 
 import abkit.config.profile as profile_mod
 from abkit.cli.main import cli
@@ -79,6 +79,9 @@ class SeedMirrorWarehouse(FakeDatabaseManager):
     """Serves the scaffolded assignment/metric SQL from the seed generation rule."""
 
     def execute_query(self, query, params=None):
+        moments = serve_moments(query, lambda inner: self.execute_query(inner, params))
+        if moments is not None:
+            return moments
         flat = " ".join(query.split())
         # metric SQL FIRST: in direct mode (m8 WP4 no-copy default) the metric
         # query EMBEDS the assignment SQL as the ab_cohort_source subquery, so

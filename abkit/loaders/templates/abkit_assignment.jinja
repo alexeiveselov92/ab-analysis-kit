@@ -43,6 +43,15 @@ Validation asserts the rendered SQL joins the cohort through this macro
 {%- else -%}CAST({{ ab_unit_key }} AS CHAR){%- endif -%}
 {%- endmacro -%}
 
+{#- A unit's bucket in 0..999 for the population render's sample (a plan's
+history read over millions of units): the same unit lands in the same bucket in
+every subquery of one metric SQL, so a sampled join still joins whole units. -#}
+{%- macro _unit_hash() -%}
+{%- if ab_dialect == 'clickhouse' -%}cityHash64({{ _unit_key_str() }})
+{%- elif ab_dialect == 'postgres' -%}(hashtext({{ _unit_key_str() }})::bigint + 2147483648)
+{%- else -%}CRC32({{ _unit_key_str() }}){%- endif -%}
+{%- endmacro -%}
+
 {%- macro exposed_units(event_date_col='event_date', event_time_col='event_time') -%}
 {%- if ab_apply_cohort_join %}
 INNER JOIN (
@@ -63,6 +72,9 @@ WHERE {{ event_date_col }} >= '{{ ab_start_date }}'
   AND {{ event_time_col }} < '{{ ab_end_ts }}'
 {%- if ab_apply_cohort_join and ab_apply_exposure_filter %}
   AND {{ event_time_col }} >= _abk_exposures._abk_exposure_ts
+{%- endif %}
+{%- if not ab_apply_cohort_join and ab_unit_sample %}
+  AND {{ _unit_hash() }} % 1000 < {{ ab_unit_sample }}
 {%- endif %}
 {%- endmacro -%}
 

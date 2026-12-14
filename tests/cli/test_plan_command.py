@@ -755,10 +755,10 @@ def test_a_history_render_failure_skips_only_that_comparison(project, monkeypatc
     names the render's own failure instead of the generic 'no baseline'."""
     from abkit.compute.recompute_backend import RecomputeBackend
 
-    def explode(self, metric, metric_sql, lookback, grid):
+    def explode(self, metric_sql, window, *, unit_sample=None):
         raise RuntimeError("boom: no such column")
 
-    monkeypatch.setattr(RecomputeBackend, "load_population_window", explode)
+    monkeypatch.setattr(RecomputeBackend, "render_population", explode)
     result = runner.invoke(cli, ["plan", "--select", EXP, "--mde", "0.05", "--from-history", "14d"])
     assert result.exit_code == 0, result.output
     assert "boom: no such column" in result.output
@@ -1129,3 +1129,84 @@ def test_plan_words_a_student_reference_as_such(ran):
         "mode is refused)" in result.output
     )
     assert "score-type" not in result.output
+
+
+# ── the history read is an aggregate, and steps down to a sample ────────────────
+
+
+def test_the_history_read_aggregates_in_the_warehouse(project, monkeypatch):
+    """One aggregate row comes back per metric — the per-unit rows never reach
+    this process (a hosted plan pulled a million of them into a 1 GB pod)."""
+    from abkit.compute.recompute_backend import RecomputeBackend
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("the per-unit population load is not the plan's read")
+
+    monkeypatch.setattr(RecomputeBackend, "load_population_window", refuse)
+    sent: list[str] = []
+    original = project.execute_query
+
+    def spy(query, params=None):
+        sent.append(query)
+        return original(query, params)
+
+    monkeypatch.setattr(project, "execute_query", spy)
+    result = runner.invoke(cli, ["plan", "--select", EXP, "--mde", "0.05", "--from-history", "14d"])
+    assert result.exit_code == 0, result.output
+    assert "required" in result.output
+    wrappers = [q for q in sent if q.startswith("SELECT COUNT(*) AS n_rows")]
+    assert wrappers and all("% 1000 <" not in q for q in wrappers)
+    assert "sample of units" not in result.output
+
+
+def test_a_read_too_big_for_the_warehouse_steps_down_to_a_sample(project, monkeypatch):
+    """The prod failure: the whole population over the platform's 4 GB limit.
+    The read retries on a tenth of the units (the same units in every subquery),
+    scales the count back up, and the line says it was sampled."""
+    original = project.execute_query
+    sent: list[str] = []
+
+    def limited(query, params=None):
+        sent.append(query)
+        if query.startswith("SELECT COUNT(*) AS n_rows") and "% 1000 <" not in query:
+            raise RuntimeError(
+                "Code: 241. DB::Exception: Query memory limit exceeded: would use 3.73 GiB"
+            )
+        return original(query, params)
+
+    monkeypatch.setattr(project, "execute_query", limited)
+    result = runner.invoke(cli, ["plan", "--select", EXP, "--mde", "0.05", "--from-history", "14d"])
+    assert result.exit_code == 0, result.output
+    assert "no baseline" not in result.output
+    assert "read from a 10% sample of units" in result.output
+    sampled = [q for q in sent if "% 1000 < 100" in q]
+    assert sampled
+    # every subquery the macro joins is sampled, by the same hash
+    for query in sampled:
+        assert query.count("% 1000 < 100") == query.count("CROSS JOIN (SELECT")
+
+
+def test_a_read_the_warehouse_refuses_at_every_size_is_named_not_hidden(project, monkeypatch):
+    """A hosted door withholds a driver's text; the memory limit is still named
+    in fixed words, so the web cannot word a refusal as "no data"."""
+    from abkit.planning.plan import public_read_failure
+
+    exc = RuntimeError("Code: 241. DB::Exception: Query memory limit exceeded: would use 3.73 GiB")
+    assert public_read_failure(exc, expose=False) == (
+        "the query needs more memory than the warehouse allows this server"
+    )
+    assert "would use" not in public_read_failure(exc, expose=False)
+    other = RuntimeError("Code: 47. Unknown identifier secret_column in SELECT ...")
+    assert public_read_failure(other, expose=False) == (
+        "RuntimeError (details withheld by this server)"
+    )
+    original = project.execute_query
+
+    def always(query, params=None):
+        if query.startswith("SELECT COUNT(*) AS n_rows"):
+            raise RuntimeError("Code: 241. DB::Exception: Query memory limit exceeded")
+        return original(query, params)
+
+    monkeypatch.setattr(project, "execute_query", always)
+    result = runner.invoke(cli, ["plan", "--select", EXP, "--mde", "0.05", "--from-history", "14d"])
+    assert "more memory than the warehouse allows" in result.output.replace("\n", " ")
