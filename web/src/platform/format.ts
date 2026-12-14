@@ -211,21 +211,23 @@ export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.n
  * higher/lower. An absent flag (an older server) reads as declared.
  */
 export function directionMark(dir: string | undefined, declared: boolean | undefined): { text: string; tip: string } {
+  // "↑ good" read as abkit's opinion of the metric — a product manager took it as
+  // "this is good". It is the experiment's declared aim and nothing more.
   if (declared === false) {
     return {
-      text: 'good way not set',
-      tip: 'The experiment does not say which way is good for this metric (desired_direction), so a change is shown only as higher or lower. abkit assumes higher is better for its verdict until it is set.',
+      text: 'no aim set',
+      tip: 'The experiment does not say which way it wants this metric to move (desired_direction), so a change is shown only as higher or lower. abkit assumes up until it is set.',
     };
   }
   return dir === 'decrease'
-    ? { text: '↓ good', tip: 'Lower is better for this metric (desired_direction: decrease).' }
-    : { text: '↑ good', tip: 'Higher is better for this metric (desired_direction: increase).' };
+    ? { text: 'aim ↓', tip: 'The experiment wants this metric to go down (desired_direction: decrease). Better and worse here are read against that aim, not against revenue.' }
+    : { text: 'aim ↑', tip: 'The experiment wants this metric to go up (desired_direction: increase). Better and worse here are read against that aim, not against revenue.' };
 }
 
 /** The sentence form of `directionMark`, for the details. */
 export function directionSentence(dir: string | undefined, declared: boolean | undefined): string {
-  if (declared === false) return 'Which way is good is not set for it (desired_direction), so a change is shown only as higher or lower.';
-  return dir === 'decrease' ? 'Lower is better.' : 'Higher is better.';
+  if (declared === false) return 'The experiment sets no aim for it (desired_direction), so a change is shown only as higher or lower.';
+  return dir === 'decrease' ? 'The experiment aims to lower it.' : 'The experiment aims to raise it.';
 }
 
 /** A clear change on a metric with no declared good way: the direction, never better/worse. */

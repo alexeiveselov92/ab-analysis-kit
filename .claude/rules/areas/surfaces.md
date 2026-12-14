@@ -503,3 +503,10 @@ paths:
 - **Words follow the unit** (`format.unitWords(unit_key)`: `club_id` →
   clubs), and the web's draft plan takes the metric's `unit_key`
   (`api_v1._metric_unit`) — fixed at `user_id` it refused every non-user metric.
+- **A safety metric's word is a claim about harm, and it is only as strong as the
+  interval.** `Got worse` = the readout's `regressed`; otherwise `safetyWord`:
+  `Holds` only when the interval's BAD end stays inside `min_effect` (a margin the
+  analyst declared), `Leaning worse` (amber) when the estimate went the wrong way,
+  `No harm seen` otherwise. "Holds" on every unproven regression told a product
+  manager a −9% revenue estimate (range to −27%) was safe. The direction label is
+  `aim ↑/↓` — "↑ good" read as abkit's verdict on the metric.

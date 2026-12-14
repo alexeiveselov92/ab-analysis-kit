@@ -13,6 +13,18 @@ number change).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The web no longer calls a safety metric safe because its harm was not proven.** A guardrail whose estimate went
+  the wrong way but whose interval still touched zero read "Holds" — a −8.8% revenue estimate with a range down to
+  −27% looked fine. Now it reads **Leaning worse** (amber); one that is not proven either way reads **No harm seen**;
+  and **Holds** is said only when the interval's bad end stays inside the comparison's `min_effect`. The Checks tab
+  says "No safety metric proven worse" instead of "Safety metrics hold". Nothing in `readout.evaluate()` changed:
+  a guardrail still flags a regression exactly when its interval excludes zero on the wrong side.
+- **A metric's declared direction is shown as an aim, not as "good".** "↑ good" under every metric read as abkit's
+  judgement of the metric; it is the experiment's `desired_direction`, so the web now says `aim ↑` / `aim ↓`
+  (`no aim set` without one), and its tooltip says better/worse are read against that aim, not against revenue.
+
 ## [0.14.6] - 2026-12-14
 
 ### Added

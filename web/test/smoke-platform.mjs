@@ -336,8 +336,8 @@ test('Results lists every metric at once, says how each is corrected, and opens 
   assert.match(rows[0].textContent, /Better/);
   assert.match(rows[1].textContent, /Got worse/);
   assert.match(rows[2].textContent, /No clear change/);
-  assert.match(rows[0].querySelector('.p-res-meta').textContent, /t-test · α 5% · ↑ good$/);
-  assert.match(rows[1].querySelector('.p-res-meta').textContent, /↓ good$/);
+  assert.match(rows[0].querySelector('.p-res-meta').textContent, /t-test · α 5% · aim ↑$/);
+  assert.match(rows[1].querySelector('.p-res-meta').textContent, /aim ↓$/);
   assert.match(rows[1].querySelector('.p-res-meta').textContent, /α 2\.5% · ÷2/);
   // the groups by their config names, and a range bar per metric (no sparkline)
   assert.match(page.mount.querySelector('.p-res-groups').textContent, /2 groups.*control baseline.*treatment new version/);
@@ -352,7 +352,7 @@ test('Results lists every metric at once, says how each is corrected, and opens 
   assert.deepEqual(series.map((c) => [c.query.metric, c.query.pair]), [['refunds', 'control,treatment']]);
   assert.equal(page.dom.window.location.hash, '#/e/exp/results/refunds');
   assert.match(page.mount.querySelector('.p-res-box').textContent, /2\.5%: 5% divided by 2 \(Bonferroni\)/);
-  assert.match(page.mount.querySelector('.p-res-box').textContent, /Lower is better/);
+  assert.match(page.mount.querySelector('.p-res-box').textContent, /aims to lower it/);
   // "Changed" hides what did not move
   press(page.mount, 'Changed 2');
   await until(() => page.mount.querySelectorAll('.p-res-row').length === 2);
@@ -379,7 +379,7 @@ test('a metric with no declared good way says higher or lower — in the table, 
   const rows = [...page.mount.querySelectorAll('.p-res-row')];
   assert.match(rows[0].textContent, /Higher/);
   assert.doesNotMatch(rows[0].textContent, /Better/);
-  assert.match(rows[0].querySelector('.p-res-meta').textContent, /good way not set$/);
+  assert.match(rows[0].querySelector('.p-res-meta').textContent, /no aim set$/);
   assert.ok(rows[0].querySelector('.p-res-dir-unset'));
   // a declared safety metric is still judged, and the unoriented move still counts as a change
   assert.match(rows[1].textContent, /Got worse/);
@@ -913,4 +913,30 @@ test('a history read the warehouse refused is named, not called "no data"', asyn
   await navigate(page, '#/plan?metric=room_entered_5&days=14');
   await until(() => page.mount.textContent.includes('No recent traffic found'));
   await new Promise((r) => setTimeout(r, 400));
+});
+
+test('a safety metric not proven worse is never called safe unless its range rules harm out', async () => {
+  const guard = (extra, pair) => ({
+    metric: 'gross', description: null, metric_type: 'sample', role: 'guardrail', desired_direction: 'increase',
+    test_type: 'relative', method: 't-test', method_params: {}, min_effect: null, correction: correction(), ...extra,
+    pairs: [{ ...LOOK, treatment: 'treatment', pvalue: 0.3, alpha: 0.05, reject: false, significant: false, value_1: 1, value_2: 0.9, verdict: null, mde: null, regressed: false, ...pair }],
+  });
+  const word = async (comparison) => {
+    const routes = { ...EXPERIMENT_ROUTES, 'GET /projects/demo/experiments/exp/results': { ...RESULTS, comparisons: [RESULTS.comparisons[0], comparison] } };
+    const page = await booted({ routes });
+    await navigate(page, '#/e/exp');
+    await until(() => page.mount.querySelectorAll('.p-res-row').length === 2);
+    const chip = page.mount.querySelectorAll('.p-res-row')[1].querySelector('.p-verdict');
+    return [chip.textContent, chip.className];
+  };
+  // −8.8% revenue, the range reaching −27%: leaning worse, not "Holds"
+  const [lean, leanCls] = await word(guard({}, { effect: -0.088, left_bound: -0.27, right_bound: 0.099 }));
+  assert.equal(lean, 'Leaning worse');
+  assert.match(leanCls, /p-t-wait/);
+  // up, but the range still allows harm and no margin is set: no claim of safety
+  assert.equal((await word(guard({}, { effect: 0.02, left_bound: -0.2, right_bound: 0.25 })))[0], 'No harm seen');
+  // the worst plausible harm is inside min_effect: now it holds
+  assert.equal((await word(guard({ min_effect: 0.05 }, { effect: 0.01, left_bound: -0.03, right_bound: 0.05 })))[0], 'Holds');
+  // a decrease-is-good metric reads its harm off the upper end
+  assert.equal((await word(guard({ desired_direction: 'decrease', min_effect: 0.05 }, { effect: 0.01, left_bound: -0.04, right_bound: 0.08 })))[0], 'Leaning worse');
 });
