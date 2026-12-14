@@ -13,6 +13,12 @@ number change).
 
 ## [Unreleased]
 
+### Changed
+
+- **The README says what abkit is for, not what each release added.** A logo, badges, one line on what it
+  does, why a team would use it, what it can do by job (plan, analyze, share), install, a quick start that runs,
+  and links into the guides. The release-by-release history stays in this file.
+
 ## [0.14.4] - 2026-12-14
 
 ### Changed
