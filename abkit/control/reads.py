@@ -610,10 +610,29 @@ def get_traffic_check(handle: ProjectHandle, name: str) -> dict[str, Any]:
 
 
 def list_metrics(handle: ProjectHandle) -> dict[str, Any]:
-    """Every metric in the project's library: type, columns, description, tags."""
+    """Every metric in the project's library: type, columns, description, tags.
+
+    ``plan_methods`` lists, per metric type, the methods a draft can declare and
+    how the planner sizes each (:func:`abkit.planning.method_choices`).
+    """
+    from abkit.planning import method_choices
+
     metrics = [_metric_summary(handle, metric) for metric in handle.metrics.values()]
     metrics.sort(key=lambda m: m["name"])
-    return to_jsonable({"count": len(metrics), "metrics": metrics})
+    stats = handle.project.statistics
+    return to_jsonable(
+        {
+            "count": len(metrics),
+            "metrics": metrics,
+            "plan_methods": method_choices(handle.project),
+            # what a draft inherits when the plan page sets nothing
+            "plan_defaults": {
+                "alpha": stats.alpha,
+                "correction": stats.correction,
+                "secondary_correction": stats.secondary_correction,
+            },
+        }
+    )
 
 
 def get_metric(handle: ProjectHandle, name: str) -> dict[str, Any]:
@@ -897,6 +916,7 @@ def plan_draft(
     draft: dict[str, Any],
     *,
     curve: Sequence[float] = (),
+    approximate: bool = False,
     **options: Any,
 ) -> dict[str, Any]:
     """Plan an experiment that does not exist yet (m17 APP-2).
@@ -904,6 +924,8 @@ def plan_draft(
     ``curve`` (the web's plan page) adds each comparison's run time at those
     targets as ``curve`` — :func:`abkit.planning.plan.tradeoff_curve`, the same
     solve at other targets over the history this call already read.
+    ``approximate`` sizes a resampling comparison as its type's closed-form
+    method (the line carries ``sized_as`` and says so) instead of refusing it.
     """
     from abkit.planning import PlanOptions
     from abkit.planning import plan_draft as plan
@@ -921,6 +943,7 @@ def plan_draft(
             options=PlanOptions(**options),
             limits=_limits(handle),
             audiences_by_name=handle.audiences,
+            approximate=approximate,
         )
     out = result.to_dict()
     if curve:

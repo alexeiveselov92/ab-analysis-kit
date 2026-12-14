@@ -21,10 +21,13 @@ ending at local midnight of the start day.
 - Traffic is that DISTINCT-unit count divided by the duration — units, never a
   fraction metric's trials. It is an upper bound on exposure, and only under
   that window condition — which is why the window is not a separate knob.
-- No covariate correlation comes from history, so a CUPED comparison is sized
-  on raw variance (the plan says so).
-- Ratio and bootstrap comparisons are refused by sizing and listed as such,
-  never dropped.
+- A CUPED comparison takes its covariate correlation from the population's own
+  pre-period (since ``0.14.6``); the plan says when it is sized on raw variance.
+- Ratio and rank comparisons are refused by sizing and listed as such, never
+  dropped. A resampling (bootstrap-family) comparison is refused too, unless the
+  caller asks for the approximation (``plan_draft(approximate=True)``, the web's
+  plan page): it is then SIZED as the project's closed-form method for its
+  metric type, says so on its line, and keeps its own method in the YAML.
 - Guardrails are chosen for harm, not sensitivity, so a ranking says nothing
   about which guardrail to pick.
 """
@@ -32,7 +35,7 @@ ending at local midnight of the start day.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -55,6 +58,7 @@ from abkit.planning.plan import (
     _check_history_until,
     _check_ranges,
     history_reader,
+    is_resampling,
     plan_experiment,
     preflight,
     resolve_audience,
@@ -108,6 +112,16 @@ class DraftExperiment(BaseModel):
     )
     alpha: float | None = Field(default=None, gt=0, lt=1)
     correction: Literal["none", "bonferroni", "benjamini_hochberg", "holm"] | None = None
+    guardrail_correction: Literal["inherit", "none"] | None = Field(
+        default=None, description="none: safety metrics at the raw alpha (default: the project's)"
+    )
+    secondary_correction: Literal["inherit", "none"] | None = Field(
+        default=None,
+        description=(
+            "none: the metrics that are neither main nor safety at the raw alpha, and out "
+            "of the divisor (default: the project's)"
+        ),
+    )
     sequential: bool = False
     comparisons: list[DraftComparison] = Field(..., min_length=1)
     traffic_per_day: float | None = Field(
@@ -244,6 +258,10 @@ class DraftExperiment(BaseModel):
             data["alpha"] = self.alpha
         if self.correction is not None:
             data["correction"] = self.correction
+        if self.guardrail_correction is not None:
+            data["guardrail_correction"] = self.guardrail_correction
+        if self.secondary_correction is not None:
+            data["secondary_correction"] = self.secondary_correction
         if self.sequential:
             data["sequential"] = {"enabled": True, "scheme": "always_valid"}
         return data
@@ -326,9 +344,23 @@ class DraftPlan:
     plan: ExperimentPlan
     yaml: str
     notes: tuple[str, ...]
+    #: ``{metric: (method, sized_as)}``: lines sized as another method (``approximate``)
+    sized_as: Mapping[str, tuple[str, str]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         out = self.plan.to_dict()
+        for comparison in out["comparisons"]:
+            stand_in = self.sized_as.get(comparison["metric"])
+            if stand_in is None:
+                continue
+            method, sized = stand_in
+            comparison["method"] = method
+            comparison["sized_as"] = sized
+            comparison["notes"].append(
+                f"{method} has no power formula: this line is sized as {sized}, which "
+                f"compares the same averages — close on groups this large. "
+                f"`abk validate --inject-effect` measures {method}'s power exactly"
+            )
         # A draft's baseline `n` is an override or a population, never a sample
         # this experiment collected, so "already powered at it" means nothing
         # here; `fits_horizon` is the answer a draft has.
@@ -350,8 +382,13 @@ def plan_draft(
     options: PlanOptions = PlanOptions(),
     limits: PlanLimits | None = None,
     audiences_by_name: Mapping[str, Any] | None = None,
+    approximate: bool = False,
 ) -> DraftPlan:
     """Plan *draft* exactly as an experiment with the same fields is planned.
+
+    ``approximate`` sizes a resampling comparison as its type's closed-form
+    method instead of refusing it (:func:`_approximate_resampling`); the line
+    says so and the YAML keeps the method that was asked for.
 
     *options* carries what a plan of an existing experiment takes too (a target
     MDE, power, alpha, baseline overrides, an arrival-rate override). The
@@ -443,12 +480,11 @@ def plan_draft(
                     "exposure, and only because the window equals the planned duration"
                     + ("" if share == 1.0 else f"; times the {share:.0%} the change reaches")
                 )
-            notes.append(
-                "no covariate correlation comes from history: a CUPED comparison is sized "
-                "on raw variance here"
-            )
+    sizing_experiment, sized_as = experiment, {}
+    if approximate:
+        sizing_experiment, sized_as = _approximate_resampling(draft, project, metrics_by_name)
     plan = plan_experiment(
-        experiment,
+        sizing_experiment,
         project=project,
         project_root=project_root,
         metrics_by_name=metrics_by_name,
@@ -477,7 +513,44 @@ def plan_draft(
         plan=plan,
         yaml=draft_yaml(draft, project=project, metrics=metrics_by_name),
         notes=tuple(notes),
+        sized_as=sized_as,
     )
+
+
+def _approximate_resampling(
+    draft: DraftExperiment, project: ProjectConfig, metrics: Mapping[str, Any]
+) -> tuple[ExperimentConfig, dict[str, tuple[str, str]]]:
+    """The draft as it is SIZED when a resampling method stands in for nothing.
+
+    A bootstrap-family comparison has no power formula, so it is sized as the
+    project's closed-form method for its metric type (its ``test_type`` kept),
+    and ``{metric: (method, sized_as)}`` says which lines were. Only resampling
+    methods (``is_resampling``): a rank method measures a different quantity,
+    so sizing it as a t-test would size the wrong effect, and it stays refused.
+    The returned config is for sizing only — the YAML keeps the draft's methods.
+    """
+    sized_as: dict[str, tuple[str, str]] = {}
+    comparisons: list[DraftComparison] = []
+    for comparison in draft.comparisons:
+        method = comparison.method or project.statistics.method_for(
+            _metric_type(metrics, comparison.metric)
+        )
+        cls = get_method_class(str(method["name"]))
+        substitute = project.statistics.method_for(_metric_type(metrics, comparison.metric))
+        sub_cls = get_method_class(str(substitute["name"]))
+        if is_resampling(cls) and not sub_cls.requires_samples and not cls.is_paired:
+            params = dict(substitute.get("params") or {})
+            test_type = (method.get("params") or {}).get("test_type")
+            if test_type is not None and any(s.name == "test_type" for s in sub_cls.param_specs):
+                params["test_type"] = test_type
+            substitute = {"name": substitute["name"], **({"params": params} if params else {})}
+            sized_as[comparison.metric] = (str(method["name"]), str(substitute["name"]))
+            comparison = comparison.model_copy(update={"method": substitute})
+        comparisons.append(comparison)
+    if not sized_as:
+        return build_draft_config(draft, project=project, metrics=metrics), {}
+    stand_in = draft.model_copy(update={"comparisons": comparisons})
+    return build_draft_config(stand_in, project=project, metrics=metrics), sized_as
 
 
 def _grid(experiment: ExperimentConfig, project: ProjectConfig, limits: PlanLimits | None) -> Any:
@@ -570,6 +643,38 @@ class CandidateRanking:
             "candidates": [candidate.to_dict() for candidate in self.candidates],
             "caveats": list(self.caveats),
         }
+
+
+def method_choices(project: ProjectConfig) -> dict[str, list[dict[str, Any]]]:
+    """The methods a draft can declare, per metric type, and how each is sized.
+
+    Derived from the registry (methods are plugins): every unpaired method whose
+    input kind is the type's. ``sizing`` is ``exact`` (a power formula),
+    ``approx`` (a resampling method, sized as the type's default under
+    ``plan_draft(approximate=True)``) or ``none`` (refused by sizing: a ratio or a
+    rank method). The type's default comes first.
+    """
+    from abkit.stats import available_methods
+
+    out: dict[str, list[dict[str, Any]]] = {}
+    for metric_type in ("fraction", "sample", "ratio"):
+        default = str(project.statistics.method_for(metric_type)["name"])
+        default_cls = get_method_class(default)
+        rows = []
+        for name in available_methods():
+            cls = get_method_class(name)
+            if cls.is_paired or cls.input_kind != metric_type:
+                continue
+            if cls.input_kind == "ratio" or (cls.requires_samples and not is_resampling(cls)):
+                sizing = "none"
+            elif cls.requires_samples:
+                sizing = "none" if default_cls.requires_samples else "approx"
+            else:
+                sizing = "exact"
+            rows.append({"name": name, "sizing": sizing, "default": name == default})
+        rows.sort(key=lambda r: (not r["default"], r["sizing"] != "exact", r["name"]))
+        out[metric_type] = rows
+    return out
 
 
 RANKING_CAVEATS = (

@@ -185,7 +185,7 @@ abk plan --select onboarding_v2 --from-history 28d --audience paid_installs \
 - **A metric measured some days after entry** (day-7 retention, say) is not
   final until those days have passed. Declare them on the metric —
   `maturity_days: 7` — and every run time the plan gives (the headline, the
-  slider's curve, "fits the horizon") adds them: the last person needed must
+  page's curve, "fits the horizon") adds them: the last person needed must
   also be measured. Without the declaration the plan cannot know, and says so
   beside a total forecast.
 - **The forecast is saved with the experiment.** A draft writes it as
@@ -282,6 +282,13 @@ name), so:
 - **bootstrap / resampling methods** (all `*-bootstrap` variants) — no closed-form
   power → SKIPPED. To measure their power empirically, use
   `abk validate --inject-effect` instead (see [Validating with A/A](validate.md)).
+  A **draft** may ask for an approximation instead (`plan_draft(...,
+  approximate=True)`, which the web's Plan page does): a resampling line is then
+  sized as the project's default method for its metric type (`t-test`, with its
+  `test_type`), which compares the same averages and agrees closely on groups
+  this large. The reply marks the line with `sized_as` and a note; the YAML keeps
+  the resampling method. A rank method (`mann-whitney`) stays refused — its effect
+  is in different units.
 - **paired designs** (`paired-*`) → SKIPPED.
 
 ### CUPED is sized on its own covariate correlation
@@ -462,10 +469,16 @@ The library has two more entries the CLI does not expose:
   `forecast` (`{per_day}` or `{total, days}`, plus a `note`) when history is
   not the traffic, a `history_until` day to read the numbers from another
   period, and a `traffic_share`, the part of the traffic the change reaches.
-  The forecast is written into the draft's YAML as `forecast:`.
+  The forecast is written into the draft's YAML as `forecast:`. A draft also
+  takes `guardrail_correction` and `secondary_correction` (`none` keeps the
+  correction on the main and safety metrics only), and each comparison its own
+  role, method, `min_effect` and `desired_direction`.
+- `method_choices(project)` lists, per metric type, the methods a plan can size:
+  `exact` (a power formula), `approx` (sized as the type's default) or `none`
+  (refused) — the web's method menu.
 - `plan_metric_candidates(draft, metrics, …)` ranks metrics by the relative
   effect the planned duration could detect, to help choose the primary metric.
-  A CUPED metric is ranked as a plain t-test (history carries no covariate);
+  A CUPED metric is ranked on the correlation its pre-period shows in history;
   ratio and resampling methods are listed as not rankable; guardrails are chosen
   for harm, not sensitivity, so the ranking says nothing about them.
 

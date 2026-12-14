@@ -415,17 +415,31 @@ paths:
   viewport (`chartWidth`), because a 900-unit box on a phone draws 5px labels. The x-axis starts at the
   first look WITH an estimate (a day-7 metric's first week is null looks; the
   axis began at them and drew an empty stretch), and the page says why.
-- **The plan page answers without a button and the slider asks nothing.**
-  Every input that changes the numbers re-plans (debounced, the newest reply
-  wins); the reply's per-comparison `curve` (`planning.plan.tradeoff_curve`,
-  stops = `api_v1.PLAN_CURVE`) is the run time at each slider stop — the
-  line's own solve at another target, the binding contrast's N, over the
-  history already read — so the slider and the chart read it locally and the
-  web still computes nothing. `days` is both "the longest it can run" and the
-  history window (a draft has one `duration_days`), which is why a server's
-  `--max-history-days` refusal is worded as a run-time limit. The name is sent
-  only when Create/Copy needs the YAML (one more plan), never per keystroke:
-  every plan spends the warehouse budget.
+- **The plan page answers without a button and a target asks nothing.**
+  Five folding sections on the left, the answer sticky on the right (Plan v2).
+  Every input that changes the solve (a metric, a role, a method, the groups,
+  how sure, who, when) re-plans the WHOLE draft, debounced, the newest reply
+  wins. Each reply comparison carries `curve` (`planning.plan.tradeoff_curve`
+  at `api_v1.PLAN_CURVE`), so a metric's own −/+ target and its direction move
+  locally: the run time is the max over metrics of their curve point (the
+  "binding" metric, named with why). Targets and the name are sent only by
+  Create/Copy YAML (the one plan whose YAML is wanted) — every plan spends the
+  warehouse budget. A guardrail's change is its HARM, signed opposite to its
+  aim. `days` is both "the longest it can run" and the history window (a draft
+  has one `duration_days`), which is why a server's `--max-history-days`
+  refusal is worded as a run-time limit. The web asks with `approximate=True`:
+  a resampling method is sized as the type's default (`sized_as`, a note, "≈"
+  on the page; the YAML keeps the method), a rank method stays refused. The
+  method menu is `list_metrics.plan_methods` (`planning.method_choices`, in
+  planning because control/serve may not import stats). After a reply the
+  sections are repainted except the one holding a focused input, or typing in
+  the share field lost focus on every answer.
+  The right column is THREE cards (the answer, the curve with a legend, every
+  metric): one card with all three hid the chart. The first read shows their
+  skeletons; a re-plan keeps the old answer dimmed under a running bar. A 429
+  (the server's plans-per-minute budget — 5 for anonymous callers) keeps the
+  answer, says so in plain words and re-asks after 20 s: the first build showed
+  the raw budget refusal as an error.
 - **The plan form always reads the baseline from history** (`from_history`),
   and a typed traffic only replaces the rate — a draft takes both. A metric
   with no data before the start date is the commonest refusal, so the page
