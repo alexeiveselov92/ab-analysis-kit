@@ -10,10 +10,10 @@ paths:
 
 > Milestone history: what shipped when, the status narrative, the release record. Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists.
 
-## Status narrative as of `0.14.4` (moved from the core file)
+## Status narrative as of `0.14.5` (moved from the core file)
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M15, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.14.4`)** and
+> Reflects: **M1–M15, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.14.5`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -70,7 +70,9 @@ paths:
 > drop-downs, calendar, tooltips), a searchable metric picker, words in the
 > metric's unit and the draft plan in the metric's `unit_key` (#168); **`0.14.4`**
 > which way is good on every metric line, and only Higher/Lower where
-> `desired_direction` is not declared, plus a level-2 warning for it (#170). Record:
+> `desired_direction` is not declared, plus a level-2 warning for it (#170); **`0.14.5`** the web installs as an app
+> behind a sign-in gateway, PNG icons, the chart from the first estimate, and a
+> README that says what abkit is for (#172, #173). Record:
 > [m15-implementation-plan.md](../../../docs/specs/m15-implementation-plan.md).
 > Design contracts for what is being *built next* (M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);

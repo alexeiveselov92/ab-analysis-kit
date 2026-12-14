@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.5] - 2026-12-14
+
 ### Fixed
 
 - **The web can be installed as an app behind a sign-in gateway.** A browser fetches the PWA manifest without
