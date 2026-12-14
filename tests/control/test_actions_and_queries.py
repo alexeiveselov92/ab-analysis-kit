@@ -50,6 +50,7 @@ correction: none
 comparisons:
   - metric: revenue
     is_main_metric: true
+    desired_direction: increase
     method: {{name: t-test}}
 """
 METRIC_YML = """\

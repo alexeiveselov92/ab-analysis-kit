@@ -219,8 +219,8 @@ class DraftExperiment(BaseModel):
                 entry["is_guardrail"] = True
             if comparison.min_effect is not None:
                 entry["min_effect"] = comparison.min_effect
-            if comparison.desired_direction != "increase":
-                entry["desired_direction"] = comparison.desired_direction
+            # always written: an omitted direction is a level-2 warning
+            entry["desired_direction"] = comparison.desired_direction
             comparisons.append(entry)
         data: dict[str, Any] = {
             "name": self.name,

@@ -826,6 +826,8 @@ def build_overview_boot_entries(
                         "is_main_metric": bool(comparison.is_main_metric),
                         "is_guardrail": bool(comparison.is_guardrail),
                         "test_type": comparison_test_type(comparison),
+                        "desired_direction": comparison.desired_direction,
+                        "direction_declared": comparison.direction_declared,
                     }
                     for comparison in experiment.comparisons
                 ],

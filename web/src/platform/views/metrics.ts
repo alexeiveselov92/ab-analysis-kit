@@ -17,7 +17,8 @@ import type { HistoryEntry, HistoryPair, MetricHistory, MetricSummary } from '..
 import { chip, failed, loading, tabs } from '../ui';
 
 type View = 'across' | 'time' | 'def';
-type Outcome = 'all' | 'better' | 'worse' | 'none' | 'open';
+// 'moved': a clear change in an experiment that never said which way is good
+type Outcome = 'all' | 'better' | 'worse' | 'moved' | 'none' | 'open';
 
 interface Line {
   entry: HistoryEntry;
@@ -30,6 +31,11 @@ interface Line {
 /** The outcome of one pair, in the metric's desired direction. */
 function outcomeOf(entry: HistoryEntry, pair: HistoryPair): { tone: Tone; word: string; outcome: Outcome } {
   const over = isOver(entry.status, isoMs(entry.horizon));
+  const clear = pair.verdict ? pair.verdict === 'WIN' || pair.verdict === 'LOSE' : !!pair.reject && pair.effect !== null;
+  if (entry.direction_declared === false && clear) {
+    const up = (pair.effect ?? 0) >= 0;
+    return { tone: 'flat', word: up ? 'Went up' : 'Went down', outcome: 'moved' };
+  }
   if (pair.verdict) {
     const w = pairWord(pair.verdict, over);
     const outcome: Outcome =
@@ -232,6 +238,7 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
         ['all', 'All'],
         ['better', 'Right way'],
         ['worse', 'Wrong way'],
+        ...(all.some((l) => l.outcome === 'moved') ? ([['moved', 'Moved, good way not set']] as Array<[Outcome, string]>) : []),
         ['none', 'No change'],
         ['open', 'Still running'],
       ];

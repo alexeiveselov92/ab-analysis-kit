@@ -742,12 +742,16 @@ class TestComparisonsSubList:
                 "is_main_metric": True,
                 "is_guardrail": False,
                 "test_type": "relative",
+                "desired_direction": "increase",
+                "direction_declared": False,
             },
             {
                 "metric": "signups",
                 "is_main_metric": False,
                 "is_guardrail": False,
                 "test_type": "relative",
+                "desired_direction": "increase",
+                "direction_declared": False,
             },
         ]
 
@@ -1032,6 +1036,8 @@ class TestBootEntries:
                         "is_main_metric": True,
                         "is_guardrail": False,
                         "test_type": "relative",
+                        "desired_direction": "increase",
+                        "direction_declared": False,
                     }
                 ],
             }

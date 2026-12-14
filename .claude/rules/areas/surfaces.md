@@ -484,6 +484,14 @@ paths:
   `window.prompt|confirm|alert`; the owner rejected each native control on
   sight, so a new one is a regression, not a shortcut. `metricpick.ts` is the
   searchable metric picker and the list helpers Metrics shares.
+- **A clear change on a metric with no declared good way is only Higher/Lower.**
+  `ComparisonConfig.direction_declared` (`desired_direction` in
+  `model_fields_set`) rides the board entry and the three reads; `format.ts`'s
+  `pairWordFor`/`movedWord`/`directionMark` word it in the results row, the
+  headline `judge`, the per-arm list and the Metrics page (outcome `moved`,
+  counted apart). The verdict itself still uses the default `increase` —
+  nothing moved in `readout.evaluate()`. An ABSENT flag reads as declared, so an
+  older server words as before. Level 2 warns once per experiment.
 - **Words follow the unit** (`format.unitWords(unit_key)`: `club_id` →
   clubs), and the web's draft plan takes the metric's `unit_key`
   (`api_v1._metric_unit`) — fixed at `user_id` it refused every non-user metric.

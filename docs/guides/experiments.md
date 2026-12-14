@@ -321,7 +321,12 @@ binds one library metric to one statistical method.
   result cannot be distinguished from an underpowered one.
 - **`desired_direction`** — `increase` (default) or `decrease`. Which effect
   sign is *good* for this metric. It orients WIN vs LOSE for main metrics and
-  the regression check for guardrails.
+  the regression check for guardrails. **Declare it on every comparison**: the
+  default calls any rise better, which reads a cost (refunds, payouts, latency)
+  backwards. An omitted direction is a config-check warning (`abk run` prints
+  it), and the `abk serve` web shows such a metric's clear change only as
+  *Higher* / *Lower* with "good way not set", never as better or worse — the
+  verdict itself still uses the default.
 
 `min_effect` and `desired_direction` are **read-time verdict inputs**: they are
 not method parameters and never enter `method_config_id`, so editing them does
