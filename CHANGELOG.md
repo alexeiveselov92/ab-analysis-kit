@@ -13,6 +13,14 @@ number change).
 
 ## [Unreleased]
 
+### Added
+
+- **`abk serve --public-url` (`ABK_SERVE_PUBLIC_URL`): replies link to the web.** With the address people open the
+  web at, every experiment and metric reply — MCP tools and `/api/v1` alike — carries a `url` to its page (the
+  experiment, the metric, the Checks tab for the A/A and traffic checks), and the MCP server's instructions say the
+  web exists. An agent never told about the web answered "abkit has no UI" and sent people to dashboards and raw
+  YAML instead.
+
 ## [0.14.5] - 2026-12-14
 
 ### Fixed

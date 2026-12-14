@@ -905,6 +905,15 @@ def mcp(
     ),
 )
 @click.option(
+    "--public-url",
+    default=None,
+    envvar="ABK_SERVE_PUBLIC_URL",
+    help=(
+        "The address people open the web at (e.g. https://abkit.example.com). Replies "
+        "then carry a `url` to each experiment's and metric's page"
+    ),
+)
+@click.option(
     "--expose-sql",
     is_flag=True,
     envvar="ABK_SERVE_EXPOSE_SQL",
@@ -943,6 +952,7 @@ def serve(
     git_api_url: str,
     replicas: int,
     checkout_refresh: str | None,
+    public_url: str | None,
     expose_sql: bool,
     insecure_no_auth: bool,
 ) -> None:
@@ -980,6 +990,7 @@ def serve(
         git_api_url=git_api_url,
         replicas=replicas,
         checkout_refresh=checkout_refresh,
+        public_url=public_url,
         expose_sql=expose_sql,
         insecure_no_auth=insecure_no_auth,
     )

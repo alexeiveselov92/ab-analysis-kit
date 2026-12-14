@@ -39,6 +39,31 @@ MAX_SERIES_POINTS = 500
 _ROW_MS_FIELDS = ("start_ts", "horizon_ts", "last_end_ts")
 
 
+def web_link(handle: ProjectHandle, route: str) -> str | None:
+    """The web page for *route* (``e/<experiment>``, ``metrics/<metric>``), or
+    None where the door has no web. A person can open it; an agent should hand
+    it over rather than describe where to click."""
+    base = getattr(handle, "web_url", None)  # a stand-in handle may not carry it
+    if base is None:
+        return None
+    from urllib.parse import quote
+
+    head, _, rest = route.partition("/")
+    return f"{base}#/{head}/{quote(rest, safe='/')}" if rest else f"{base}#/{head}"
+
+
+def _url(handle: ProjectHandle, route: str) -> dict[str, str]:
+    """``{"url": …}`` to spread into a reply, or nothing where there is no web."""
+    link = web_link(handle, route)
+    return {} if link is None else {"url": link}
+
+
+def _with_url(reply: dict[str, Any], url: str | None) -> dict[str, Any]:
+    if url is not None:
+        reply["url"] = url
+    return reply
+
+
 def _experiment(handle: ProjectHandle, name: str) -> ExperimentConfig:
     entry = handle.experiment_entry(name)
     if entry is None:
@@ -63,8 +88,9 @@ def list_experiments(handle: ProjectHandle) -> dict[str, Any]:
         row.pop("dir", None)
         for key in _ROW_MS_FIELDS:
             row[key] = ms_to_iso(row.get(key))
-        rows.append(row)
-    return to_jsonable({"project": handle.name, "count": len(rows), "experiments": rows})
+        rows.append(_with_url(row, web_link(handle, f"e/{experiment.name}")))
+    reply = {"project": handle.name, "count": len(rows), "experiments": rows}
+    return to_jsonable(_with_url(reply, getattr(handle, "web_url", None)))
 
 
 def redact_report_payload(handle: ProjectHandle, payload: dict[str, Any]) -> dict[str, Any]:
@@ -105,6 +131,7 @@ def get_experiment(handle: ProjectHandle, name: str) -> dict[str, Any]:
     return to_jsonable(
         {
             "name": experiment.name,
+            **_url(handle, f"e/{experiment.name}"),
             "status": experiment.status,
             "description": experiment.description,
             "owner": experiment.owner,
@@ -168,6 +195,7 @@ def get_readout(handle: ProjectHandle, name: str) -> dict[str, Any]:
     if loaded is None:
         return {
             "experiment": experiment.name,
+            **_url(handle, f"e/{experiment.name}"),
             "readout": None,
             "reason": "no computed results for this experiment yet — run `abk run`",
         }
@@ -175,6 +203,7 @@ def get_readout(handle: ProjectHandle, name: str) -> dict[str, Any]:
     return to_jsonable(
         {
             "experiment": experiment.name,
+            **_url(handle, f"e/{experiment.name}"),
             "readout": readout.to_dict(),
             "rows_read": len(rows),
             "note": (
@@ -249,6 +278,7 @@ def query_series(
     return to_jsonable(
         {
             "experiment": experiment.name,
+            **_url(handle, f"e/{experiment.name}"),
             "metric": metric,
             "pair": list(wanted),
             "method": comparison.method.name,
@@ -415,6 +445,7 @@ def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
     return to_jsonable(
         {
             "experiment": experiment.name,
+            **_url(handle, f"e/{experiment.name}"),
             "control": control,
             "treatments": list(experiment.treatments),
             "computed": loaded is not None,
@@ -510,6 +541,7 @@ def get_calibration(handle: ProjectHandle, name: str) -> dict[str, Any]:
     return to_jsonable(
         {
             "experiment": experiment.name,
+            **_url(handle, f"e/{experiment.name}/checks"),
             "comparisons": comparisons,
             "family": block.get("family"),
             "runs_read": len(aa_rows),
@@ -536,6 +568,7 @@ def get_traffic_check(handle: ProjectHandle, name: str) -> dict[str, Any]:
     if forecast is None:
         return {
             "experiment": experiment.name,
+            **_url(handle, f"e/{experiment.name}/checks"),
             "check": None,
             "reason": "no traffic forecast was saved with this experiment",
         }
@@ -554,6 +587,7 @@ def get_traffic_check(handle: ProjectHandle, name: str) -> dict[str, Any]:
     return to_jsonable(
         {
             "experiment": experiment.name,
+            **_url(handle, f"e/{experiment.name}/checks"),
             "check": check.to_dict(),
             "note": (
                 "came = every arm's units at each look (the people who saw the change); "
@@ -660,6 +694,7 @@ def query_metric_history(handle: ProjectHandle, name: str) -> dict[str, Any]:
             entries.append(
                 {
                     "experiment": experiment.name,
+                    **_url(handle, f"e/{experiment.name}"),
                     "description": experiment.description,
                     "owner": experiment.owner,
                     "tags": list(experiment.tags or []),
@@ -801,6 +836,7 @@ def _metric_summary(handle: ProjectHandle, metric: Any) -> dict[str, Any]:
     }
     return {
         "name": metric.name,
+        **_url(handle, f"metrics/{metric.name}"),
         "type": metric.type,
         "description": getattr(metric, "description", None),
         "tags": list(getattr(metric, "tags", None) or []),
@@ -1215,6 +1251,7 @@ def get_unit_query(
     return to_jsonable(
         {
             "experiment": experiment.name,
+            **_url(handle, f"e/{experiment.name}"),
             "metric": metric_config.name,
             "end_ts": cutoff.end_ts.isoformat() + "Z",
             "metric_sql": metric_sql,

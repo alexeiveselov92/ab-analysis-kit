@@ -643,3 +643,53 @@ def test_the_hosted_door_does_not_serve_the_local_tools(client_for):
     # and calling one anyway is an unknown tool, not a file read
     result = mcp_call(client, "get_file_info", {"path": "/etc/passwd"}).json()
     assert result.get("error") or result["result"]["isError"]
+
+
+# ── links to the web ─────────────────────────────────────────────────────────
+
+
+class TestWebLinks:
+    """An agent told nothing about the web answered "abkit has no UI" and sent people
+    to dashboards and raw YAML. With --public-url every experiment and metric reply
+    carries its page, and the server's instructions say the web exists."""
+
+    def test_replies_link_each_experiment_and_metric_to_its_page(self, client_for):
+        client = client_for(public_url="https://ab.example.com/")
+        rows = client.get("/api/v1/projects/demo/experiments", headers=web()).json()
+        [row] = [r for r in rows["experiments"] if r["name"] == EXP]
+        assert row["url"] == f"https://ab.example.com/#/e/{EXP}"
+        assert rows["url"] == "https://ab.example.com/"
+        metric = client.get(f"/api/v1/projects/demo/metrics/{CR}", headers=web()).json()
+        assert metric["url"] == f"https://ab.example.com/#/metrics/{CR}"
+        reply = mcp_call(client, "get_calibration", {"name": EXP}).json()["result"]
+        assert json.loads(reply["content"][0]["text"])["url"].endswith(f"#/e/{EXP}/checks")
+
+    def test_the_instructions_name_the_web_only_when_there_is_one(self, client_for):
+        def instructions(client) -> str:
+            body = {
+                "jsonrpc": "2.0",
+                "id": "1",
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "t", "version": "1"},
+                },
+            }
+            headers = {"Authorization": f"Bearer {MCP_TOKEN}", "Accept": ACCEPT}
+            return client.post("/mcp", json=body, headers=headers).json()["result"]["instructions"]
+
+        assert "https://ab.example.com/" in instructions(
+            client_for(public_url="https://ab.example.com")
+        )
+        plain = client_for()
+        assert "browser" not in instructions(plain)
+        rows = plain.get("/api/v1/projects/demo/experiments", headers=web()).json()
+        assert all("url" not in r for r in rows["experiments"])
+
+    @pytest.mark.parametrize(
+        "bad", ["ab.example.com", "ftp://ab.example.com", "https://ab.example.com/?x=1"]
+    )
+    def test_a_public_url_that_is_not_an_address_is_refused(self, root, bad):
+        with pytest.raises(ServeError, match="--public-url"):
+            _settings(root, public_url=bad)

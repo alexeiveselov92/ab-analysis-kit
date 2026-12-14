@@ -62,6 +62,9 @@ class ServeSettings:
     git_repo: str | None = None
     git_api_url: str = "https://api.github.com"
     git_token: str | None = field(default=None, repr=False)
+    #: The address people open the web at, behind the gateway (``--public-url``).
+    #: Replies then link every experiment and metric to its page.
+    public_url: str | None = None
     #: How many replicas serve these projects — a DECLARATION, used to refuse
     #: what is single-box only (``--config-writes local``, D15).
     replicas: int = 1
@@ -147,6 +150,20 @@ class ServeSettings:
                     "sent by the gateway on every call, a signing key never leaves here"
                 )
 
+        if self.public_url is not None:
+            from urllib.parse import urlsplit
+
+            parts = urlsplit(self.public_url)
+            if parts.scheme not in ("https", "http") or not parts.netloc:
+                raise ServeError(
+                    f"--public-url must be an http(s) address, not {self.public_url!r}"
+                )
+            if parts.query or parts.fragment:
+                raise ServeError(
+                    "--public-url is the web's address alone: no ?query and no #fragment "
+                    "(the links add their own)"
+                )
+            object.__setattr__(self, "public_url", self.public_url.rstrip("/"))
         if self.enable_writes:
             self._check_writes()
         if self.config_writes is not None:
