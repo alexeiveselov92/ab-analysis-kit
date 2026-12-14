@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.6] - 2026-12-14
+
 ### Added
 
 - **`abk serve --public-url` (`ABK_SERVE_PUBLIC_URL`): replies link to the web.** With the address people open the
