@@ -277,8 +277,101 @@ class TestDraft:
         assert runtime["rate_control_per_day"] == pytest.approx(units / 14 * 0.5, rel=1e-12)
         assert "over the 14 days before the start" in runtime["rate_source"]
         assert any("UPPER bound" in note for note in payload["draft"]["notes"])
-        assert any("raw variance" in note for note in payload["draft"]["notes"])
+        # the population read carries the CUPED correlation since 0.14.6: the
+        # draft no longer claims every CUPED line is sized on raw variance
+        assert not any("no covariate correlation" in note for note in payload["draft"]["notes"])
         assert "history 14d" in payload["comparisons"][0]["baseline"]["source"]
+
+    def test_a_resampling_line_is_sized_as_its_types_method_only_when_asked(self, scaffold):
+        """The web plans a bootstrap metric as the t-test of the same means (≈), and
+        says so; the YAML keeps the bootstrap. A rank method measures another
+        quantity, so it stays refused even then."""
+        context, warehouse = scaffold
+        boot = {"name": "bootstrap", "params": {"test_type": "relative"}}
+        draft = _example_draft(
+            comparisons=[
+                DraftComparison(metric=CR, is_main_metric=True),
+                DraftComparison(metric=ARPU, method=boot),
+            ]
+        )
+        call = {
+            "project": context.project,
+            "project_root": context.root,
+            "metrics_by_name": context.metrics_by_name,
+            "manager": warehouse,
+            "options": PlanOptions(
+                baselines={**OVERRIDES, ARPU: {"mean": 12.5, "std": 30.0, "n": 8000.0}}, mde=0.05
+            ),
+        }
+        refused = plan_draft(draft, **call).to_dict()["comparisons"][1]
+        assert refused["refused"] and refused["method"] == "bootstrap"
+        drafted = plan_draft(draft, approximate=True, **call)
+        line = drafted.to_dict()["comparisons"][1]
+        assert (line["method"], line["sized_as"], line["refused"]) == ("bootstrap", "t-test", None)
+        assert any("bootstrap has no power formula" in n for n in line["notes"])
+        assert "name: bootstrap" in drafted.yaml and "name: t-test" not in drafted.yaml
+        # the same solve a t-test line gets
+        as_t = plan_draft(
+            draft.model_copy(
+                update={
+                    "comparisons": [
+                        draft.comparisons[0],
+                        DraftComparison(
+                            metric=ARPU,
+                            method={"name": "t-test", "params": {"test_type": "relative"}},
+                        ),
+                    ]
+                }
+            ),
+            **call,
+        ).to_dict()["comparisons"][1]
+        assert line["required_n_control"] == as_t["required_n_control"]
+        ranked = plan_draft(
+            draft.model_copy(
+                update={
+                    "comparisons": [
+                        draft.comparisons[0],
+                        DraftComparison(metric=ARPU, method={"name": "mann-whitney"}),
+                    ]
+                }
+            ),
+            approximate=True,
+            **call,
+        ).to_dict()["comparisons"][1]
+        assert ranked["refused"] == "rank method — no versioned power formula"
+        assert "sized_as" not in ranked
+
+    def test_the_method_choices_follow_the_registry_and_say_how_each_is_sized(self, scaffold):
+        from abkit.planning import method_choices
+
+        context, _warehouse = scaffold
+        choices = method_choices(context.project)
+        sizing = {t: {r["name"]: r["sizing"] for r in rows} for t, rows in choices.items()}
+        assert choices["sample"][0] == {"name": "t-test", "sizing": "exact", "default": True}
+        assert sizing["sample"]["cuped-t-test"] == "exact"
+        assert sizing["sample"]["bootstrap"] == "approx"
+        assert sizing["sample"]["mann-whitney"] == "none"
+        assert sizing["fraction"] == {"z-test": "exact"}
+        assert sizing["ratio"] == {"ratio-delta": "none"}
+        # paired designs cannot be drafted: never offered
+        assert not any("paired" in name for rows in sizing.values() for name in rows)
+
+    def test_secondary_correction_none_leaves_the_others_at_the_raw_level(self, scaffold):
+        context, warehouse = scaffold
+        call = {
+            "project": context.project,
+            "project_root": context.root,
+            "metrics_by_name": context.metrics_by_name,
+            "manager": warehouse,
+            "options": PlanOptions(baselines=OVERRIDES, mde=0.05),
+        }
+        # three arms: at two, one secondary metric is divided by one either way
+        arms = {"variants": ["control", "treatment", "c"], "expected_split": None}
+        default = plan_draft(_example_draft(**arms), **call)
+        opted = plan_draft(_example_draft(secondary_correction="none", **arms), **call)
+        assert default.to_dict()["comparisons"][1]["alpha"] < 0.05
+        assert opted.to_dict()["comparisons"][1]["alpha"] == pytest.approx(0.05)
+        assert "secondary_correction: none" in opted.yaml
 
     def test_a_draft_needs_traffic_or_history(self):
         with pytest.raises(ValueError, match="traffic_per_day, a forecast or from_history"):

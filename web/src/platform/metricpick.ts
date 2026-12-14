@@ -62,7 +62,6 @@ export function metricPicker(opts: PickerOptions): HTMLElement {
   const button = h('button', {
     type: 'button',
     class: 'p-mpick-btn',
-    id: 'p-plan-metric',
     'aria-haspopup': 'listbox',
     'aria-expanded': 'false',
     'aria-label': opts.label ?? 'Metric',

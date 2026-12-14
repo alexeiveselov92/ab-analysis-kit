@@ -800,6 +800,46 @@ def test_the_plan_route_drafts_without_creating_anything(world):
     assert future.status_code == 400 and "in the future" in future.text
 
 
+def test_the_plan_route_takes_every_metric_and_every_setting(world):
+    """The plan page sends the whole design: each metric's role, method, target and
+    direction, the groups, how sure, and the correction — and the draft's YAML is
+    that design. A bootstrap line is sized as its type's method and says so."""
+    import json
+
+    client, _store, _warehouse, _registry = world
+    metrics = [
+        {"metric": "example_signup_cr", "role": "main", "mde": 0.05},
+        {"metric": "example_arpu", "role": "guardrail", "method": "bootstrap", "mde": 0.1, "direction": "decrease"},
+    ]  # fmt: skip
+    reply = get(
+        client, f"{P}/plan", metrics=json.dumps(metrics), arms="3", control_share="0.4",
+        contrasts="vs_control", correction="holm", secondary_correction="none", sequential="0",
+        alpha="0.1", power="0.9", traffic="5000", name="full_plan",
+    )  # fmt: skip
+    assert reply.status_code == 200, reply.text
+    plan = reply.json()
+    main, guard = plan["comparisons"]
+    assert (main["role"], guard["role"], guard["method"]) == ("main", "guardrail", "bootstrap")
+    assert guard["sized_as"] == "t-test"
+    yaml_text = plan["draft"]["yaml"]
+    for needle in (
+        "control: 0.4", "contrasts: vs_control", "correction: holm", "secondary_correction: none",
+        "alpha: 0.1", "is_guardrail: true", "desired_direction: decrease", "min_effect: 0.1",
+        "name: bootstrap",
+    ):  # fmt: skip
+        assert needle in yaml_text, needle
+    bad = [
+        {"metrics": json.dumps([{"metric": "example_arpu", "role": "secondary"}])},
+        {"metrics": json.dumps(metrics), "metric": "example_signup_cr"},
+        {"metrics": "not json"},
+        {"metrics": json.dumps([{"metric": "example_signup_cr", "role": "boss"}])},
+        {"metrics": json.dumps(metrics), "correction": "sidak"},
+        {"metrics": json.dumps(metrics), "control_share": "0.99"},
+    ]
+    for query in bad:
+        assert get(client, f"{P}/plan", traffic="5000", **query).status_code == 400, query
+
+
 def test_the_plan_route_drafts_in_the_metrics_own_unit(world, monkeypatch):
     """A club metric plans clubs: the draft takes the metric's ``unit_key``. Fixed
     at ``user_id``, the draft was refused as a unit mismatch before any number."""

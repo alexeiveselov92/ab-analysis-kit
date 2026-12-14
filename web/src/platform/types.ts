@@ -347,6 +347,12 @@ export interface PlanCurvePoint {
 
 export interface PlanComparison {
   metric: string;
+  method?: string;
+  /** a resampling method sized as its type's closed-form method (the ≈ lines) */
+  sized_as?: string;
+  role?: 'main' | 'secondary' | 'guardrail';
+  /** the level this line is tested at, after the correction */
+  alpha?: number | null;
   refused: string | null;
   test_type: string | null;
   target_mde: number | null;
@@ -367,6 +373,20 @@ export interface PlanComparison {
   } | null;
   notes: string[];
   curve?: PlanCurvePoint[];
+}
+
+export interface PlanMethodChoice {
+  name: string;
+  /** exact: a power formula; approx: sized as the type's default; none: not sized */
+  sizing: 'exact' | 'approx' | 'none';
+  default: boolean;
+}
+
+export interface MetricList {
+  count: number;
+  metrics: MetricSummary[];
+  plan_methods?: Record<string, PlanMethodChoice[]>;
+  plan_defaults?: { alpha: number; correction: string; secondary_correction: string };
 }
 
 export interface PlanReply {

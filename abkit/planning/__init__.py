@@ -20,6 +20,7 @@ from abkit.planning.draft import (
     MetricCandidate,
     build_draft_config,
     draft_yaml,
+    method_choices,
     plan_draft,
     plan_metric_candidates,
 )
@@ -64,6 +65,7 @@ __all__ = [
     "build_draft_config",
     "draft_yaml",
     "parse_baseline_overrides",
+    "method_choices",
     "plan_draft",
     "plan_experiment",
     "plan_metric_candidates",

@@ -278,8 +278,14 @@ _ROUTES: tuple[_Route, ...] = (
         (*_P, "plan"),
         (
             ("metric", "str", None),
+            ("metrics", "str", None),
             ("name", "str", None),
             ("arms", "int", 2),
+            ("control_share", "float", None),
+            ("contrasts", "str", None),
+            ("correction", "str", None),
+            ("secondary_correction", "str", None),
+            ("sequential", "int", 0),
             ("days", "int", 14),
             ("start", "str", None),
             ("mde", "float", None),
@@ -478,34 +484,62 @@ PLAN_CURVE = (
 
 
 def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
-    """``plan_draft`` from the web's plan form: one main metric, N even arms.
+    """``plan_draft`` from the web's plan form.
 
-    The form asks what a person planning knows (the metric, how many versions,
-    how long, the smallest change worth catching, a name); everything else is
-    the draft's default. The reply carries each comparison's ``curve`` — the
-    run time at every ``PLAN_CURVE`` target — so the page's slider needs no
-    further request. The baseline always comes from the metric's history over
-    the planned duration before the start; ``traffic``, when given, replaces
-    the traffic that history would supply (a draft takes both).
+    The form asks what a person planning knows: the metrics (``metrics``, a JSON
+    list of ``{metric, role, method?, mde?, direction?}`` — ``role`` is
+    ``main``/``secondary``/``guardrail``, ``mde`` the relative change to catch,
+    or for a safety metric the harm that matters), the groups (``arms``, the
+    control's share, which pairs are compared), how sure (``alpha``, ``power``,
+    ``correction``, ``secondary_correction``, ``sequential``), who and how many
+    (``audience``, ``traffic``/``total``+``over``, ``share``), when (``start``,
+    ``days``) and a name; ``metric`` + ``mde`` is the one-main-metric shorthand.
+    The reply carries each comparison's ``curve`` — the run time at every
+    ``PLAN_CURVE`` target — so the page moves each metric's target without a
+    further request. A resampling method is sized as its type's closed-form
+    method (``sized_as`` on its line); its own method stays in the YAML.
     """
     from datetime import date  # noqa: PLC0415
 
-    metric = _required(params, "metric")
     arms = params["arms"]
     if not 2 <= arms <= len(_DRAFT_ARMS):
         raise InvalidRequestError(f"arms must be in 2..{len(_DRAFT_ARMS)}, got {arms}")
+    comparisons = _plan_metrics(params)
+    main = next(c["metric"] for c in comparisons if c.get("is_main_metric"))
+    variants = list(_DRAFT_ARMS[:arms])
     start = params["start"] or date.today().isoformat()
     draft: dict[str, Any] = {
         "name": params["name"] or "draft",
-        "variants": list(_DRAFT_ARMS[:arms]),
-        # the draft counts what the metric counts: a club metric plans clubs,
+        "variants": variants,
+        # the draft counts what the main metric counts: a club metric plans clubs,
         # and a draft fixed at user_id was refused as a unit mismatch
-        **_metric_unit(handle, metric),
+        **_metric_unit(handle, main),
         "start_ts": start,
         "duration_days": params["days"],
-        "comparisons": [{"metric": metric, "is_main_metric": True}],
+        "comparisons": comparisons,
         "from_history": True,
     }
+    share = params["control_share"]
+    if share is not None:
+        if not 0.05 <= share <= 0.95:
+            raise InvalidRequestError(f"control_share must be in 0.05..0.95, got {share}")
+        rest = (1.0 - share) / (arms - 1)
+        draft["expected_split"] = {v: (share if i == 0 else rest) for i, v in enumerate(variants)}
+    for key, allowed in (
+        ("contrasts", ("all_pairs", "vs_control")),
+        ("correction", ("none", "bonferroni", "benjamini_hochberg", "holm")),
+        ("secondary_correction", ("inherit", "none")),
+    ):
+        if params[key] is not None:
+            if params[key] not in allowed:
+                raise InvalidRequestError(f"{key} must be one of {', '.join(allowed)}")
+            draft[key] = params[key]
+    if params["sequential"] not in (0, 1):
+        raise InvalidRequestError("sequential must be 0 or 1")
+    if params["sequential"]:
+        draft["sequential"] = True
+    if params["alpha"] is not None:
+        draft["alpha"] = params["alpha"]
     note = params["note"] or None
     if params["total"] is not None:
         # a batch: the plan answers "enough people?" instead of a run time alone
@@ -525,11 +559,77 @@ def _plan_draft(handle: Any, params: dict[str, Any]) -> Any:
         handle,
         draft,
         curve=PLAN_CURVE,
-        metric=metric,
+        approximate=True,
         mde=params["mde"],
         power=params["power"],
-        alpha=params["alpha"],
     )
+
+
+#: How many metrics one web plan may carry (each is a history read).
+_PLAN_METRICS_MAX = 12
+_PLAN_ROLES = {"main", "secondary", "guardrail"}
+
+
+def _plan_metrics(params: dict[str, Any]) -> list[dict[str, Any]]:
+    """The draft's comparisons from ``metrics`` (JSON) or the ``metric`` shorthand."""
+    import json  # noqa: PLC0415
+
+    raw = params["metrics"]
+    if raw is None:
+        return [{"metric": _required(params, "metric"), "is_main_metric": True}]
+    if params["metric"] is not None or params["mde"] is not None:
+        raise InvalidRequestError(
+            "with metrics, each metric carries its own mde: drop metric and mde"
+        )
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        raise InvalidRequestError("metrics must be a JSON list") from None
+    if not isinstance(items, list) or not 1 <= len(items) <= _PLAN_METRICS_MAX:
+        raise InvalidRequestError(f"metrics must be a JSON list of 1..{_PLAN_METRICS_MAX} entries")
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) - {
+            "metric",
+            "role",
+            "method",
+            "mde",
+            "direction",
+        }:
+            raise InvalidRequestError(
+                "each metrics entry is {metric, role, method?, mde?, direction?}"
+            )
+        metric, role = item.get("metric"), item.get("role", "secondary")
+        if not isinstance(metric, str) or not metric or metric in seen:
+            raise InvalidRequestError("each metrics entry names a different metric")
+        if role not in _PLAN_ROLES:
+            raise InvalidRequestError(f"role must be one of {', '.join(sorted(_PLAN_ROLES))}")
+        seen.add(metric)
+        entry: dict[str, Any] = {
+            "metric": metric,
+            "is_main_metric": role == "main",
+            "is_guardrail": role == "guardrail",
+        }
+        method = item.get("method")
+        if method is not None:
+            if not isinstance(method, str) or not method:
+                raise InvalidRequestError("method is a method's name")
+            entry["method"] = {"name": method}
+        mde = item.get("mde")
+        if mde is not None:
+            if isinstance(mde, bool) or not isinstance(mde, int | float) or not 0 < mde < 10:
+                raise InvalidRequestError("mde is a relative change in (0, 10)")
+            entry["min_effect"] = float(mde)
+        direction = item.get("direction")
+        if direction is not None:
+            if direction not in ("increase", "decrease"):
+                raise InvalidRequestError("direction is increase or decrease")
+            entry["desired_direction"] = direction
+        out.append(entry)
+    if not any(e["is_main_metric"] for e in out):
+        raise InvalidRequestError("one metric must be the main one (role: main)")
+    return out
 
 
 def _metric_unit(handle: Any, metric: str) -> dict[str, Any]:

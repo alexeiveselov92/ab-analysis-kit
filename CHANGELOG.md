@@ -13,6 +13,24 @@ number change).
 
 ## [Unreleased]
 
+### Changed
+
+- **The web's Plan page plans the whole experiment.** Every metric with its role
+  (main, also watch, must not hurt), method, change to catch and aim; the groups
+  (count, the control's share, each-vs-control or every pair); how sure (false-alarm
+  risk, power, the correction for several metrics and `secondary_correction: none`,
+  look once or every day); who and how many; when. The answer stays in view: the run
+  time, the metric that sets it and why, a curve per metric, a table with the level
+  each metric is tested at after the correction. Create/Copy YAML carries every
+  metric's `min_effect` and `desired_direction` into the draft. The plan route takes
+  `metrics` (a JSON list), `control_share`, `contrasts`, `correction`,
+  `secondary_correction` and `sequential`; `metric`+`mde` still plan one metric.
+- **A bootstrap metric can be planned (≈).** A draft asked to approximate sizes a
+  resampling method as its type's default (`t-test`) and marks the line
+  (`sized_as` + a note); the YAML keeps the bootstrap. `abk plan` on an existing
+  experiment still refuses it. `list_metrics` returns `plan_methods` (per type:
+  exact / approx / none) and `plan_defaults`.
+
 ### Fixed
 - **A hosted job no longer reads `done` before its outcome is recorded.**
   `get_job` showed the live process status on a record that still said

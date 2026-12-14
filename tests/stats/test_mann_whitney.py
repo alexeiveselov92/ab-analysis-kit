@@ -142,7 +142,8 @@ def test_the_sample_only_roster_is_declared_not_inferred_from_a_seed() -> None:
 SEED_PROBE_ALLOWED = {
     ("abkit/tuning/recompute.py", "_needs_seed"),
     ("abkit/pipeline/analyze.py", "compare_pairs"),
-    ("abkit/planning/plan.py", "sample_only_refusal"),
+    # which KIND of sample-only method (resampling vs rank), asked after requires_samples
+    ("abkit/planning/plan.py", "is_resampling"),
     ("abkit/planning/draft.py", "_rank_one"),
 }
 

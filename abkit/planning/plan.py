@@ -1064,11 +1064,19 @@ def history_reader(
     return reader
 
 
+def is_resampling(method_cls: type[BaseMethod]) -> bool:
+    """A sample-only method that resamples (it carries a ``seed``): the
+    bootstrap family, as opposed to a rank method."""
+    return method_cls.requires_samples and any(
+        spec.name == "seed" for spec in method_cls.param_specs
+    )
+
+
 def sample_only_refusal(method_cls: type[BaseMethod]) -> str:
     """Why a sample-only method is not sized — worded per family, decided by
     ``requires_samples`` (m15 D3). A resampling method carries a ``seed``; the
     bootstrap sentence is the one the plan golden pins."""
-    if any(spec.name == "seed" for spec in method_cls.param_specs):
+    if is_resampling(method_cls):
         return (
             "resampling method — no closed-form power (measure it with "
             "`abk validate --inject-effect`)"
