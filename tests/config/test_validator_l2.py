@@ -48,6 +48,7 @@ def make_experiment(**overrides) -> ExperimentConfig:
             {
                 "metric": "arpu",
                 "is_main_metric": True,
+                "desired_direction": "increase",
                 "method": {"name": "t-test", "params": {"test_type": "relative"}},
             }
         ],
@@ -66,6 +67,27 @@ class TestReferenceIntegrity:
         report = run_l2(make_experiment(), [make_metric()])
         assert report.ok, report.errors
         assert report.warnings == []
+
+    def test_an_unset_direction_warns_once_naming_the_metrics(self):
+        """The default `increase` calls a rise in a cost better: say so, once."""
+        undirected = {"method": {"name": "t-test"}}
+        experiment = make_experiment(
+            comparisons=[
+                {"metric": "arpu", "is_main_metric": True, **undirected},
+                {"metric": "refunds", **undirected},
+                {"metric": "sessions", "desired_direction": "increase", **undirected},
+            ]
+        )
+        metrics = [make_metric(), make_metric("refunds"), make_metric("sessions")]
+        report = run_l2(experiment, metrics)
+        assert report.ok, report.errors
+        lines = [w for w in report.warnings if "desired_direction" in w]
+        assert len(lines) == 1
+        assert "no desired_direction on arpu, refunds —" in lines[0]
+        assert "sessions" not in lines[0]
+        # declaring the default value is a declaration: silent
+        assert make_experiment().comparisons[0].direction_declared
+        assert not experiment.comparisons[0].direction_declared
 
     def test_dangling_metric_ref(self):
         report = run_l2(make_experiment(), [make_metric(name="other")])

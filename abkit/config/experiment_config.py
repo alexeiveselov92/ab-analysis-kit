@@ -452,6 +452,17 @@ class ComparisonConfig(BaseModel):
         ),
     )
 
+    @property
+    def direction_declared(self) -> bool:
+        """Whether ``desired_direction`` was written in the config, not defaulted.
+
+        The default ``increase`` calls a rise better, which is wrong for a cost
+        metric. The verdicts still use it; the surfaces say "higher"/"lower"
+        instead of "better"/"worse" when nobody said which way is good, and
+        level 2 warns.
+        """
+        return "desired_direction" in self.model_fields_set
+
     @model_validator(mode="after")
     def validate_roles(self) -> ComparisonConfig:
         if self.is_main_metric and self.is_guardrail:

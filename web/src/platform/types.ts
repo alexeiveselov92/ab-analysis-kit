@@ -46,6 +46,9 @@ export interface Comparison {
   is_main_metric: boolean;
   is_guardrail?: boolean;
   test_type?: TestType;
+  desired_direction?: 'increase' | 'decrease';
+  /** false: the config never said which way is good (the default decided). */
+  direction_declared?: boolean;
 }
 
 /** A board entry, plus the fields this web reads (all additive). */
@@ -97,6 +100,7 @@ export interface Declaration {
     effective_alpha: number | null;
     min_effect: number | null;
     desired_direction: 'increase' | 'decrease';
+    direction_declared?: boolean;
   }>;
 }
 
@@ -160,6 +164,7 @@ export interface ResultsComparison {
   metric_type: string | null;
   role: 'main' | 'guardrail' | 'secondary';
   desired_direction: 'increase' | 'decrease';
+  direction_declared?: boolean;
   test_type: TestType;
   method: string;
   method_params: Record<string, unknown>;
@@ -291,6 +296,7 @@ export interface HistoryEntry {
   control: string;
   role: 'main' | 'guardrail' | 'secondary';
   desired_direction: 'increase' | 'decrease';
+  direction_declared?: boolean;
   test_type: TestType;
   pairs: HistoryPair[];
 }

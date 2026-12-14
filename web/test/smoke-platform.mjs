@@ -336,7 +336,8 @@ test('Results lists every metric at once, says how each is corrected, and opens 
   assert.match(rows[0].textContent, /Better/);
   assert.match(rows[1].textContent, /Got worse/);
   assert.match(rows[2].textContent, /No clear change/);
-  assert.match(rows[0].querySelector('.p-res-meta').textContent, /t-test · α 5%$/);
+  assert.match(rows[0].querySelector('.p-res-meta').textContent, /t-test · α 5% · ↑ good$/);
+  assert.match(rows[1].querySelector('.p-res-meta').textContent, /↓ good$/);
   assert.match(rows[1].querySelector('.p-res-meta').textContent, /α 2\.5% · ÷2/);
   // the groups by their config names, and a range bar per metric (no sparkline)
   assert.match(page.mount.querySelector('.p-res-groups').textContent, /2 groups.*control baseline.*treatment new version/);
@@ -356,6 +357,35 @@ test('Results lists every metric at once, says how each is corrected, and opens 
   press(page.mount, 'Changed 2');
   await until(() => page.mount.querySelectorAll('.p-res-row').length === 2);
   assert.ok(!page.mount.querySelector('.p-res-row[data-metric="sessions"]'));
+});
+
+test('a metric with no declared good way says higher or lower — in the table, the headline and the metric page', async () => {
+  // the default `increase` decided WIN for revenue, but the config never said a rise is good
+  const unset = { ...RESULTS, comparisons: RESULTS.comparisons.map((c) => ({ ...c, direction_declared: c.metric !== 'revenue' })) };
+  const board = makeDashboardPayload({
+    project: 'demo',
+    experiments: [makeBootEntry('exp', { comparisons: [
+      { metric: 'revenue', is_main_metric: true, desired_direction: 'increase', direction_declared: false },
+      { metric: 'refunds', is_main_metric: false, desired_direction: 'decrease', direction_declared: true },
+    ] })],
+  });
+  const page = await booted({ routes: { ...EXPERIMENT_ROUTES, 'GET /projects/demo/board': board, 'GET /projects/demo/experiments/exp/results': unset } });
+  // the list's headline names the direction, not a ship decision
+  assert.match(row(page.mount).textContent, /treatment is higher/);
+  assert.doesNotMatch(row(page.mount).textContent, /Ship treatment/);
+  await navigate(page, '#/e/exp');
+  await until(() => page.mount.querySelectorAll('.p-res-row').length === 3);
+  assert.match(page.mount.querySelector('.p-verdict-text').textContent, /Which way is good is not set for revenue/);
+  const rows = [...page.mount.querySelectorAll('.p-res-row')];
+  assert.match(rows[0].textContent, /Higher/);
+  assert.doesNotMatch(rows[0].textContent, /Better/);
+  assert.match(rows[0].querySelector('.p-res-meta').textContent, /good way not set$/);
+  assert.ok(rows[0].querySelector('.p-res-dir-unset'));
+  // a declared safety metric is still judged, and the unoriented move still counts as a change
+  assert.match(rows[1].textContent, /Got worse/);
+  press(page.mount, 'Changed 2');
+  await until(() => page.mount.querySelectorAll('.p-res-row').length === 2);
+  assert.ok(page.mount.querySelector('.p-res-row[data-metric="revenue"]'));
 });
 
 test('Results with several new versions: a line per version, or one version picked', async () => {

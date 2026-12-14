@@ -559,6 +559,8 @@ class TestBootPage:
                 "is_main_metric": True,
                 "is_guardrail": False,
                 "test_type": "relative",
+                "desired_direction": "increase",
+                "direction_declared": False,
             }
         ]
         # …and not one statistic anywhere: the rows arrive over /api/stats

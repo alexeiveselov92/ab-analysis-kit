@@ -196,6 +196,9 @@ Each entry binds one library metric to one method. Rules the validator enforces:
   **identity** params; `alpha` is post-correction, experiment-level, and never part
   of the identity. **Editing an identity param orphans the prior results series**
   (recompute, then `abk clean --select <exp>` to prune).
+- **Always write `desired_direction`** on every comparison. The default `increase`
+  calls any rise a WIN — backwards for a cost metric (refunds, payouts). An omitted
+  one is a level-2 warning, and the web words its change only as higher/lower.
 - `min_effect` and `desired_direction` are **read-time verdict inputs**, not method
   params — they never enter `method_config_id`. `min_effect` (in the units of this
   comparison's persisted effect) enables the FLAT verdict; without it, flat cannot

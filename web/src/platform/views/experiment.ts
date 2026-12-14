@@ -26,6 +26,10 @@ import {
   judge,
   isOver,
   pairWord,
+  pairWordFor,
+  directionMark,
+  directionSentence,
+  movedWord,
   progress,
   unitWords,
 } from '../format';
@@ -113,6 +117,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   const row = (): ExperimentRow | undefined => session.rows.get(name);
   const over = isOver(entry.status, entry.horizon_ts);
   const testType = (m: string): TestType => entry.comparisons.find((c) => c.metric === m)?.test_type ?? null;
+  const declaredOf = (m: string): boolean | undefined => entry.comparisons.find((c) => c.metric === m)?.direction_declared;
 
   // the false-alarm check (A/A): read once per page; the Checks badge counts the
   // metrics over budget, so it is read on open, not only on the Checks tab
@@ -225,7 +230,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       r && r.verdicts.length > 1
         ? r.verdicts
             .filter((v) => (v.role ?? 'vs_control') === 'vs_control')
-            .map((v) => `• ${v.pair.t} on ${v.metric}: ${pairWord(v.verdict, over).word} (${fmtEffect(v.effect, testType(v.metric))})`)
+            .map((v) => `• ${v.pair.t} on ${v.metric}: ${pairWordFor(v.verdict, over, v.effect, declaredOf(v.metric)).word} (${fmtEffect(v.effect, testType(v.metric))})`)
             .join('\n')
         : '',
       `${window.location.origin}${window.location.pathname}${window.location.search}${link('e', name)}`,
@@ -268,7 +273,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               'div',
               { class: 'p-arms', 'aria-label': 'Each version' },
               ship.map((v) => {
-                const word = pairWord(v.verdict, over);
+                const word = pairWordFor(v.verdict, over, v.effect, declaredOf(v.metric));
                 return h(
                   'div',
                   { class: 'p-arm' },
@@ -415,6 +420,10 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   /** What a metric's latest look says, in words, by the metric's role. */
   function rowWord(c: ResultsComparison, p: ResultsPair): { word: string; tone: Tone; moved: boolean } {
     if (!p.looks) return { word: 'No data yet', tone: 'muted', moved: false };
+    // No declared good way: a clear change is only higher or lower (the default
+    // `increase` decided WIN/LOSE and the safety check — neither is a judgement).
+    const clear = c.role === 'main' ? p.verdict === 'WIN' || p.verdict === 'LOSE' : (c.role === 'guardrail' && !!p.regressed) || p.significant === true;
+    if (c.direction_declared === false && clear) return { ...movedWord(p.effect), moved: true };
     const up = (p.effect ?? 0) > 0;
     const good = up === (c.desired_direction !== 'decrease');
     if (c.role === 'main') {
@@ -574,7 +583,12 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                   'td',
                   { ...span, class: 'p-res-namecell' },
                   h('div', { class: 'p-res-name' }, h('span', { class: 'p-res-caret', 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'), c.metric),
-                  h('div', { class: 'p-res-meta', title: `${c.method} · significance level ${level.long}` }, `${c.method} · ${level.short}`),
+                  h(
+                    'div',
+                    { class: 'p-res-meta', title: `${c.method} · significance level ${level.long}. ${directionMark(c.desired_direction, c.direction_declared).tip}` },
+                    `${c.method} · ${level.short} · `,
+                    h('span', { class: c.direction_declared === false ? 'p-res-dir p-res-dir-unset' : 'p-res-dir' }, directionMark(c.desired_direction, c.direction_declared).text),
+                  ),
                 )
               : null,
             first
@@ -642,7 +656,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
 
   /** One metric, opened under its row: every version, day by day, how it is judged. */
   function metricDetail(reply: ResultsReply, c: ResultsComparison): HTMLElement {
-    const better = c.desired_direction === 'decrease' ? 'Lower is better.' : 'Higher is better.';
+    const better = directionSentence(c.desired_direction, c.direction_declared);
     const box = h('div', { class: 'p-res-box' });
     box.appendChild(
       h(
@@ -1192,7 +1206,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                   null,
                   h('a', { href: link('metrics', c.metric) }, c.metric),
                   h('span', { class: 'p-muted' }, ` · ${c.role === 'guardrail' ? 'safety' : c.role} · ${c.method}`),
-                  hint(`Tested at α ${c.effective_alpha ?? '—'}; ${c.desired_direction === 'decrease' ? 'lower is better' : 'higher is better'}${c.min_effect !== null ? `; smallest change that matters ${c.min_effect}` : ''}.`),
+                  hint(`Tested at α ${c.effective_alpha ?? '—'}; ${directionSentence(c.desired_direction, c.direction_declared).replace(/\.$/, '').replace(/^./, (x) => x.toLowerCase())}${c.min_effect !== null ? `; smallest change that matters ${c.min_effect}` : ''}.`),
                 ),
               ),
             ),

@@ -278,6 +278,18 @@ def validate_experiment_level2(
             "them apart)."
         )
 
+    # ── which way is good ───────────────────────────────────────────────────
+    # The default `increase` calls every rise a WIN, which reads a cost metric
+    # (refunds, payouts, latency) backwards. One line per experiment, naming them.
+    undirected = [c.metric for c in experiment.comparisons if not c.direction_declared]
+    if undirected:
+        report.warnings.append(
+            f"{where}: no desired_direction on {', '.join(undirected)} — abkit "
+            "assumes `increase` (higher is better) for their verdicts; declare "
+            "`desired_direction: increase` or `decrease` on each so a rise in a "
+            "cost is not called better (the web says only higher/lower until then)"
+        )
+
     # ── reference integrity + per-comparison method/metric rules ────────────
     for comparison in experiment.comparisons:
         label = f"{where}, comparison '{comparison.metric}'"

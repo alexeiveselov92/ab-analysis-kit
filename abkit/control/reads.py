@@ -144,6 +144,7 @@ def get_experiment(handle: ProjectHandle, name: str) -> dict[str, Any]:
                     "effective_alpha": comparison_alpha(comparison, alphas),
                     "min_effect": comparison.min_effect,
                     "desired_direction": comparison.desired_direction,
+                    "direction_declared": comparison.direction_declared,
                 }
                 for comparison in experiment.comparisons
             ],
@@ -386,6 +387,9 @@ def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
                     else "guardrail" if comparison.is_guardrail else "secondary"
                 ),
                 "desired_direction": comparison.desired_direction,
+                # False: the config never said which way is good (the default
+                # `increase` decided the verdict) — the web words it neutrally
+                "direction_declared": comparison.direction_declared,
                 "test_type": comparison_test_type(comparison),
                 "method": comparison.method.name,
                 "method_params": dict(comparison.method.params),
@@ -669,6 +673,7 @@ def query_metric_history(handle: ProjectHandle, name: str) -> dict[str, Any]:
                         else "guardrail" if comparison.is_guardrail else "secondary"
                     ),
                     "desired_direction": comparison.desired_direction,
+                    "direction_declared": comparison.direction_declared,
                     "test_type": comparison_test_type(comparison),
                     "pairs": pairs,
                 }

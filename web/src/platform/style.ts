@@ -389,7 +389,8 @@ html[data-theme=dark] .p-lib .p-lib-tab[aria-selected=true]{background:#3a352d;}
 .p-res-group-title{font-weight:600;color:var(--p-text);text-transform:uppercase;letter-spacing:.04em;font-size:12px;}
 .p-res-name{font-weight:600;display:flex;align-items:center;gap:6px;overflow-wrap:anywhere;}
 .p-res-caret{color:var(--p-muted);font-size:11px;width:10px;flex:none;}
-.p-res-meta{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--p-muted);margin:2px 0 0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px;}
+.p-res-meta{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;color:var(--p-muted);margin:2px 0 0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:380px;}
+.p-res-dir-unset{color:var(--p-hold);}
 .p-res-row.p-open td{background:var(--p-raised);}
 .p-res-groups{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid var(--p-line);font-size:14px;}
 .p-res-groups-label{color:var(--p-muted);font-size:13px;display:inline-flex;align-items:center;gap:4px;}

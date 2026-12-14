@@ -13,6 +13,23 @@ number change).
 
 ## [Unreleased]
 
+### Changed
+
+- **The web says which way is good for every metric, and stops calling a change
+  better or worse when nobody said.** Each metric line on the Results tab ends
+  with `↑ good` or `↓ good` (its `desired_direction`). A comparison that never
+  declared one — so the default `increase` decided its verdict — reads
+  "good way not set", and its clear change is *Higher* / *Lower* in grey instead
+  of *Better* / *Worse*: in the Results table, the experiment's headline (no
+  "Ship …" off an assumed direction), the per-version list and the Metrics page
+  (which counts it apart from the right/wrong-way totals). The board, `get_experiment`,
+  `get_results_overview` and `query_metric_history` carry `direction_declared`.
+- **A comparison without `desired_direction` is a config-check warning** — one
+  line per experiment naming the metrics, printed by `abk run`, `abk validate`
+  and `abk init`. The `abk init` scaffold and the drafts Plan creates now write
+  `desired_direction` on every comparison. No verdict, number or default moves:
+  `increase` is still what an omitted direction means.
+
 ## [0.14.3] - 2026-12-13
 
 ### Changed

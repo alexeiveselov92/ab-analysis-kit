@@ -196,8 +196,10 @@ correction: bonferroni      # two-tier: main metric vs the rest (inspectable at 
 comparisons:
   - metric: example_signup_cr
     is_main_metric: true    # drives the verdict + the two-tier Bonferroni
+    desired_direction: increase   # which way is good: increase | decrease
     method: {name: z-test, params: {test_type: relative, calculate_mde: true}}
   - metric: example_arpu
+    desired_direction: increase
     method:
       name: cuped-t-test
       params: {test_type: relative, covariate_lookback: 14d}

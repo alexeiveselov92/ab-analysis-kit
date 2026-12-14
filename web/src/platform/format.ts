@@ -115,6 +115,21 @@ export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.n
     };
   }
   const effect = fmtEffect(row.effect, mainTestType(entry));
+  // Nobody said which way is good for the main metric: the default `increase`
+  // decided WIN/LOSE, so the headline names the direction and asks for it.
+  const mainComparison = entry.comparisons.find((c) => c.metric === entry.main_metric);
+  if (mainComparison?.direction_declared === false && (row.verdict === 'WIN' || row.verdict === 'LOSE')) {
+    const up = (row.effect ?? 0) >= 0;
+    return {
+      ...base,
+      arm,
+      bucket: bucketOf('decide'),
+      word: arm ? `${arm} is ${up ? 'higher' : 'lower'}` : up ? 'Higher' : 'Lower',
+      tone: 'flat',
+      sentence: `${metric} ${effect} vs control${range ? `, likely ${range}` : ''}. Which way is good is not set for ${metric}, so abkit does not call it better or worse — set desired_direction in the experiment.`,
+      detail,
+    };
+  }
   if (row.verdict === 'WIN') {
     return {
       ...base,
@@ -187,6 +202,46 @@ export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.n
     sentence: `The planned end has passed and ${metric} did not separate.`,
     detail,
   };
+}
+
+/**
+ * Which way is good for a metric, as the experiment declared it. `declared`
+ * false (or a missing desired_direction) means the default `increase` decided
+ * the verdict, and nobody said a rise is good — so the surfaces say only
+ * higher/lower. An absent flag (an older server) reads as declared.
+ */
+export function directionMark(dir: string | undefined, declared: boolean | undefined): { text: string; tip: string } {
+  if (declared === false) {
+    return {
+      text: 'good way not set',
+      tip: 'The experiment does not say which way is good for this metric (desired_direction), so a change is shown only as higher or lower. abkit assumes higher is better for its verdict until it is set.',
+    };
+  }
+  return dir === 'decrease'
+    ? { text: '↓ good', tip: 'Lower is better for this metric (desired_direction: decrease).' }
+    : { text: '↑ good', tip: 'Higher is better for this metric (desired_direction: increase).' };
+}
+
+/** The sentence form of `directionMark`, for the details. */
+export function directionSentence(dir: string | undefined, declared: boolean | undefined): string {
+  if (declared === false) return 'Which way is good is not set for it (desired_direction), so a change is shown only as higher or lower.';
+  return dir === 'decrease' ? 'Lower is better.' : 'Higher is better.';
+}
+
+/** A clear change on a metric with no declared good way: the direction, never better/worse. */
+export function movedWord(effect: number | null | undefined): { word: string; tone: Tone } {
+  return { word: (effect ?? 0) < 0 ? 'Lower' : 'Higher', tone: 'flat' };
+}
+
+/** `pairWord`, honest about direction: a WIN/LOSE nobody oriented is only higher/lower. */
+export function pairWordFor(
+  verdict: string | null,
+  ended: boolean,
+  effect: number | null | undefined,
+  declared: boolean | undefined,
+): { word: string; tone: Tone } {
+  if (declared === false && (verdict === 'WIN' || verdict === 'LOSE')) return movedWord(effect);
+  return pairWord(verdict, ended);
 }
 
 /**
