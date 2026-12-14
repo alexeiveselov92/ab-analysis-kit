@@ -288,6 +288,7 @@ def build_builtins(
     direct_source_sql: str | None = None,
     has_stratum: bool = True,
     apply_cohort_join: bool = True,
+    unit_sample: int | None = None,
 ) -> dict[str, Any]:
     """The authoritative ``ab_*`` built-ins dict (declarative-config.md §5).
 
@@ -307,7 +308,9 @@ def build_builtins(
     alias survives, so ``ab.variant_col()``/``ab.stratum_col()`` and the
     loader's macro-usage runtime lint keep working on an UNCHANGED metric SQL,
     and ``GROUP BY variant`` still groups by a relation's column instead of a
-    bare constant (which PostgreSQL rejects).
+    bare constant (which PostgreSQL rejects). ``unit_sample`` (per mille, only
+    there) keeps the units whose hash bucket falls below it, in every subquery
+    the macro joins, so a sampled metric still sees whole units.
 
     ``ab_cohort_source`` (m8-implementation-plan.md WP3) is the ONE cohort
     fragment the packaged macro reads, built here in one of two modes:
@@ -325,6 +328,8 @@ def build_builtins(
       macro's cohort projection and its ``WHERE experiment = ...`` predicate
       work identically in both modes.
     """
+    if unit_sample and not 0 < int(unit_sample) < 1000:
+        raise ValueError(f"unit_sample is per mille, 1..999 (got {unit_sample})")
     if direct_source_sql is None:
         cohort_source = f"{internal_database}.{exposures_table}"
         if dialect == "clickhouse":
@@ -360,6 +365,10 @@ def build_builtins(
         "ab_apply_exposure_filter": apply_exposure_filter,
         "ab_apply_cohort_join": apply_cohort_join,
         "ab_population_variant": POPULATION_VARIANT,
+        # Per-mille of units the POPULATION render keeps (0 = all of them): a
+        # plan's history read samples units by a hash when the full read does
+        # not fit the warehouse's limits. Never applied to a cohort render.
+        "ab_unit_sample": 0 if apply_cohort_join else int(unit_sample or 0),
     }
     # Only present when a covariate window exists — otherwise a template
     # referencing ab_cov_* hard-fails under StrictUndefined instead of

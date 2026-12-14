@@ -119,7 +119,9 @@ def moments_sql(
     return f"SELECT {body}\nFROM {source}"
 
 
-def read_moments(manager: Any, sql: str, *, kind: str, metric_name: str) -> AudienceMoments:
+def read_moments(
+    manager: Any, sql: str, *, kind: str, metric_name: str, empty: str | None = None
+) -> AudienceMoments:
     """Run :func:`moments_sql` and refuse what cannot be planned on."""
     rows = manager.execute_query(sql)
     if not rows:
@@ -127,6 +129,8 @@ def read_moments(manager: Any, sql: str, *, kind: str, metric_name: str) -> Audi
     row = rows[0]
     n_rows = int(_num(row.get("n_rows")) or 0)
     units = int(_num(row.get("n_units")) or 0)
+    if n_rows == 0 and empty is not None:
+        raise AudienceReadError(empty)
     if n_rows == 0:
         raise AudienceReadError(
             f"metric '{metric_name}': no one in the audience has data for this metric in "

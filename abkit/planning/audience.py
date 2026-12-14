@@ -104,11 +104,9 @@ class AudienceBaselines:
         try:
             moments = self._load(comparison, kind, lookback)
         except Exception as exc:  # one metric's failure refuses that comparison only
-            self.failures[comparison.metric] = (
-                str(exc)
-                if self._expose_errors
-                else f"{type(exc).__name__} (details withheld by this server)"
-            )
+            from abkit.planning.plan import public_read_failure
+
+            self.failures[comparison.metric] = public_read_failure(exc, expose=self._expose_errors)
             moments = None
         self._cache[key] = moments
         return moments

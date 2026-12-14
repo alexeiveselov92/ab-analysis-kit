@@ -55,6 +55,15 @@ sources, in this order — and the plan line always names the one it used:
    it, and the line says that too. Strictly better than a hand-typed guess, strictly
    worse than a pilot run. With an **audience** (below) the read measures exactly
    the people the change reaches instead.
+
+   The read is **aggregated in the warehouse**: one row per metric comes back
+   (count, mean, variance, and for CUPED the correlation with the pre-period
+   value), never the units themselves. When the whole population is too big for
+   the warehouse's limits on this user (memory, time), the read retries on a
+   **10%, then a 1% sample of units**, chosen by a hash of the unit so every
+   subquery of the metric keeps the same people; the count is scaled back up and
+   the line says the read was sampled. Moments of a random tenth of a million
+   users are as good as the million's for sizing.
 3. **Persisted** — the most recent *usable* `_ab_results` row for the control
    (`assignment.control`, default the first declared variant) against the first
    declared treatment (labeled `persisted @ <ts>` in the output). This
@@ -65,7 +74,10 @@ sources, in this order — and the plan line always names the one it used:
 If **none** is available, that comparison is reported
 `SKIPPED: no baseline — run abk run first, or pass --baseline ...`. `abk plan`
 never guesses a baseline it does not have. A `--from-history` render that fails
-skips only *its* comparison, with the failure named on the line.
+skips only *its* comparison, with the failure named on the line. A server that
+withholds error text (`abk serve`) still names the two limits a plan meets — "needs
+more memory than the warehouse allows this server", "takes longer than the
+warehouse allows this server" — so a refused read is never shown as "no data".
 
 The **target MDE** defaults to the comparison's `min_effect` (from the experiment
 YAML) and is overridable with `--mde`.

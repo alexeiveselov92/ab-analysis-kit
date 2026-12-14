@@ -14,7 +14,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from fake_db import FakeDatabaseManager, serve_assignment_pushdown
+from fake_db import FakeDatabaseManager, serve_assignment_pushdown, serve_moments
 
 from abkit.compute.recompute_backend import RecomputeBackend
 from abkit.config import ExperimentConfig, MetricConfig, ProjectConfig
@@ -94,6 +94,9 @@ class SyntheticWarehouse(FakeDatabaseManager):
         }
 
     def execute_query(self, query: str, params: dict[str, Any] | None = None):
+        moments = serve_moments(query, lambda inner: self.execute_query(inner, params))
+        if moments is not None:
+            return moments
         flat = " ".join(query.split())
         # The short-circuit paths bypass the base manager, so they must record
         # their own cost — otherwise the m9 WP5 counters (and the perf gate

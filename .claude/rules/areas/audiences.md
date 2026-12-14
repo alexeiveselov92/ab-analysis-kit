@@ -118,3 +118,23 @@ paths:
   audience list is a convenience (a failed `/audiences` read empties it, Plan
   still plans on everyone). The Audiences
   view sits under Metrics (a toggle, `#/audiences`), so the nav marks Metrics.
+- **The POPULATION read is an aggregate too** (since `0.14.6`): `_HistoryBaselines`
+  wraps `RecomputeBackend.render_population` in `audience_source.moments_sql`, so
+  one row comes back per metric; `load_population_window` (per-unit rows into the
+  process) is no longer the plan's read. A CUPED comparison now gets its
+  correlation from the population pre-period (`render_population_preperiod`) —
+  before, a population baseline carried none and was sized on RAW variance.
+- **A read the warehouse refuses steps down through `plan.HISTORY_SAMPLES`**
+  (every unit, 100‰, 10‰): `ab_unit_sample` makes the macro add
+  `<hash>(unit) % 1000 < N` to every `exposed_units()` of the POPULATION render
+  only (never a cohort render — `build_builtins` forces 0 there), so the joined
+  subqueries keep the same units. `units` and `n` are scaled by `1000/N`, the
+  sample rides `history.samples` into the line's note. A data refusal
+  (`AudienceReadError`: no rows, duplicate rows) is not retried. The fakes answer
+  the wrapper through `fake_db.serve_moments` — a fake that served per-unit SQL by
+  pattern cannot execute it.
+- **`plan.public_read_failure` is the one wording of a failed history read** (the
+  population and the audience reader both): under `expose_errors=False` a memory
+  or time limit is named in fixed words, anything else is its type. The web keys
+  "Too heavy to read" / "Could not read the history" / "No recent traffic found"
+  on those words; in prod the first build called a 4 GB memory refusal "no data".

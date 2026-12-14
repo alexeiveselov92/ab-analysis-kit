@@ -622,9 +622,28 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
   }
 
   function paintError(card: HTMLElement): void {
-    // The commonest refusal is not a fault: the metric has no recent data
-    // to size from (a new metric, or a warehouse that lags). Say what to do.
+    // A refusal is worded by what it IS: no rows at all (a new metric, a
+    // warehouse that lags), or a read the warehouse refused (its memory or time
+    // limit, named by the server in fixed words). The first build called every
+    // failed read "no data" — in prod that hid a memory limit.
     const text = message(error);
+    const refused = /more memory than the warehouse allows|takes longer than the warehouse allows/.exec(text);
+    if (refused && form.source === 'history') {
+      card.append(
+        h('div', { class: 'p-label' }, 'Too heavy to read'),
+        h('p', { style: 'margin:6px 0 0' }, `The warehouse would not read ${form.metric} over ${periodWords()}: ${refused[0]}. abkit already retried on a 10% and a 1% sample of ${unit().many}. Try a shorter “Longest it can run”, or ask whoever runs this server to raise its warehouse limit.`),
+      );
+      return;
+    }
+    const empty = /returned no rows|has data for this metric|no trials in the window/.test(text);
+    if (text.includes('traffic_per_day') && form.source === 'history' && !empty) {
+      card.append(
+        h('div', { class: 'p-label' }, 'Could not read the history'),
+        h('p', { style: 'margin:6px 0 0' }, `The read of ${form.metric} over ${periodWords()} failed, so the traffic cannot be taken from history. Under “How many ${unit().many} will enter the test?” pick Forecast to plan without it.`),
+        h('details', { style: 'margin-top:8px;font-size:13px' }, h('summary', { class: 'p-muted' }, 'What the server said'), h('div', { class: 'p-muted' }, text)),
+      );
+      return;
+    }
     if (text.includes('traffic_per_day') && form.source === 'history') {
       card.append(
         h('div', { class: 'p-label' }, 'No recent traffic found'),

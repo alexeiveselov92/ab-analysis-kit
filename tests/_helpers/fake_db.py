@@ -496,3 +496,60 @@ class FakeDatabaseManager(BaseDatabaseManager):
 
     def close(self) -> None:
         self.closed = True
+
+
+# ── the plan's warehouse-side aggregate (audience_source.moments_sql) ──────────
+
+_MOMENTS_HEAD = "SELECT COUNT(*) AS n_rows, COUNT(DISTINCT _abk_m."
+
+
+def serve_moments(query: str, run_inner) -> list[dict[str, Any]] | None:
+    """Answer a ``moments_sql`` wrapper by running its inner SQL and aggregating here.
+
+    A fake that serves per-unit metric SQL by pattern cannot execute the
+    aggregate the plan now wraps around it; this unwraps the derived tables
+    (``as_derived_table``'s ``(\\n…\\n) alias`` shape), runs each through the
+    fake's own ``execute_query`` and computes what the warehouse would:
+    COUNT/AVG/VAR_POP, SUM for a fraction, and the covariate LEFT JOIN with an
+    absent unit at 0. ``None`` when *query* is not such a wrapper.
+    """
+    if not query.startswith(_MOMENTS_HEAD):
+        return None
+    import re as _re
+
+    unit = _re.match(r"SELECT COUNT\(\*\) AS n_rows, COUNT\(DISTINCT _abk_m\.(\w+)\)", query)
+    assert unit, query[:200]
+    unit_col = unit.group(1)
+    start = query.index("FROM (\n") + len("FROM (\n")
+    end = query.index("\n) _abk_m")
+    rows = run_inner(query[start:end])
+    out: dict[str, Any] = {"n_rows": len(rows), "n_units": len({r[unit_col] for r in rows})}
+    fraction = _re.search(
+        r"SUM\(_abk_m\.(\w+)\) AS successes, SUM\(_abk_m\.(\w+)\) AS trials", query
+    )
+    if fraction:
+        out["successes"] = sum(float(r[fraction.group(1)]) for r in rows)
+        out["trials"] = sum(float(r[fraction.group(2)]) for r in rows)
+        return [out]
+    value_col = _re.search(r"COUNT\(_abk_m\.(\w+)\) AS n", query).group(1)
+    values = [float(r[value_col]) for r in rows if r[value_col] is not None]
+    out["n"] = len(values)
+    out["mean"] = sum(values) / len(values) if values else None
+    out["var_pop"] = sum((v - out["mean"]) ** 2 for v in values) / len(values) if values else None
+    covariates = None
+    if "\n) _abk_k ON" in query:
+        k_start = query.index("LEFT JOIN (\n") + len("LEFT JOIN (\n")
+        k_end = query.index("\n) _abk_k ON")
+        pre = {r[unit_col]: r[value_col] for r in run_inner(query[k_start:k_end])}
+        covariates = [float(pre.get(r[unit_col]) or 0.0) for r in rows]
+    else:
+        col = _re.search(r"AVG\(_abk_m\.(\w+)\) AS cov_mean", query)
+        if col:
+            covariates = [float(r[col.group(1)] or 0.0) for r in rows]
+    if covariates is not None and rows:
+        vals = [float(r[value_col]) for r in rows]
+        c_mean = sum(covariates) / len(covariates)
+        out["cov_mean"] = c_mean
+        out["cov_var"] = sum((c - c_mean) ** 2 for c in covariates) / len(covariates)
+        out["cross_mean"] = sum(v * c for v, c in zip(vals, covariates)) / len(vals)
+    return [out]

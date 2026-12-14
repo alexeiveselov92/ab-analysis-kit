@@ -885,3 +885,32 @@ test('the metric picker searches, filters by tag and picks; the calendar picks a
   // let the last debounced plan land before the page is torn down
   await new Promise((resolve) => setTimeout(resolve, 600));
 });
+
+test('a history read the warehouse refused is named, not called "no data"', async () => {
+  const metrics = [{ name: 'room_entered_5', type: 'fraction', description: null, tags: [], columns: {}, unit_key: 'user_id' }];
+  const refusal = (reason) => () => ({ __status: 400, error: `no traffic: the history read of 'room_entered_5' failed (${reason}) — pass traffic_per_day` });
+  let reply = refusal('the query needs more memory than the warehouse allows this server');
+  const page = await booted({
+    routes: {
+      'GET /projects/demo/metrics': { metrics },
+      'GET /projects/demo/audiences': { count: 0, problems: [], audiences: [] },
+      'GET /projects/demo/plan': () => reply(),
+    },
+  });
+  await navigate(page, '#/plan?metric=room_entered_5');
+  await until(() => page.mount.textContent.includes('Too heavy to read'));
+  assert.ok(!page.mount.textContent.includes('No recent traffic found'));
+  assert.match(page.mount.textContent, /retried on a 10% and a 1% sample of users/);
+
+  // an unnamed failure is a failure, with the server's words behind a fold
+  reply = refusal('ServerException (details withheld by this server)');
+  await navigate(page, '#/plan?metric=room_entered_5&days=21');
+  await until(() => page.mount.textContent.includes('Could not read the history'));
+  assert.ok(!page.mount.textContent.includes('No recent traffic found'));
+
+  // and only an empty window is "no data"
+  reply = refusal('the history window returned no rows');
+  await navigate(page, '#/plan?metric=room_entered_5&days=14');
+  await until(() => page.mount.textContent.includes('No recent traffic found'));
+  await new Promise((r) => setTimeout(r, 400));
+});
