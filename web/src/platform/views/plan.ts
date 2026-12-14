@@ -15,7 +15,7 @@
 // the one request that needs the draft's YAML.
 
 import { editConfig } from '../actions';
-import type { Session } from '../api';
+import { ApiError, type Session } from '../api';
 import { append, clear, h, hint, icon, message, s } from '../dom';
 import { chartWidth } from '../charts';
 import { fmtInt, unitWords } from '../format';
@@ -97,7 +97,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
         'div',
         null,
         h('h1', { class: 'p-h1' }, 'Plan an experiment'),
-        h('p', { class: 'p-lead' }, 'Set the test up on the left. The answer on the right follows every change. Nothing is created until you say so.'),
+        h('p', { class: 'p-lead' }, 'Set the test up, and the answer follows every change. Nothing is created until you say so.'),
       ),
       h(
         'div',
@@ -133,6 +133,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
   let result: PlanReply | null = null;
   let error: unknown = null;
   let running = false;
+  let throttled = false; // over the server's plans-per-minute cap; a retry is queued
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -750,6 +751,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     if (!form.rows.length || disposed) return;
     const mine = ++seq;
     running = true;
+    throttled = false;
     error = null;
     paintResult();
     try {
@@ -759,11 +761,20 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
       paintAfterReply();
     } catch (err) {
       if (mine !== seq || disposed) return;
+      // Every plan reads the warehouse, and a server caps plans per minute. Being
+      // over the cap is not a failure of the plan: keep the last answer, say why
+      // it is not moving, and ask again once the minute has passed.
+      if (err instanceof ApiError && err.status === 429) {
+        throttled = true;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => void run(), 20_000);
+        return;
+      }
       error = err;
       result = null;
     } finally {
       if (mine === seq && !disposed) {
-        running = false;
+        running = throttled;
         paintResult();
       }
     }
@@ -796,28 +807,34 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
   }
 
   // ── the answer ────────────────────────────────────────────────────────────
+  /** The right column: the answer, the chart, every metric — three cards. On the
+   * first read each is a skeleton; on a re-plan the old answer stays, dimmed, under
+   * a running bar, so the page never jumps back to empty. */
   function paintResult(): void {
     clear(right);
     clear(bar);
     const ready = !!result && !error;
     (copyBtn as HTMLButtonElement).disabled = !ready;
     if (createBtn) (createBtn as HTMLButtonElement).disabled = !ready;
-    const card = h('div', { class: 'p-card p-card-body p-pl-answer' });
+    const card = h('section', { class: 'p-card p-card-body p-pl-answer', 'aria-live': 'polite' });
     right.appendChild(card);
     const m = mainRow();
-    if (running && !result) {
-      card.appendChild(loading(form.audience ? `Reading ${form.rows.length === 1 ? m?.metric : `${form.rows.length} metrics`} for ${audienceTitle()} over the last ${form.limit} days…` : `Reading the last ${form.limit} days of ${form.rows.length === 1 ? m?.metric : `${form.rows.length} metrics`}…`));
+    if (!result && !error && (running || !metrics.length || !m)) {
+      if (!running && metrics.length && !m) {
+        card.appendChild(h('p', { class: 'p-muted' }, 'Pick a metric.'));
+        return;
+      }
+      paintSkeleton(card);
+      if (throttled) card.appendChild(throttleNote());
       return;
     }
     if (error) {
       paintError(card);
       return;
     }
-    if (!result || !m) {
-      card.appendChild(h('p', { class: 'p-muted' }, metrics.length ? 'Pick a metric.' : 'Loading the metrics…'));
-      return;
-    }
-    if (running) card.classList.add('p-stale');
+    if (!result || !m) return;
+    if (running) card.classList.add('p-pl-busy');
+    if (throttled) card.appendChild(throttleNote());
     const all = lines();
     const bind = binding(all);
     const sized = all.filter((l) => l.comp && !l.comp.refused);
@@ -830,6 +847,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const short = supply === null ? null : all.filter((l) => l.people !== null && Number.isFinite(l.people) && l.people > supply).sort((a, b) => (b.people as number) - (a.people as number))[0];
     if (supply !== null && short) {
       paintShort(card, short, supply);
+      right.appendChild(tableCard(all, short));
       return;
     }
     const days = bind?.days ?? null;
@@ -844,14 +862,24 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     const tail = num(bind?.comp?.runtime?.inflow?.tail_rate_control ?? null);
     const rate = tail ?? num(bind?.comp?.runtime?.rate_control_per_day ?? null);
     const perDay = rate === null ? null : rate / (controlPct() / 100);
+    const why =
+      matures > 0
+        ? `it needs the most ${unit().many}, then ${matures} more day${matures === 1 ? '' : 's'} for the last of them to mature.`
+        : sized.length > 1
+          ? `it needs the most ${unit().many} of all the metrics.`
+          : 'the only metric planned.';
     append(card, [
-      h('div', { class: 'p-pl-kicker' }, 'Run time'),
       h(
         'div',
-        { style: 'display:flex;align-items:baseline;gap:12px;flex-wrap:wrap' },
-        h('span', { class: 'p-big' }, reachable ? runTimeWords(days as number) : days === null ? 'Not known' : 'Out of reach'),
-        reachable ? h('span', { class: 'p-muted' }, `ends ${untilDate(form.start, days as number)}`) : null,
-        fits === true ? h('span', { class: 'p-verdict p-t-win' }, `fits ${form.limit} days`) : fits === false ? h('span', { class: 'p-verdict p-t-wait' }, `over the ${form.limit}-day limit`) : null,
+        { class: 'p-pl-runtime' },
+        h('div', { class: 'p-pl-kicker' }, 'Run time'),
+        h(
+          'div',
+          { class: 'p-pl-runline' },
+          h('span', { class: 'p-big' }, reachable ? runTimeWords(days as number) : days === null ? 'Not known' : 'Out of reach'),
+          reachable ? h('span', { class: 'p-muted' }, `ends ${untilDate(form.start, days as number)}`) : null,
+          fits === true ? h('span', { class: 'p-verdict p-t-win' }, `fits ${form.limit} days`) : fits === false ? h('span', { class: 'p-verdict p-t-wait' }, `over the ${form.limit}-day limit`) : null,
+        ),
       ),
       !reachable
         ? h(
@@ -862,41 +890,86 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
               : `At today’s level ${bind?.row.metric ?? 'a metric'} cannot tell a change this small from noise.`,
           )
         : h(
-            'dl',
-            { class: 'p-pl-dl' },
-            h('dt', null, 'Per group'),
-            h('dd', { class: 'p-mono' }, fmtInt(bind?.perArm ?? null)),
-            h('dt', null, 'In the test'),
-            h('dd', { class: 'p-mono' }, fmtInt(bind?.total ?? null)),
-            h('dt', null, 'Come per day'),
-            h('dd', null, perDay === null ? '—' : h('span', { class: 'p-mono' }, fmtInt(perDay)), form.share < 100 ? ` (${form.share}% see it)` : ''),
-            h('dt', null, 'Set by'),
-            h(
-              'dd',
-              null,
-              h('b', null, bind?.row.metric ?? ''),
-              ' — ',
-              matures > 0
-                ? `it needs the most ${unit().many}, then ${matures} more day${matures === 1 ? '' : 's'} for the last of them to mature.`
-                : sized.length > 1
-                  ? `it needs the most ${unit().many} of all the metrics.`
-                  : `the only metric planned.`,
-              hint(techNote(result, bind?.comp)),
-            ),
+            'div',
+            { class: 'p-pl-stats' },
+            stat('Per group', fmtInt(bind?.perArm ?? null)),
+            stat('In the test', fmtInt(bind?.total ?? null)),
+            stat(form.share < 100 ? `Come per day · ${form.share}% see it` : 'Come per day', perDay === null ? '—' : fmtInt(perDay)),
           ),
+      bind ? h('p', { class: 'p-pl-setby' }, 'Set by ', h('b', null, bind.row.metric), ` — ${why}`, hint(techNote(result, bind.comp))) : null,
     ]);
-    if (sized.some((l) => l.comp?.curve?.some((p) => typeof p.days === 'number'))) {
-      card.append(
-        h('div', { class: 'p-pl-kicker', style: 'margin-top:18px' }, 'A smaller change takes longer'),
-        h('div', { class: 'p-muted', style: 'font-size:13px' }, 'Days to an answer, by the change each metric must catch'),
-        tradeoffChart(all, bind, form.limit),
-      );
-    }
-    card.appendChild(metricTable(all, bind));
     const tips = tipButtons(all, bind);
     if (tips.length) card.appendChild(h('div', { class: 'p-plan-tips' }, h('span', { class: 'p-pl-k' }, 'Faster:'), tips));
-    const notes = [...all.flatMap((l) => (l.comp?.notes ?? []).map((n) => `${l.row.metric}: ${n}`)), ...result.warnings, ...(result.draft?.notes ?? [])];
-    if (notes.length) card.append(h('details', { class: 'p-plan-details' }, h('summary', { class: 'p-muted' }, 'How this is worked out'), h('ul', null, notes.map((n) => h('li', null, n)))));
+    if (sized.some((l) => l.comp?.curve?.some((p) => typeof p.days === 'number'))) right.appendChild(chartCard(all, bind));
+    right.appendChild(tableCard(all, bind));
+  }
+
+  function throttleNote(): HTMLElement {
+    return h('p', { class: 'p-note p-note-warn', role: 'status', style: 'margin:0 0 12px' }, 'This server allows only a few plans a minute, and they are used up. The answer updates by itself in about 20 seconds.');
+  }
+
+  function stat(label: string, value: string): HTMLElement {
+    return h('div', { class: 'p-pl-stat' }, h('span', null, label), h('b', { class: 'p-mono' }, value));
+  }
+
+  /** The curve card: one line per metric, a legend that says what each line is
+   * and where its own target lands. */
+  function chartCard(all: Line[], bind: Line | null): HTMLElement {
+    const legend = all
+      .filter((l) => l.comp && !l.comp.refused && l.comp.curve?.length)
+      .sort((a, b) => Number(b === bind) - Number(a === bind))
+      .map((l, i) =>
+        h(
+          'span',
+          { class: 'p-pl-leg', 'data-binding': l === bind ? 'true' : 'false' },
+          h('i', { 'data-dash': l === bind ? 'solid' : DASH_NAMES[(i - 1) % DASH_NAMES.length] ?? 'dashed', 'aria-hidden': 'true' }),
+          h('span', null, l.row.metric),
+          h('span', { class: 'p-muted' }, ` · ${l.row.role === 'guardrail' ? 'harm' : 'catch'} ${pct(l.row.mde)} → ${l.days === null ? '—' : Number.isFinite(l.days) ? runTimeWords(l.days) : 'out of reach'}`),
+        ),
+      );
+    return h(
+      'section',
+      { class: `p-card p-card-body p-pl-chartcard${running ? ' p-pl-busy' : ''}` },
+      h('div', { class: 'p-pl-cardtitle' }, h('h2', null, 'A smaller change takes longer'), h('span', { class: 'p-muted' }, 'days to an answer, by the change each metric must catch')),
+      h('div', { class: 'p-pl-legend' }, legend),
+      tradeoffChart(all, bind, form.limit),
+    );
+  }
+
+  function tableCard(all: Line[], bind: Line | null): HTMLElement {
+    const notes = [...all.flatMap((l) => (l.comp?.notes ?? []).map((n) => `${l.row.metric}: ${n}`)), ...(result?.warnings ?? []), ...(result?.draft?.notes ?? [])];
+    return h(
+      'section',
+      { class: `p-card p-card-body p-pl-tablecard${running ? ' p-pl-busy' : ''}` },
+      h('div', { class: 'p-pl-cardtitle' }, h('h2', null, 'Every metric')),
+      metricTable(all, bind),
+      notes.length ? h('details', { class: 'p-plan-details' }, h('summary', { class: 'p-muted' }, 'How this is worked out'), h('ul', null, notes.map((n) => h('li', null, n)))) : null,
+    );
+  }
+
+  /** The first read: the three cards' shapes, so the page does not jump when they fill. */
+  function paintSkeleton(card: HTMLElement): void {
+    const what = form.rows.length === 1 ? mainRow()?.metric : `${form.rows.length} metrics`;
+    card.classList.add('p-pl-busy');
+    append(card, [
+      h('div', { class: 'p-pl-kicker' }, 'Run time'),
+      h('div', { class: 'p-sk', style: 'height:44px;width:46%;margin:8px 0 14px' }),
+      h('div', { class: 'p-pl-stats' }, [0, 1, 2].map(() => h('div', { class: 'p-pl-stat' }, h('div', { class: 'p-sk', style: 'height:12px;width:60%' }), h('div', { class: 'p-sk', style: 'height:20px;width:80%;margin-top:8px' })))),
+      h(
+        'p',
+        { class: 'p-muted', style: 'margin:14px 0 0;font-size:13px' },
+        what ? (form.audience ? `Reading ${what} for ${audienceTitle()} over the last ${form.limit} days…` : `Reading the last ${form.limit} days of ${what}…`) : 'Loading the metrics…',
+      ),
+    ]);
+    right.append(
+      h(
+        'section',
+        { class: 'p-card p-card-body p-pl-chartcard p-pl-busy' },
+        h('div', { class: 'p-pl-cardtitle' }, h('h2', null, 'A smaller change takes longer')),
+        h('div', { class: 'p-sk p-pl-chart-sk' }),
+      ),
+      h('section', { class: 'p-card p-card-body p-pl-tablecard' }, h('div', { class: 'p-pl-cardtitle' }, h('h2', null, 'Every metric')), [0, 1].map(() => h('div', { class: 'p-sk', style: 'height:34px;margin-top:10px' }))),
+    );
   }
 
   function metricTable(all: Line[], bind: Line | null): HTMLElement {
@@ -919,7 +992,7 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
     });
     return h(
       'div',
-      { class: 'p-table-wrap', style: 'margin-top:16px' },
+      { class: 'p-table-wrap', style: 'margin-top:8px' },
       h(
         'table',
         { class: 'p-table p-pl-table' },
@@ -979,7 +1052,6 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
         }),
       );
     card.appendChild(h('div', { class: 'p-plan-tips' }, tips));
-    card.appendChild(metricTable(lines(), line));
   }
 
   /** At most four ways to shorten the test, each one click. */
@@ -1108,79 +1180,70 @@ export function renderPlan(session: Session, route: Route, main: HTMLElement): (
  * others muted and dashed; each metric's own target is a dot, the limit a
  * dashed line. Hover a stop for its days.
  */
+const DASH_NAMES = ['dashed', 'dotted', 'dashdot'];
+const DASH_ARRAYS: Record<string, string> = { dashed: '7 5', dotted: '2 4', dashdot: '10 4 2 4' };
+
 function tradeoffChart(all: Array<{ row: MetricRow; comp: PlanComparison | undefined; days: number | null }>, bind: { row: MetricRow } | null, limit: number): SVGElement {
-  // A phone draws the box at its own width: a fixed 520-unit box shrank the
-  // labels to 7px there.
-  const W = Math.min(520, chartWidth() - 24);
-  const H = 220;
-  const left = 34; // the day ticks
-  const right = W < 420 ? 96 : 128; // the metric names at the curves' ends
-  const top = 12;
-  const bottom = 26;
+  // The box follows the viewport (a phone's labels stay legible); the names are
+  // in the legend above, so the plot takes the whole width.
+  const W = Math.max(300, Math.min(680, chartWidth() - 40));
+  const H = W < 420 ? 210 : 280;
+  const left = 38; // the day ticks
+  const right = 14;
+  const top = 14;
+  const bottom = 34;
   const plotH = H - top - bottom;
+  const plotRight = W - right;
   const curves = all.filter((l) => l.comp && !l.comp.refused && l.comp.curve?.length);
   const stops = curves[0]?.comp?.curve?.map((p) => p.mde) ?? [];
   const n = stops.length;
-  const X = (i: number): number => left + (n <= 1 ? 0 : (i * (W - left - right)) / (n - 1));
+  const X = (i: number): number => left + (n <= 1 ? 0 : (i * (plotRight - left)) / (n - 1));
   // Days span three orders of magnitude between a 0.5% and a 30% change, so the
   // axis is logarithmic: a linear one flattened every curve into its last stops.
   const chosen = Math.max(1, ...all.map((l) => (l.days !== null && Number.isFinite(l.days) ? l.days : 0)));
   const yMax = Math.min(3650, Math.max(limit * 3, chosen * 2, 14));
-  const yMin = 1;
-  const Y = (d: number): number => {
-    const v = Math.log(Math.min(Math.max(d, yMin), yMax)) / Math.log(yMax);
-    return top + plotH - v * plotH;
-  };
+  const Y = (d: number): number => top + plotH - (Math.log(Math.min(Math.max(d, 1), yMax)) / Math.log(yMax)) * plotH;
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', class: 'p-plan-chart', role: 'img', 'aria-label': 'Days needed for each change to catch, one line per metric' });
-  const plotRight = W - right;
   for (const t of [1, 7, 30, 90, 365, 1825].filter((d) => d <= yMax)) {
     svg.append(
       s('line', { x1: left, y1: Y(t), x2: plotRight, y2: Y(t), stroke: 'var(--p-line)', 'stroke-width': 1 }),
-      s('text', { x: left - 6, y: Y(t) + 4, 'text-anchor': 'end', fill: 'var(--p-muted)', 'font-size': 11, class: 'p-mono' }, t >= 365 ? `${t / 365}y` : `${t}d`),
+      s('text', { x: left - 6, y: Y(t) + 4, 'text-anchor': 'end', fill: 'var(--p-muted)', 'font-size': 12, class: 'p-mono' }, t >= 365 ? `${t / 365}y` : `${t}d`),
     );
   }
+  stops.forEach((v, i) => {
+    if (![0.01, 0.02, 0.05, 0.1, 0.2, 0.3].some((t) => Math.abs(t - v) < 1e-9)) return;
+    svg.append(
+      s('line', { x1: X(i), y1: top + plotH, x2: X(i), y2: top + plotH + 4, stroke: 'var(--p-muted)' }),
+      s('text', { x: X(i), y: top + plotH + 17, 'text-anchor': 'middle', fill: 'var(--p-muted)', 'font-size': 12, class: 'p-mono' }, pct(v)),
+    );
+  });
   svg.append(
-    s('line', { x1: left, y1: Y(limit), x2: plotRight, y2: Y(limit), stroke: 'var(--p-wait)', 'stroke-dasharray': '4 4', 'stroke-width': 1.2 }),
-    s('text', { x: left + 4, y: Y(limit) - 5, fill: 'var(--p-wait)', 'font-size': 12 }, `can run ${limit} days`),
+    s('line', { x1: left, y1: top + plotH, x2: plotRight, y2: top + plotH, stroke: 'var(--p-muted)', 'stroke-width': 1 }),
+    s('line', { x1: left, y1: Y(limit), x2: plotRight, y2: Y(limit), stroke: 'var(--p-wait)', 'stroke-dasharray': '4 4', 'stroke-width': 1.3 }),
+    s('text', { x: plotRight, y: Y(limit) - 6, 'text-anchor': 'end', fill: 'var(--p-wait)', 'font-size': 12, 'font-weight': 600 }, `can run ${limit} days`),
+    s('text', { x: (left + plotRight) / 2, y: H - 2, 'text-anchor': 'middle', fill: 'var(--p-muted)', 'font-size': 12 }, 'change to catch → bigger is faster'),
   );
-  const dashes = ['6 4', '2 4', '10 4 2 4'];
   let other = 0;
-  const labels: Array<{ y: number; text: string; colour: string; bold: boolean }> = [];
   // the binding line last, so it draws on top
   const order = [...curves].sort((a, b) => Number(a.row === bind?.row) - Number(b.row === bind?.row));
   for (const l of order) {
     const isBind = l.row === bind?.row;
     const curve = l.comp?.curve ?? [];
-    const pts = curve.map((p, i) => (typeof p.days === 'number' ? [X(i), Y(p.days)] : null)).filter((p): p is number[] => p !== null);
+    const pts = curve.map((p, i) => (typeof p.days === 'number' ? `${X(i).toFixed(1)},${Y(p.days).toFixed(1)}` : null)).filter((p): p is string => p !== null);
     if (!pts.length) continue;
-    const dash = isBind ? null : dashes[other++ % dashes.length] ?? null;
+    const dash = isBind ? null : DASH_ARRAYS[DASH_NAMES[other++ % DASH_NAMES.length] ?? 'dashed'] ?? null;
     const colour = isBind ? 'var(--p-accent)' : 'var(--p-muted)';
-    svg.append(s('polyline', { points: pts.map(([x, y]) => `${(x as number).toFixed(1)},${(y as number).toFixed(1)}`).join(' '), fill: 'none', stroke: colour, 'stroke-width': isBind ? 2.8 : 1.6, 'stroke-dasharray': dash, 'stroke-linejoin': 'round' }));
-    labels.push({ y: pts[pts.length - 1]?.[1] ?? 0, text: shorten(l.row.metric, right < 128 ? 13 : 18), colour, bold: isBind });
+    svg.append(s('polyline', { points: pts.join(' '), fill: 'none', stroke: colour, 'stroke-width': isBind ? 3 : 1.8, 'stroke-dasharray': dash, 'stroke-linejoin': 'round' }));
     curve.forEach((p, i) => {
       if (typeof p.days !== 'number') return;
-      svg.append(s('circle', { cx: X(i), cy: Y(p.days), r: 8, fill: 'transparent' }, s('title', {}, `${l.row.metric}: catch ${pct(p.mde)} → ${runTimeWords(p.days)}`)));
+      svg.append(s('circle', { cx: X(i), cy: Y(p.days), r: 9, fill: 'transparent' }, s('title', {}, `${l.row.metric}: catch ${pct(p.mde)} → ${runTimeWords(p.days)}`)));
     });
     const at = curve.findIndex((p) => Math.abs(p.mde - l.row.mde) < 1e-9);
     const point = curve[at];
-    if (point && typeof point.days === 'number') svg.append(s('circle', { cx: X(at), cy: Y(point.days), r: isBind ? 6 : 4.5, fill: colour }));
-  }
-  // the names at the right end, pushed apart so two ends that meet stay legible
-  labels.sort((a, b) => a.y - b.y);
-  let floor = -Infinity;
-  for (const lab of labels) {
-    const y = Math.max(lab.y + 4, floor + 14);
-    floor = y;
-    svg.append(s('text', { x: plotRight + 8, y, fill: lab.colour, 'font-size': 12, 'font-weight': lab.bold ? 600 : 400 }, lab.text));
-  }
-  const first = stops[0];
-  const last = stops[n - 1];
-  if (first !== undefined && last !== undefined) {
-    svg.append(
-      s('text', { x: left, y: H - 6, fill: 'var(--p-muted)', 'font-size': 12, class: 'p-mono' }, pct(first)),
-      s('text', { x: (left + plotRight) / 2, y: H - 6, 'text-anchor': 'middle', fill: 'var(--p-muted)', 'font-size': 12 }, W < 420 ? 'change to catch →' : 'change to catch → (bigger is faster)'),
-      s('text', { x: plotRight, y: H - 6, 'text-anchor': 'end', fill: 'var(--p-muted)', 'font-size': 12, class: 'p-mono' }, pct(last)),
-    );
+    if (point && typeof point.days === 'number') {
+      if (isBind) svg.append(s('line', { x1: X(at), y1: Y(point.days), x2: X(at), y2: top + plotH, stroke: 'var(--p-accent)', 'stroke-dasharray': '2 3', 'stroke-width': 1 }));
+      svg.append(s('circle', { cx: X(at), cy: Y(point.days), r: isBind ? 6.5 : 4.5, fill: colour, stroke: 'var(--p-surface)', 'stroke-width': 2 }));
+    }
   }
   return svg;
 }
@@ -1190,10 +1253,6 @@ function tradeoffChart(all: Array<{ row: MetricRow; comp: PlanComparison | undef
 function signedMde(row: MetricRow): number {
   const up = row.direction === 'increase' ? 1 : -1;
   return (row.role === 'guardrail' ? -up : up) * row.mde;
-}
-
-function shorten(name: string, max: number): string {
-  return name.length > max ? `${name.slice(0, max - 1)}…` : name;
 }
 
 function tip(label: string, onclick: () => void): HTMLElement {

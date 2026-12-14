@@ -576,7 +576,7 @@ test('Plan takes several metrics with roles and methods, names the one that sets
   await until(() => plans().length === 2);
   assert.deepEqual(sent(plans()[1]).map((r) => [r.metric, r.role]), [['revenue', 'main'], ['retention', 'secondary']]);
   await until(() => page.mount.querySelector('.p-big').textContent === '30 days');
-  assert.match(page.mount.textContent, /Set byretention — it needs the most users of all the metrics/);
+  assert.match(page.mount.textContent, /Set by retention — it needs the most users of all the metrics/);
   assert.equal(page.mount.querySelector('.p-pl-table tr[data-binding="true"] td').textContent.startsWith('retention'), true);
   assert.equal(page.mount.querySelectorAll('.p-plan-chart polyline').length, 2, 'one curve per metric');
   // the second metric becomes a safety metric; the first stays main
@@ -608,9 +608,26 @@ test('Plan takes several metrics with roles and methods, names the one that sets
   assert.match(tipBtn.textContent, /→ 10 days$/);
   tipBtn.click();
   assert.match(page.mount.querySelector('.p-big').textContent, /^10 days$/);
-  assert.match(page.mount.textContent, /Set byrevenue/);
+  assert.match(page.mount.textContent, /Set by revenue/);
   await new Promise((r) => setTimeout(r, 450));
   assert.equal(plans().length, before);
+});
+
+test('Plan over the server’s plans-per-minute cap keeps the answer and says it will retry', async () => {
+  let calls = 0;
+  const page = await booted({
+    routes: {
+      'GET /projects/demo/metrics': { metrics: [{ name: 'revenue', type: 'mean', description: null, tags: [], columns: {}, unit_key: 'user_id' }] },
+      'GET /projects/demo/plan': (call) => (++calls === 1 ? planReply(call, () => ({ curve: [{ mde: 0.05, required_n_control: 6000, required_n_total: 12000, days: 9.2 }] })) : { __status: 429, error: 'plan_draft: the warehouse budget for anonymous callers is spent' }),
+    },
+  });
+  await navigate(page, '#/plan');
+  await until(() => page.mount.querySelector('.p-big'));
+  openSection(page, 'sure');
+  [...page.mount.querySelectorAll('.p-seg button')].find((b) => b.textContent === '90%').click();
+  await until(() => page.mount.textContent.includes('allows only a few plans a minute'));
+  assert.equal(page.mount.querySelector('.p-big').textContent, '10 days', 'the last answer stays');
+  assert.ok(!page.mount.textContent.includes('warehouse budget for anonymous'), 'the raw refusal is not shown');
 });
 
 test('Plan asks whose numbers, how many people come and how many see it', async () => {

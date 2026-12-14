@@ -434,6 +434,12 @@ paths:
   planning because control/serve may not import stats). After a reply the
   sections are repainted except the one holding a focused input, or typing in
   the share field lost focus on every answer.
+  The right column is THREE cards (the answer, the curve with a legend, every
+  metric): one card with all three hid the chart. The first read shows their
+  skeletons; a re-plan keeps the old answer dimmed under a running bar. A 429
+  (the server's plans-per-minute budget — 5 for anonymous callers) keeps the
+  answer, says so in plain words and re-asks after 20 s: the first build showed
+  the raw budget refusal as an error.
 - **The plan form always reads the baseline from history** (`from_history`),
   and a typed traffic only replaces the rate — a draft takes both. A metric
   with no data before the start date is the commonest refusal, so the page
