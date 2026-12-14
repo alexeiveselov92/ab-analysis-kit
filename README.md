@@ -80,10 +80,15 @@ Python 3.10+. ClickHouse, PostgreSQL and MySQL are supported.
 ## Quick start
 
 ```bash
-abk init my_ab_project && cd my_ab_project       # a runnable example project with a seed dataset
+# a runnable example project with a seed dataset
+abk init my_ab_project && cd my_ab_project
 clickhouse-client --multiquery < seed/seed_dataset.clickhouse.sql
-abk run --select example_signup_test --report     # compute every look, write reports/example_signup_test.html
-abk serve --project "$PWD" --insecure-no-auth     # the web app on localhost (no auth: a local trial only)
+
+# compute every look and write reports/example_signup_test.html
+abk run --select example_signup_test --report
+
+# the web app on localhost (no auth: a local trial only)
+abk serve --project "$PWD" --insecure-no-auth
 ```
 
 An experiment is one YAML file:
@@ -117,9 +122,9 @@ The [quickstart](https://abkit.pipelab.dev/getting-started/quickstart/) walks th
 
 ```
 experiments/*.yml ─┐
-metrics/*.yml+SQL ─┴─▶ load cohort ─▶ sample-ratio check ─▶ compute each look ─▶ verdict ─▶ warehouse tables
-                                                                                              ├─▶ web · report · alerts
-                                                                                              └─▶ BI · AI agents
+metrics/*.yml+SQL ─┴─▶ load cohort ─▶ sample-ratio check ─▶ compute each look ─▶ verdict
+                                                                                    │
+                       web · report · alerts · BI · AI agents ◀── warehouse tables ◀┘
 ```
 
 The statistical core is pure numpy/scipy and is tested against a captured reference engine to a relative 1e-9. No
