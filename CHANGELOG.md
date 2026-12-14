@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.7] - 2026-12-14
+
 ### Added
 
 - **`secondary_correction: none`** (project or experiment level) — the multiple-metric

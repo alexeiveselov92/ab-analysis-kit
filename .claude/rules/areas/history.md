@@ -10,10 +10,10 @@ paths:
 
 > Milestone history: what shipped when, the status narrative, the release record. Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists.
 
-## Status narrative as of `0.14.6` (moved from the core file)
+## Status narrative as of `0.14.7` (moved from the core file)
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M15, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.14.6`)** and
+> Reflects: **M1–M15, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.14.7`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -75,7 +75,9 @@ paths:
 > README that says what abkit is for (#172, #173); **`0.14.6`** a plan's history read aggregates
 > in the warehouse and steps down to a 10%/1% unit sample when it is too big, a refused read is
 > named instead of "no data", and `abk serve --public-url` links every reply to its web page
-> (#175, #176). Record:
+> (#175, #176); **`0.14.7`** a safety metric is not called safe because its harm was not
+> proven, the direction reads as the experiment's aim (#178), and `secondary_correction: none`
+> corrects only the main and the safety metrics (#179). Record:
 > [m15-implementation-plan.md](../../../docs/specs/m15-implementation-plan.md).
 > Design contracts for what is being *built next* (M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
