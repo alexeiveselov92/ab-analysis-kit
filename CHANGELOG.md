@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.3] - 2026-12-13
+
 ### Changed
 
 - **Nothing on the web opens in the browser's own style.** Every drop-down (the
