@@ -78,6 +78,9 @@ def readout_config_id(experiment: ExperimentConfig, project: ProjectConfig | Non
     guardrail_correction = experiment.guardrail_correction or (
         statistics.guardrail_correction if statistics else "inherit"
     )
+    secondary_correction = experiment.secondary_correction or (
+        statistics.secondary_correction if statistics else "inherit"
+    )
     payload = {
         "readout_version": READOUT_VERSION,
         "comparisons": [
@@ -98,6 +101,7 @@ def readout_config_id(experiment: ExperimentConfig, project: ProjectConfig | Non
         "guardrail_policy": experiment.readout.guardrail_policy,
         "correction": correction,
         "guardrail_correction": guardrail_correction,
+        "secondary_correction": secondary_correction,
         # horizon_seconds() and is_sub_day() read these; the rows carry the rest
         "start_ts": experiment.start_instant().isoformat(),
         "horizon_ts": experiment.horizon_instant().isoformat(),

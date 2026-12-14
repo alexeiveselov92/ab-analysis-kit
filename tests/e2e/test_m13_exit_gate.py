@@ -190,6 +190,7 @@ class TestByteCompatibility:
                 "stabilization_days",
                 "guardrail_policy",
                 "guardrail_correction",
+                "secondary_correction",
                 "readout_config_id",
             },
         )
@@ -203,6 +204,7 @@ class TestByteCompatibility:
         assert row["stabilization_days"] == 7.0
         assert row["guardrail_policy"] == "block"
         assert row["guardrail_correction"] == "inherit"
+        assert row["secondary_correction"] == "inherit"
         # a hash, so its value is the readout identity's SHAPE here; that it
         # equals `_ab_readouts.readout_config_id` is pinned in
         # tests/pipeline/test_catalog_readout_inputs.py

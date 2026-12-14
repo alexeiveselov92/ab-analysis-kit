@@ -104,6 +104,11 @@ def get_experiments_table_model() -> TableModel:
             ColumnDefinition(
                 "guardrail_correction", "Nullable(String)", nullable=True, max_length=16
             ),  # inherit|none
+            # The OTHER metrics' tier (0.14.7), effective like the one above;
+            # NULL = a row written before the knob existed (it behaved as inherit).
+            ColumnDefinition(
+                "secondary_correction", "Nullable(String)", nullable=True, max_length=16
+            ),  # inherit|none
             # The identity those inputs hash to (readout_snapshot.readout_config_id).
             # The catalog is upserted on EVERY run, the snapshot only by the
             # `readout` step — so after a run without it (or with it failing)

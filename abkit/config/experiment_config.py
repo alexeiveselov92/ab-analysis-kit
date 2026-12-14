@@ -664,6 +664,12 @@ class ExperimentConfig(BaseModel):
     guardrail_correction: GuardrailCorrectionKind | None = Field(
         default=None, description="m13 D8: None -> project default"
     )
+    secondary_correction: GuardrailCorrectionKind | None = Field(
+        default=None,
+        description="None -> project default. 'none' tests the OTHER (non-main, "
+        "non-guardrail) metrics at the raw alpha and drops them from the corrected "
+        "family, so only the main and safety metrics share the correction",
+    )
     contrasts: ContrastSet = Field(
         default="all_pairs",
         description="m13 STAT-1b: which variant pairs this experiment claims. "
@@ -1146,6 +1152,7 @@ class ExperimentConfig(BaseModel):
         effective_correction: str | None = None,
         effective_guardrail_correction: str | None = None,
         readout_config_id: str | None = None,
+        effective_secondary_correction: str | None = None,
     ) -> dict[str, Any]:
         """The flat ``_ab_experiments`` row (JSON fields canonical).
 
@@ -1205,6 +1212,11 @@ class ExperimentConfig(BaseModel):
                 effective_guardrail_correction
                 if effective_guardrail_correction is not None
                 else self.guardrail_correction
+            ),
+            "secondary_correction": (
+                effective_secondary_correction
+                if effective_secondary_correction is not None
+                else self.secondary_correction
             ),
             "readout_config_id": readout_config_id,
             "comparisons": json_dumps_sorted(

@@ -180,6 +180,16 @@ paths:
   the docs promised it loosens the level for the metrics that remain. Resolve the
   declaration the way `analyze.effective_alphas` does (experiment, then project),
   never a second way.
+- **`secondary_correction: none` (`0.14.7`) is D8 for the third role**, with the
+  same two halves: the OTHER metrics (`analyze.is_other` — neither main nor
+  guardrail) get `TwoTierAlphas.other` = the raw alpha AND leave `metrics_count`,
+  so the guardrails alone share the tier. The half a partial implementation drops
+  is the divisor — the guardrails would stay exactly as weak as before, the
+  opposite of the point — and `tests/pipeline/test_secondary_correction.py` fails
+  without it (mutation-checked). `comparison_alpha` answers `other` after the
+  guardrail check and before the `secondary is None` fallback; the read-time
+  family drops the others through the same `_untiered_metrics`. The knob is in
+  `readout_config_id` and in the catalog (effective value, the RO-3 rule).
 - **A read-time family whose rows carry MIXED alphas is warned about.** The rule
   compares each member's adjusted p to that member's OWN stored alpha, so the
   family is controlled at the loosest of them. Reachable because alpha is outside

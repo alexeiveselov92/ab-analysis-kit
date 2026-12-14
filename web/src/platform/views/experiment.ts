@@ -469,6 +469,15 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   function levelText(c: ResultsComparison): { short: string; long: string } {
     const k = c.correction;
     const scheme = SCHEME[k.scheme] ?? k.scheme;
+    if (k.opted_out) {
+      // Declared, not incidental: a "clear change" here is a 1-in-20 false alarm
+      // on its own, and the reader has to know it was left out on purpose.
+      const knob = c.role === 'guardrail' ? 'guardrail_correction' : 'secondary_correction';
+      return {
+        short: `α ${pct(k.alpha)} · no correction`,
+        long: `${pct(k.alpha)}, not corrected for the other metrics (${knob}: none) — treat a clear change here as a lead to check, not a result`,
+      };
+    }
     if (!k.corrected) {
       const why = c.role === 'main' && k.scheme === 'bonferroni' ? ' (the main metric keeps the full level)' : k.scheme === 'none' ? ' (no correction for many metrics)' : '';
       return { short: `α ${pct(k.alpha)}`, long: `${pct(k.alpha)}${why}` };

@@ -434,6 +434,8 @@ IDENTITY_CASES: dict[str, tuple[dict, dict | None]] = {
     "guardrail_correction": ({"guardrail_correction": "none"}, None),
     "project_correction": ({}, {"correction": "holm"}),
     "project_guardrail_correction": ({}, {"guardrail_correction": "none"}),
+    "secondary_correction": ({"secondary_correction": "none"}, None),
+    "project_secondary_correction": ({}, {"secondary_correction": "none"}),
     "contrasts": ({"contrasts": "vs_control"}, None),
     "sequential": ({"sequential": {"enabled": True}}, None),
     "timezone": ({"timezone": "Europe/Moscow"}, None),
@@ -495,6 +497,7 @@ COVERED: dict[str, tuple[str, ...] | str] = {
     "experiment.treatments": ("variant_order", "control"),
     "experiment.correction": ("correction",),
     "experiment.guardrail_correction": ("guardrail_correction",),
+    "experiment.secondary_correction": ("secondary_correction",),
     "experiment.horizon_seconds": ("start", "horizon", "timezone"),
     "experiment.is_sub_day": ("cadence",),
     "experiment.readout.stabilization_days": ("stabilization_days",),
@@ -509,6 +512,7 @@ COVERED: dict[str, tuple[str, ...] | str] = {
     "comparison.method.method_config_id": ("method",),
     "project.statistics.correction": ("project_correction",),
     "project.statistics.guardrail_correction": ("project_guardrail_correction",),
+    "project.statistics.secondary_correction": ("project_secondary_correction",),
 }
 
 _ROLE_BY_TYPE = {

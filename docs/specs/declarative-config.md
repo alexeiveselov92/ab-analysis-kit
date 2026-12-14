@@ -318,6 +318,20 @@ Notes:
   series; `abk run --full-refresh` makes a series homogeneous again.
 - The A/A calibration chip keys on the **effective** alpha, so existing
   `_ab_aa_runs` rows for guardrail metrics read `alpha_mismatch` until re-run.
+
+**`secondary_correction` (`0.14.7`) is the same declaration for the third role** —
+the OTHER metrics, neither main nor guardrail. Under `none` they are tested at the
+raw alpha and leave the divisor, so the corrected tier holds the guardrails alone:
+a team that tracks many exploratory metrics stops paying for them in the power of
+its safety checks. One main, two other and two guardrail metrics over two arms go
+from `secondary 0.0125` everywhere to `other 0.05 / guardrail 0.025`. Both knobs
+`none` leave every non-main comparison at the raw alpha (`metrics_count == 0`, and
+`comparison_alpha` answers the declared tier before the `secondary is None`
+fallback, exactly as for guardrails). Under BH/Holm the others leave the read-time
+family instead (`readout._untiered_metrics` resolves both knobs). Same notes as
+above: inert under `correction: none`, opt-in, moves persisted alphas, and the web
+labels the level `no correction` so the exploratory status is visible where the
+verdict is read.
 - An experiment whose only non-main comparisons are guardrails has
   `metrics_count = 0` and therefore no secondary tier at all; the guardrail still
   gets the raw alpha, never the (tighter) main one.

@@ -843,6 +843,7 @@ def test_the_results_overview_is_every_metric_from_the_persisted_rows(world):
         "alpha": 0.05,
         "read_time": False,
         "corrected": False,
+        "opted_out": False,
         "family": None,
         "divided_by": None,
     }
@@ -865,3 +866,25 @@ def test_the_results_overview_names_a_read_time_family(project):
         assert comparison["correction"]["read_time"] is True
         assert comparison["correction"]["family"] == 2
         assert comparison["correction"]["corrected"] is True
+        assert comparison["correction"]["opted_out"] is False
+
+
+def test_the_results_overview_marks_a_metric_left_out_of_the_correction(project):
+    """`secondary_correction: none` under a read-time scheme: the other metric
+    leaves the family (a family of one) and the reply says it was declared so —
+    the web words it "no correction" instead of the level a family would set."""
+    root, _warehouse, stub = project
+    path = root / "experiments" / f"{EXP}.yml"
+    text = path.read_text().replace("correction: bonferroni", "correction: holm")
+    path.write_text(
+        text.replace("correction: holm", "correction: holm\nsecondary_correction: none", 1)
+    )
+    client, _registry, _writes = _serve(root, stub)
+    try:
+        reply = get(client, f"{E}/results").json()
+    finally:
+        client.__exit__(None, None, None)
+    by_role = {c["role"]: c["correction"] for c in reply["comparisons"]}
+    assert by_role["secondary"]["opted_out"] is True
+    assert by_role["secondary"]["family"] == 1 and by_role["secondary"]["corrected"] is False
+    assert by_role["main"]["opted_out"] is False and by_role["main"]["family"] == 1

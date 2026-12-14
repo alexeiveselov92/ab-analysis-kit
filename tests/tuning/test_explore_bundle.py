@@ -100,6 +100,7 @@ class TestExperimentKnobBlock:
         the block beside the counts it changes."""
         block = _payload()["explore"]["experiment"]
         assert block["guardrail_correction"] == "inherit"  # the project default
+        assert block["secondary_correction"] == "inherit"
 
     def test_the_committed_bundle_actually_learned_the_guardrail_rule(self):
         """Freshness, specifically for STAT-1c: a rebuilt-and-committed explore.js
@@ -107,6 +108,7 @@ class TestExperimentKnobBlock:
         the cockpit mirrors another — silently, and only under the new mode."""
         bundle = (files("abkit.tuning") / "assets" / "explore.js").read_text(encoding="utf-8")
         assert "guardrail_correction" in bundle
+        assert "secondary_correction" in bundle
 
     def test_the_declared_family_is_baked_for_the_client_mirror(self):
         """m13 STAT-1b: with `contrasts` absent from the block the client would

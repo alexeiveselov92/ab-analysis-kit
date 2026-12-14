@@ -83,12 +83,15 @@ def alpha_lines(alphas: TwoTierAlphas, correction: str) -> list[str]:
         return lines
     lines.append(f"main-metric alpha: {alphas.main:.6g}")
     if alphas.secondary is not None and alphas.metrics_count:
+        corrected = "guardrails" if alphas.other is not None else "non-main metrics"
         lines.append(
             f"secondary alpha: {alphas.secondary:.6g} "
-            f"(÷{alphas.pairs_count:g}×{alphas.metrics_count} non-main metrics)"
+            f"(÷{alphas.pairs_count:g}×{alphas.metrics_count} {corrected})"
         )
     if alphas.guardrail is not None:
         lines.append(f"guardrail alpha: {alphas.guardrail:.6g} (uncorrected)")
+    if alphas.other is not None:
+        lines.append(f"other metrics alpha: {alphas.other:.6g} (uncorrected)")
     return lines
 
 
