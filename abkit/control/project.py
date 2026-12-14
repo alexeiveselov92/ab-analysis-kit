@@ -332,6 +332,11 @@ class ProjectHandle:
     #: stdio door's one switch; the hosted door pins it ``False``, so turning on
     #: SQL for get_unit_query never un-redacts every reader's errors.
     expose_errors: bool | None = None
+    #: The web page that shows THIS project (``abk serve --public-url``, with
+    #: ``?project=`` when the server serves several), or None where there is no
+    #: web (stdio ``abk mcp``). Replies carry ``url`` links built on it, so an
+    #: agent can hand a person the page instead of telling them there is none.
+    web_url: str | None = None
 
     @property
     def errors_exposed(self) -> bool:

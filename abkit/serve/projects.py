@@ -55,6 +55,16 @@ def open_projects(settings: ServeSettings) -> ProjectRegistry:
             )
             handle.pool_wait = False  # a full pool answers "busy" at once (D12)
             handles.append(handle)
+        if settings.public_url is not None:
+            from urllib.parse import quote
+
+            for handle in handles:
+                # The web opens the default project unless ?project= names another.
+                handle.web_url = (
+                    settings.public_url
+                    + "/"
+                    + (f"?project={quote(handle.name, safe='')}" if len(handles) > 1 else "")
+                )
         try:
             return ProjectRegistry(handles)
         except ControlError as exc:

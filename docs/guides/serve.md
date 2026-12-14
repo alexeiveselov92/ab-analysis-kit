@@ -377,6 +377,15 @@ writes, built per request. Both sit behind the web token, like `/api/v1`.
 sets the identity header (`--web-identity-header`), replacing any copy the
 browser sent. The browser never sees the token.
 
+**Tell the server its address: `--public-url`** (`ABK_SERVE_PUBLIC_URL`), the
+address people open the web at behind the sign-in proxy, such as
+`https://abkit.example.com`. Every experiment and metric reply, over MCP and
+`/api/v1`, then carries a `url` to its page (`…/#/e/<experiment>`,
+`…/#/metrics/<metric>`, the Checks tab for the A/A and traffic checks), and the MCP
+server's instructions say the web exists. Without it an agent is never told there is
+a web, and answers that there is none. With several projects the links carry
+`?project=<name>`.
+
 **The page is one shell for every project.** It asks `/api/v1/me` who you are
 and `/api/v1/projects` what exists, then loads one project's board. With
 several projects it shows a switcher, and `/?project=<name>` opens one

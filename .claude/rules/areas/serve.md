@@ -599,3 +599,14 @@ paths:
 - **`plan_metric_candidates` ranks against a draft that already has a main
   metric.** The gate passes a placeholder and swaps in the winner; changing
   that contract is a separate decision.
+
+### Links to the web (`--public-url`)
+
+- **`ProjectHandle.web_url` is the project's page** (`abk serve --public-url`, plus
+  `?project=` when several projects are served; `None` on stdio). `reads.web_link`
+  builds `…#/e/<x>`, `…#/metrics/<m>`; the replies spread `**_url(handle, route)`
+  so a door without a web carries no `url` key at all (not `null`). The A/A and
+  traffic checks link the Checks tab.
+- **The MCP instructions name the web only when there is one**
+  (`instructions_for(writes, web_urls)`). Before this an agent on the company MCP
+  told a person "abkit has no UI" — nothing it read said otherwise.

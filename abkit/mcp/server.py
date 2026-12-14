@@ -36,7 +36,7 @@ import os
 import sys
 import threading
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -66,7 +66,7 @@ _PROPOSALS = (
 )
 
 
-def instructions_for(writes: Any) -> str:
+def instructions_for(writes: Any, web_urls: Sequence[str] = ()) -> str:
     """The server's instructions: true for THIS door's tool set (APP-9 review —
     the hosted write door used to tell agents that nothing here writes).
 
@@ -75,13 +75,26 @@ def instructions_for(writes: Any) -> str:
     """
     from abkit import agent  # noqa: PLC0415
 
-    base = agent.instructions()
+    base = agent.instructions() + _web_note(web_urls)
     if writes is None:
         return base + _READ_ONLY
     text = base + _WRITES
     if getattr(writes, "config_store", None) is not None:
         text += _PROPOSALS
     return text
+
+
+def _web_note(web_urls: Sequence[str]) -> str:
+    """A server with a web says so: an agent that was never told answered "abkit has
+    no UI" and sent people to dashboards and raw YAML instead."""
+    if not web_urls:
+        return ""
+    return (
+        "\n\nPeople read the same experiments in a browser: "
+        + " · ".join(web_urls)
+        + " . Every experiment and metric reply carries its page's `url`: when someone "
+        "asks where to look, or for a link, give that `url`."
+    )
 
 
 def fastmcp_class() -> type[FastMCP]:
@@ -149,7 +162,9 @@ def build_server(
 
     server = fastmcp_class()(
         name="abkit",
-        instructions=instructions_for(writes),
+        instructions=instructions_for(
+            writes, [h.web_url for h in registry.handles if h.web_url is not None]
+        ),
         log_level="WARNING",
         **fastmcp_settings,
     )
