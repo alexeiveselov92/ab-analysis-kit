@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.8] - 2026-12-14
+
 ### Changed
 
 - **The web's Plan page plans the whole experiment.** Every metric with its role
@@ -25,6 +27,10 @@ number change).
   metric's `min_effect` and `desired_direction` into the draft. The plan route takes
   `metrics` (a JSON list), `control_share`, `contrasts`, `correction`,
   `secondary_correction` and `sequential`; `metric`+`mde` still plan one metric.
+- **The Plan page's answer is three cards** — the run time (with what sets it and one-click
+  ways to shorten it), the days-vs-change chart with a legend per metric, and every metric's
+  table — with skeletons on the first read and a running bar on a re-plan. Over the server's
+  plans-per-minute budget the page keeps the last answer, says so and re-asks by itself.
 - **A bootstrap metric can be planned (≈).** A draft asked to approximate sizes a
   resampling method as its type's default (`t-test`) and marks the line
   (`sized_as` + a note); the YAML keeps the bootstrap. `abk plan` on an existing
