@@ -71,6 +71,23 @@ def effective_guardrail_correction(experiment: ExperimentConfig, project: Projec
     return project.statistics.guardrail_correction
 
 
+def effective_secondary_correction(experiment: ExperimentConfig, project: ProjectConfig) -> str:
+    """The OTHER metrics' declaration (neither main nor guardrail), experiment → project.
+
+    The mirror of ``effective_guardrail_correction``: the alphas below, the
+    ``_ab_experiments`` column and ``readout._untiered_metrics`` all resolve it
+    this one way.
+    """
+    if experiment.secondary_correction is not None:
+        return experiment.secondary_correction
+    return project.statistics.secondary_correction
+
+
+def is_other(comparison: ComparisonConfig) -> bool:
+    """Neither the main metric nor a guardrail — what ``secondary_correction`` governs."""
+    return not comparison.is_main_metric and not comparison.is_guardrail
+
+
 def effective_alphas(experiment: ExperimentConfig, project: ProjectConfig) -> TwoTierAlphas:
     """The inspectable two-tier scheme (declarative-config §6).
 
@@ -103,10 +120,16 @@ def effective_alphas(experiment: ExperimentConfig, project: ProjectConfig) -> Tw
     guardrail_correction = effective_guardrail_correction(experiment, project)
     groups = len(experiment.assignment.variants)
     guardrails_untiered = guardrail_correction == "none"
+    # `secondary_correction: none` is D8's two halves for the OTHER metrics: the
+    # raw alpha, and out of the divisor — which leaves the corrected tier to the
+    # guardrails alone (the "correct only what must not break" design).
+    others_untiered = effective_secondary_correction(experiment, project) == "none"
     non_main = sum(
         1
         for c in experiment.comparisons
-        if not c.is_main_metric and not (guardrails_untiered and c.is_guardrail)
+        if not c.is_main_metric
+        and not (guardrails_untiered and c.is_guardrail)
+        and not (others_untiered and is_other(c))
     )
     if correction == "bonferroni":
         return two_tier_alphas(
@@ -115,6 +138,7 @@ def effective_alphas(experiment: ExperimentConfig, project: ProjectConfig) -> Tw
             metrics_count=non_main,
             guardrail_alpha=alpha if guardrails_untiered else None,
             contrasts=experiment.contrasts,
+            other_alpha=alpha if others_untiered else None,
         )
     # none, or a READ-time scheme (benjamini_hochberg / holm — m13 STAT-1): the row
     # carries the RAW alpha, because a step procedure's rejection of one member
@@ -143,6 +167,8 @@ def comparison_alpha(comparison: ComparisonConfig, alphas: TwoTierAlphas) -> flo
         return alphas.main
     if comparison.is_guardrail and alphas.guardrail is not None:
         return alphas.guardrail
+    if not comparison.is_guardrail and alphas.other is not None:
+        return alphas.other
     if alphas.secondary is None:
         return alphas.main
     return alphas.secondary

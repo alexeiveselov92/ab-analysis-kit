@@ -13,6 +13,17 @@ number change).
 
 ## [Unreleased]
 
+### Added
+
+- **`secondary_correction: none`** (project or experiment level) — the multiple-metric
+  correction can now cover only the main and the safety metrics. The other metrics are
+  tested at the raw alpha and leave the divisor, so tracking many exploratory metrics no
+  longer weakens the guardrails. Opt-in; the default `inherit` moves no number. Under
+  BH/Holm the other metrics leave the read-time family instead. The effective value is
+  written to the new `_ab_experiments.secondary_correction` column (added on the next
+  run) and is part of the readout identity, and the web labels such a metric's level
+  `no correction`.
+
 ### Fixed
 
 - **The web no longer calls a safety metric safe because its harm was not proven.** A guardrail whose estimate went

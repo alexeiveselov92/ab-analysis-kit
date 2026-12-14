@@ -314,6 +314,8 @@ def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
         comparison_alpha,
         effective_alphas,
         effective_guardrail_correction,
+        effective_secondary_correction,
+        is_other,
     )
     from abkit.pipeline.readout import READ_TIME_CORRECTIONS, composed_significance_by_row
     from abkit.tuning.overview import comparison_test_type
@@ -329,11 +331,13 @@ def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
     alphas = effective_alphas(experiment, project)
     read_time = scheme in READ_TIME_CORRECTIONS
     guardrails_out = effective_guardrail_correction(experiment, project) == "none"
+    others_out = effective_secondary_correction(experiment, project) == "none"
     control = experiment.control
     family = sum(
         len(experiment.treatments)
         for c in experiment.comparisons
         if not (read_time and guardrails_out and c.is_guardrail)
+        and not (read_time and others_out and is_other(c))
     )
 
     verdicts = {
@@ -361,7 +365,12 @@ def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
             ):
                 by_pair.setdefault(str(row["name_2"]), []).append(row)
         planned_alpha = comparison_alpha(comparison, alphas)
-        in_family = not (read_time and guardrails_out and comparison.is_guardrail)
+        # The declaration took this comparison out of the correction on purpose
+        # (`guardrail_correction`/`secondary_correction: none`), whatever the scheme.
+        opted_out = (guardrails_out and comparison.is_guardrail) or (
+            others_out and is_other(comparison)
+        )
+        in_family = not (read_time and opted_out)
         corrected = (
             in_family and family > 1 if read_time else planned_alpha < raw_alpha * (1 - 1e-12)
         )
@@ -430,6 +439,9 @@ def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
                     "alpha": planned_alpha,
                     "read_time": read_time,
                     "corrected": corrected,
+                    # the experiment declared this tier uncorrected (only when a
+                    # scheme other than `none` would otherwise have corrected it)
+                    "opted_out": bool(opted_out and scheme != "none"),
                     # read-time: how many comparisons the family rule weighs together
                     "family": (family if in_family else 1) if read_time else None,
                     # compute-time: what the raw alpha was divided by for this tier

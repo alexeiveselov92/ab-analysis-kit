@@ -68,6 +68,7 @@ from abkit.pipeline.analyze import (
     comparison_alpha,
     effective_alphas,
     effective_guardrail_correction,
+    effective_secondary_correction,
     trials_per_unit_note,
 )
 from abkit.pipeline.cohort_looks import live_count_stream, refresh_cohort_looks
@@ -330,6 +331,7 @@ def run_experiment(
                 effective_correction=correction,
                 effective_guardrail_correction=effective_guardrail_correction(experiment, project),
                 readout_config_id=readout_config_id(experiment, project),
+                effective_secondary_correction=effective_secondary_correction(experiment, project),
             )
         )
 

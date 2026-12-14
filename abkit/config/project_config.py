@@ -118,6 +118,16 @@ class ProjectStatisticsConfig(BaseModel):
             "divisor. Opt-in because it moves persisted numbers"
         ),
     )
+    secondary_correction: Literal["inherit", "none"] = Field(
+        default="inherit",
+        description=(
+            "How the OTHER metrics' alpha (neither main nor guardrail) is resolved. "
+            "'inherit' (default) shares the corrected tier; 'none' tests them at the "
+            "RAW alpha and drops them from the divisor, so tracking many exploratory "
+            "metrics no longer costs the safety metrics their power. Opt-in: an "
+            "uncorrected metric's 'clear change' is a 1-in-20 false alarm each"
+        ),
+    )
     power: float = Field(default=0.8, description="Default target power for MDE")
     method_defaults: dict[Literal["fraction", "sample", "ratio"], dict[str, Any]] = Field(
         default_factory=dict,

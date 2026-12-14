@@ -115,8 +115,12 @@ export interface ExperimentKnobs {
   /** m13 D8: 'inherit' (guardrails share the secondary tier) | 'none' (raw alpha,
    * and they leave the divisor below) */
   guardrail_correction: string;
+  /** the OTHER metrics (neither main nor guardrail): 'inherit' (share the
+   * secondary tier) | 'none' (raw alpha, and they leave the divisor below) */
+  secondary_correction?: string;
   /** comparisons sharing the secondary Bonferroni tier — is_main_metric=false,
-   * and under guardrail_correction 'none' NOT is_guardrail either */
+   * under guardrail_correction 'none' NOT is_guardrail, and under
+   * secondary_correction 'none' NOT an other metric either */
   non_main_count: number;
 }
 

@@ -197,6 +197,16 @@ params**. It is the key of a result *series* in `_ab_results`.
   `abk run --full-refresh` if you want the whole series at one alpha, and expect
   guardrail `_ab_aa_runs` rows to read `alpha_mismatch` until `abk validate`
   re-runs them.
+- **`secondary_correction: none`** (project or experiment level; default
+  `inherit`) does the same for the OTHER metrics — neither main nor guardrail:
+  raw alpha, and out of the divisor, so the correction covers only the main and
+  the guardrail metrics. Use it when a team tracks many exploratory metrics and
+  the correction is eating the power of its safety checks. Say plainly what it
+  costs: each uncorrected metric is a 1-in-20 false alarm on its own, so a clear
+  change there is a lead, not a result (the web labels it `no correction`).
+  Same rules as `guardrail_correction`: inert unless `correction: bonferroni`
+  at compute time (under BH/Holm the metrics leave the read-time family),
+  moves persisted alphas, `abk run --full-refresh` re-homogenises.
 - **`contrasts: vs_control`** (experiment level; default `all_pairs` = the old
   behaviour) declares that the family is the `g-1` contrasts against the CONTROL
   arm (`assignment.control`, default the first declared variant), not all

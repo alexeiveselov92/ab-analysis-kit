@@ -383,6 +383,14 @@ covariate (declarative-config §3). Units absent from the pre-period default to
   guardrail exists to catch harm, so correcting it makes you *less* likely to
   catch it — but the flip moves persisted numbers, so it is opt-in
   (declarative-config §6.1).
+- **`secondary_correction`** (optional, project or experiment) — the same
+  choice for the **other** metrics (neither main nor guardrail). `inherit`
+  (default) keeps them in the secondary tier; `none` tests them at the **raw**
+  alpha and takes them out of the divisor, so the correction covers only the
+  main metric and the guardrails — tracking twenty exploratory metrics no longer
+  weakens the safety checks. The price is honest: each uncorrected metric is a
+  1-in-20 false alarm on its own, and the web marks it `no correction`. Treat a
+  clear change there as a lead to check, not a result (declarative-config §6.1).
 - **`contrasts`** (optional, experiment level) — `all_pairs` (default: every
   variant pair is compared and corrected for) or `vs_control` (only the `g−1`
   contrasts against the **control arm** — `assignment.control`, defaulting to

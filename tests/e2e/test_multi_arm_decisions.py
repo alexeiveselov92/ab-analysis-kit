@@ -115,6 +115,7 @@ RO3_CATALOG_VALUES: dict[str, object] = {
     "stabilization_days": 7.0,
     "guardrail_policy": "block",
     "guardrail_correction": "inherit",
+    "secondary_correction": "inherit",
     "comparisons(json)[].desired_direction": "increase",
     "comparisons(json)[].min_effect": None,
 }
@@ -432,6 +433,9 @@ class TestTwoArmByteCompatibility:
                 grown += 1
         assert grown, "no mean method carries the m15 `reference` knob — the strip is a no-op"
         assert offered == {"mann-whitney"}, "the rank method is offered on no metric"
+        # 0.14.7 bakes ONE knob beside guardrail_correction, for the client's alpha
+        # mirror; the fixture declares none, so it must be the default.
+        assert block["experiment"].pop("secondary_correction") == "inherit"
         assert_reproduces(block, captured, "explore.block")
 
     def test_the_cockpit_carries_the_report_payload_through_verbatim(self, two_arm):

@@ -160,6 +160,7 @@ function effectiveAlpha(
   guardrailUntiered: boolean,
   isGuardrail: boolean,
   contrasts: string,
+  othersUntiered = false,
 ): number {
   if (correction !== 'bonferroni') return rawAlpha;
   // m13 STAT-1b: the declared family fixes the divisor — `vs_control` claims the
@@ -174,6 +175,9 @@ function effectiveAlpha(
   // it the MAIN (tightest) level in an experiment whose only non-main
   // comparisons are guardrails. Mirrors analyze.comparison_alpha exactly.
   if (guardrailUntiered && isGuardrail) return rawAlpha;
+  // `secondary_correction: none`: an OTHER metric (neither main nor guardrail)
+  // left the budget the same way. Mirrors analyze.comparison_alpha.
+  if (othersUntiered && !isGuardrail) return rawAlpha;
   if (nonMainCount === 0) return rawAlpha / pairs;
   return rawAlpha / (pairs * nonMainCount);
 }
@@ -675,8 +679,10 @@ function render(payload: ExplorePayload, mount: HTMLElement): void {
   // `main` here would desync the mirror from the server the moment the operator
   // toggled a guardrail, and only under the new mode — the quietest kind of drift.
   const guardrailUntiered = expKnobs.guardrail_correction === 'none';
+  // An absent key is a pre-0.14.7 bake: the OTHER metrics shared the tier.
+  const othersUntiered = expKnobs.secondary_correction === 'none';
   const countsToward = (main: boolean, guardrail: boolean): number =>
-    main || (guardrailUntiered && guardrail) ? 0 : 1;
+    main || (guardrailUntiered && guardrail) || (othersUntiered && !guardrail) ? 0 : 1;
   const nonMainCount = (): number => {
     let n = expKnobs.non_main_count;
     for (const [name, r] of roles) {
@@ -695,6 +701,7 @@ function render(payload: ExplorePayload, mount: HTMLElement): void {
       guardrailUntiered,
       roles.get(metric)?.guardrail ?? false,
       expKnobs.contrasts,
+      othersUntiered,
     );
 
   const configuredKnobs = (metric: string): KnobValues => {

@@ -110,6 +110,10 @@ class TwoTierAlphas:
     secondary: float | None
     guardrail: float | None = None
     contrasts: ContrastFamily = "all_pairs"
+    #: The level of an OTHER metric (neither main nor guardrail) under
+    #: ``secondary_correction: none``: the raw alpha, and ``metrics_count``
+    #: ALREADY excludes those metrics — the same two halves as ``guardrail``.
+    other: float | None = None
 
     @property
     def pairs_count(self) -> float:
@@ -123,6 +127,7 @@ def two_tier_alphas(
     metrics_count: int,
     guardrail_alpha: float | None = None,
     contrasts: ContrastFamily = "all_pairs",
+    other_alpha: float | None = None,
 ) -> TwoTierAlphas:
     """The exact legacy two-tier scheme keyed off ``is_main_metric``.
 
@@ -145,6 +150,8 @@ def two_tier_alphas(
         raise MethodParamError(f"metrics_count must be >= 0, got {metrics_count}")
     if guardrail_alpha is not None and not 0.0 < guardrail_alpha < 1.0:
         raise MethodParamError(f"guardrail_alpha must be in (0, 1), got {guardrail_alpha}")
+    if other_alpha is not None and not 0.0 < other_alpha < 1.0:
+        raise MethodParamError(f"other_alpha must be in (0, 1), got {other_alpha}")
     return TwoTierAlphas(
         alpha=alpha,
         groups_count=groups_count,
@@ -157,6 +164,7 @@ def two_tier_alphas(
         ),
         guardrail=guardrail_alpha,
         contrasts=contrasts,
+        other=other_alpha,
     )
 
 

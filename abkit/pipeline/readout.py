@@ -620,7 +620,8 @@ def srm_summary(experiment: ExperimentConfig, rows: Sequence[dict]) -> tuple[boo
 def _untiered_metrics(
     experiment: ExperimentConfig, project: ProjectConfig | None
 ) -> frozenset[str]:
-    """The metrics ``guardrail_correction: none`` took out of the corrected family.
+    """The metrics ``guardrail_correction: none`` / ``secondary_correction: none``
+    took out of the corrected family.
 
     Resolved exactly as ``analyze.effective_alphas`` resolves it (experiment first,
     then project) — the compute-time and read-time halves of D8 must read ONE
@@ -630,9 +631,17 @@ def _untiered_metrics(
     guardrail_correction = experiment.guardrail_correction
     if guardrail_correction is None and project is not None:
         guardrail_correction = project.statistics.guardrail_correction
-    if guardrail_correction != "none":
-        return frozenset()
-    return frozenset(c.metric for c in experiment.comparisons if c.is_guardrail)
+    secondary_correction = experiment.secondary_correction
+    if secondary_correction is None and project is not None:
+        secondary_correction = project.statistics.secondary_correction
+    out: set[str] = set()
+    if guardrail_correction == "none":
+        out |= {c.metric for c in experiment.comparisons if c.is_guardrail}
+    if secondary_correction == "none":
+        out |= {
+            c.metric for c in experiment.comparisons if not c.is_main_metric and not c.is_guardrail
+        }
+    return frozenset(out)
 
 
 def composed_significance_by_row(

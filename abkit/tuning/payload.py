@@ -100,6 +100,11 @@ def build_explore_payload(
         if experiment.guardrail_correction is not None
         else project.statistics.guardrail_correction
     )
+    _secondary_correction = (
+        experiment.secondary_correction
+        if experiment.secondary_correction is not None
+        else project.statistics.secondary_correction
+    )
     # m14 DEC-4 released the DEC-3 hold: the report payload rides VERBATIM
     # again, treatment-vs-treatment verdicts included, because Review mode now
     # labels the role and renders the rollup line beside them. Do not re-add a
@@ -131,10 +136,13 @@ def build_explore_payload(
             # under 'none' (the per-metric guardrail flag is already in each
             # metric block, from reporting/builder.py).
             "guardrail_correction": _guardrail_correction,
+            "secondary_correction": _secondary_correction,
             "non_main_count": sum(
                 1
                 for c in experiment.comparisons
-                if not c.is_main_metric and not (_guardrail_correction == "none" and c.is_guardrail)
+                if not c.is_main_metric
+                and not (_guardrail_correction == "none" and c.is_guardrail)
+                and not (_secondary_correction == "none" and not c.is_guardrail)
             ),
         },
         "cache": {

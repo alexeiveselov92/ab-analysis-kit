@@ -175,6 +175,8 @@ export interface ResultsComparison {
     alpha: number;
     read_time: boolean;
     corrected: boolean;
+    /** the experiment declared this tier uncorrected (absent on older servers) */
+    opted_out?: boolean;
     family: number | null;
     divided_by: number | null;
   };
