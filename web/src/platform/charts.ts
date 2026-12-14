@@ -119,7 +119,10 @@ export function seriesChart(
   });
   const usable = points.filter((p) => p.y !== null);
   if (usable.length === 0) return svg;
-  let xmin = Math.min(...points.map((p) => p.x));
+  // The axis starts at the first look WITH an estimate. Looks before it exist (a day-7 metric has nothing to
+  // measure in its first week, a young look may be too small), and starting at them drew an empty stretch.
+  points = points.filter((p) => p.x >= usable[0].x);
+  let xmin = usable[0].x;
   let xmax = Math.max(...points.map((p) => p.x));
   if (opts.marker) {
     xmin = Math.min(xmin, opts.marker.x);

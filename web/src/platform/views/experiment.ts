@@ -770,6 +770,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               height: 220,
             }),
             s.truncated ? h('p', { class: 'p-muted', style: 'margin:6px 0 0;font-size:14px' }, `Showing the latest ${s.points.length} of ${s.total_looks} looks.`) : null,
+            emptyStart(pts, units().many),
           );
         },
         (err: unknown) => {
@@ -1306,4 +1307,17 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     paintTabs();
     if (tab !== 'results' || !body.firstChild) paintBody();
   });
+}
+
+/** The chart starts at the first look with an estimate; say why the days before it are not drawn. */
+function emptyStart(pts: Array<{ x: number; y: number | null }>, many: string): HTMLElement | null {
+  const first = pts.findIndex((p) => p.y !== null);
+  if (first <= 0) return null;
+  const d = new Date(pts[first].x);
+  const day = `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}`;
+  return h(
+    'p',
+    { class: 'p-muted', style: 'margin:6px 0 0;font-size:14px' },
+    `No estimate before ${day}: the first ${first} ${first === 1 ? 'look' : 'looks'} had nothing to measure yet (a metric that needs days to mature, or too few ${many}).`,
+  );
 }
