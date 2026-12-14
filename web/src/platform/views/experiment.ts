@@ -334,7 +334,12 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                 : 'One of the metrics that must not drop has dropped.',
               detail: 'Safety metrics are the ones that must not get worse, whatever the main metric does. Open Results and pick the metric to see by how much.',
             }
-          : { state: 'ok', title: 'Safety metrics hold', text: `None got worse (${guardrails.join(', ')}).` },
+          : {
+              state: 'ok',
+              title: 'No safety metric proven worse',
+              text: `None got clearly worse (${guardrails.join(', ')}).`,
+              detail: 'Not proven worse is not proven safe: Results marks a safety metric that is leaning worse, and says Holds only when its range rules out more harm than its min_effect.',
+            },
       );
     }
     if (r.locked) {
@@ -418,7 +423,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   }
 
   /** What a metric's latest look says, in words, by the metric's role. */
-  function rowWord(c: ResultsComparison, p: ResultsPair): { word: string; tone: Tone; moved: boolean } {
+  function rowWord(c: ResultsComparison, p: ResultsPair): { word: string; tone: Tone; moved: boolean; tip?: string } {
     if (!p.looks) return { word: 'No data yet', tone: 'muted', moved: false };
     // No declared good way: a clear change is only higher or lower (the default
     // `increase` decided WIN/LOSE and the safety check — neither is a judgement).
@@ -431,9 +436,30 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       return { ...w, moved: p.verdict === 'WIN' || p.verdict === 'LOSE' };
     }
     if (c.role === 'guardrail' && p.regressed) return { word: 'Got worse', tone: 'lose', moved: true };
+    if (c.role === 'guardrail' && p.significant === false && c.direction_declared !== false) return safetyWord(c, p, good);
     if (p.significant === null || p.significant === undefined) return { word: `Too few ${units().many}`, tone: 'wait', moved: false };
     if (p.significant) return good ? { word: 'Better', tone: 'win', moved: true } : { word: 'Worse', tone: 'lose', moved: true };
-    return c.role === 'guardrail' ? { word: 'Holds', tone: 'flat', moved: false } : { word: 'No clear change', tone: 'flat', moved: false };
+    return { word: 'No clear change', tone: 'flat', moved: false };
+  }
+
+  /**
+   * A safety metric whose change is not proven. "Holds" is a claim that harm is
+   * ruled out, so it is said only when the interval's bad end stays inside the
+   * declared `min_effect`; a not-proven drop is "Leaning worse" — calling a
+   * −9% revenue estimate whose interval reaches −27% "Holds" told people it was
+   * safe when nothing had been shown.
+   */
+  function safetyWord(c: ResultsComparison, p: ResultsPair, good: boolean): { word: string; tone: Tone; moved: boolean; tip: string } {
+    const range = fmtRange(p.left_bound ?? null, p.right_bound ?? null, c.test_type);
+    const worst = c.desired_direction === 'decrease' ? p.right_bound : p.left_bound != null ? -p.left_bound : null;
+    if (c.min_effect != null && worst != null && worst <= c.min_effect) {
+      return { word: 'Holds', tone: 'flat', moved: false, tip: `Likely ${range}: any harm is smaller than the ${fmtEffect(c.min_effect, c.test_type).replace(/^[+−-]/, '')} you set as meaningful.` };
+    }
+    if (!good && (p.effect ?? 0) !== 0) {
+      return { word: 'Leaning worse', tone: 'wait', moved: false, tip: `Worse so far, not proven: likely ${range}. Wait for more data before calling it safe.` };
+    }
+    const margin = c.min_effect == null ? ' Set min_effect to say how much harm is acceptable.' : '';
+    return { word: 'No harm seen', tone: 'flat', moved: false, tip: `No proven change: likely ${range}, so harm is not ruled out yet.${margin}` };
   }
 
   const pct = (a: number): string => `${+(a * 100).toFixed(2)}%`;
@@ -566,7 +592,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         arms.forEach((t, i) => {
           const p = pairOf(c, t);
           const w = rowWord(c, p);
-          const tone: Tone = c.role === 'main' ? w.tone : w.tone === 'win' || w.tone === 'lose' ? w.tone : 'flat';
+          const tone: Tone = c.role === 'main' ? w.tone : w.tone === 'win' || w.tone === 'lose' || w.tone === 'wait' ? w.tone : 'flat';
           const first = i === 0;
           const span = { rowspan: arms.length > 1 ? arms.length : null };
           const tr = h(
@@ -607,7 +633,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               { class: 'p-res-barcell', 'data-label': 'Likely range', title: p.looks ? `likely ${fmtRange(p.left_bound ?? null, p.right_bound ?? null, c.test_type)}` : '' },
               p.looks ? rangeBar(p.effect ?? null, p.left_bound ?? null, p.right_bound ?? null, null, tone, 150) : null,
             ),
-            h('td', { 'data-label': 'Result' }, chip(w.word, w.tone)),
+            h('td', { 'data-label': 'Result' }, chip(w.word, w.tone, '', w.tip ?? '')),
           );
           tbody.appendChild(tr);
         });
@@ -710,7 +736,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
             c.pairs.map((p) => {
               if (!p.looks) return h('tr', null, h('td', null, h('span', { class: 'p-mono' }, p.treatment)), h('td', { colspan: 5, class: 'p-muted' }, 'No results yet'));
               const w = rowWord(c, p);
-              const tone: Tone = c.role === 'main' ? w.tone : w.tone === 'win' || w.tone === 'lose' ? w.tone : 'flat';
+              const tone: Tone = c.role === 'main' ? w.tone : w.tone === 'win' || w.tone === 'lose' || w.tone === 'wait' ? w.tone : 'flat';
               return h(
                 'tr',
                 null,
@@ -723,7 +749,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                   { class: 'p-hide-phone', title: `likely ${fmtRange(p.left_bound ?? null, p.right_bound ?? null, c.test_type)}` },
                   rangeBar(p.effect ?? null, p.left_bound ?? null, p.right_bound ?? null, scale, tone, 180),
                 ),
-                h('td', null, chip(w.word, w.tone)),
+                h('td', null, chip(w.word, w.tone, '', w.tip ?? '')),
               );
             }),
           ),

@@ -325,7 +325,7 @@ binds one library metric to one statistical method.
   default calls any rise better, which reads a cost (refunds, payouts, latency)
   backwards. An omitted direction is a config-check warning (`abk run` prints
   it), and the `abk serve` web shows such a metric's clear change only as
-  *Higher* / *Lower* with "good way not set", never as better or worse — the
+  *Higher* / *Lower* with "no aim set", never as better or worse — the
   verdict itself still uses the default.
 
 `min_effect` and `desired_direction` are **read-time verdict inputs**: they are

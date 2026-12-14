@@ -238,7 +238,7 @@ export function renderMetrics(session: Session, route: Route, main: HTMLElement)
         ['all', 'All'],
         ['better', 'Right way'],
         ['worse', 'Wrong way'],
-        ...(all.some((l) => l.outcome === 'moved') ? ([['moved', 'Moved, good way not set']] as Array<[Outcome, string]>) : []),
+        ...(all.some((l) => l.outcome === 'moved') ? ([['moved', 'Moved, no aim set']] as Array<[Outcome, string]>) : []),
         ['none', 'No change'],
         ['open', 'Still running'],
       ];
