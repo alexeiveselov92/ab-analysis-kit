@@ -1220,7 +1220,9 @@ function tradeoffChart(all: Array<{ row: MetricRow; comp: PlanComparison | undef
   svg.append(
     s('line', { x1: left, y1: top + plotH, x2: plotRight, y2: top + plotH, stroke: 'var(--p-muted)', 'stroke-width': 1 }),
     s('line', { x1: left, y1: Y(limit), x2: plotRight, y2: Y(limit), stroke: 'var(--p-wait)', 'stroke-dasharray': '4 4', 'stroke-width': 1.3 }),
-    s('text', { x: plotRight, y: Y(limit) - 6, 'text-anchor': 'end', fill: 'var(--p-wait)', 'font-size': 12, 'font-weight': 600 }, `can run ${limit} days`),
+    s('text', { x: left + 6, y: Y(limit) - 6, fill: 'var(--p-wait)', 'font-size': 12, 'font-weight': 600 }, `can run ${limit} days`),
+    // A line along the top edge is a run time PAST the chart, not a flat one.
+    s('text', { x: left - 6, y: top + 4, 'text-anchor': 'end', fill: 'var(--p-muted)', 'font-size': 12 }, 'more'),
     s('text', { x: (left + plotRight) / 2, y: H - 2, 'text-anchor': 'middle', fill: 'var(--p-muted)', 'font-size': 12 }, 'change to catch → bigger is faster'),
   );
   let other = 0;
