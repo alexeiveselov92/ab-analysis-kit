@@ -23,8 +23,6 @@ number change).
   web exists. An agent never told about the web answered "abkit has no UI" and sent people to dashboards and raw
   YAML instead.
 
-## [0.14.5] - 2026-12-14
-
 ### Fixed
 
 - **A plan's history read is aggregated in the warehouse, and steps down to a sample when it is too big.** The
@@ -38,6 +36,8 @@ number change).
 - **A refused history read is named, not called "no data".** A server that withholds error text still names the
   warehouse's memory and time limits in fixed words, and the web's Plan page tells "too heavy to read", "could
   not read" and "no data in the period" apart. It called every failed read "no recent traffic found".
+
+## [0.14.5] - 2026-12-14
 
 ### Fixed
 
