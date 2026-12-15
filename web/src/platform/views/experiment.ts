@@ -12,7 +12,8 @@ import {
   validateExperiment,
 } from '../actions';
 import type { Session } from '../api';
-import { rangeBar, seriesChart, sharedScale } from '../charts';
+import { linesChart, rangeBar, seriesChart, sharedScale, type LineSeries } from '../charts';
+import type { SeriesPoint } from '../types';
 import { clear, h, hint, icon } from '../dom';
 import {
   type Judgement,
@@ -94,7 +95,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     );
     return () => undefined;
   }
-  let tab: Tab = (['results', 'checks', 'setup', 'history'].includes(route.parts[1]) ? route.parts[1] : 'results') as Tab;
+  let tab: Tab = ((session.saved ? ['results', 'checks', 'setup'] : ['results', 'checks', 'setup', 'history']).includes(route.parts[1]) ? route.parts[1] : 'results') as Tab;
   let decl: Declaration | null = null;
   /** what this experiment counts (users, clubs, devices…), from its unit key */
   const units = (): { one: string; many: string } => unitWords(decl?.unit_key);
@@ -175,8 +176,8 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       r?.last_end_ts ? `data up to ${fmtWhen(r.last_end_ts)}` : null,
       ent.status && ent.status !== 'running' ? ent.status : null,
     ].filter((part): part is string => !!part);
+    if (!session.saved) headHost.append(h('a', { class: 'p-crumbs', href: '#/' }, '← Experiments'));
     headHost.append(
-      h('a', { class: 'p-crumbs', href: '#/' }, '← Experiments'),
       h(
         'div',
         { class: 'p-pagehead', style: 'align-items:flex-start' },
@@ -194,7 +195,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
           'div',
           { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' },
           h('button', { type: 'button', class: 'p-btn p-hide-phone', onclick: () => copySummary(j) }, 'Copy summary'),
-          h('a', { class: 'p-btn', href: `/report/${encodeURIComponent(session.project)}/${encodeURIComponent(name)}`, target: '_blank', rel: 'noopener' }, 'Full report', icon('external', 14)),
+          session.saved ? null : downloadButton(),
           session.can('analyst')
             ? h(
                 'button',
@@ -208,7 +209,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                 'Update now',
               )
             : null,
-          menu(items),
+          session.saved ? null : menu(items),
         ),
       ),
       // the meta line spans the page, under the title row
@@ -216,10 +217,29 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         'div',
         { class: 'p-lead', style: 'margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center' },
         h('span', null, meta.join(' · ')),
-        tagList(ent.tags, (tag) => (window.location.hash = `#/?tag=${encodeURIComponent(tag)}`)),
+        tagList(ent.tags, session.saved ? undefined : (tag) => (window.location.hash = `#/?tag=${encodeURIComponent(tag)}`)),
       ),
     );
 
+  }
+
+  /** The saved report of this page: a file that opens the same page offline. */
+  function downloadButton(): HTMLElement {
+    return h(
+      'a',
+      {
+        class: 'p-btn',
+        href: `/report/${encodeURIComponent(session.project)}/${encodeURIComponent(name)}`,
+        download: `${name}-report.html`,
+        title: 'This page as one HTML file: every tab and metric, readable offline and sendable.',
+      },
+      icon('download', 14),
+      'Download report',
+    );
+  }
+
+  function metricLink(metric: string): HTMLElement {
+    return session.saved ? h('span', null, metric) : h('a', { href: link('metrics', metric) }, metric);
   }
 
   function copySummary(j: Judgement): void {
@@ -233,7 +253,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
             .map((v) => `• ${v.pair.t} on ${v.metric}: ${pairWordFor(v.verdict, over, v.effect, declaredOf(v.metric)).word} (${fmtEffect(v.effect, testType(v.metric))})`)
             .join('\n')
         : '',
-      `${window.location.origin}${window.location.pathname}${window.location.search}${link('e', name)}`,
+      session.saved ? `Saved report, ${session.saved.generated_at}` : `${window.location.origin}${window.location.pathname}${window.location.search}${link('e', name)}`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -362,7 +382,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
           { id: 'results', label: 'Results' },
           { id: 'checks', label: 'Checks', count: bad || null, countClass: 'p-count-bad', hint: 'Can these numbers be trusted?' },
           { id: 'setup', label: 'Setup' },
-          { id: 'history', label: 'History' },
+          ...(session.saved ? [] : [{ id: 'history' as Tab, label: 'History' }]),
         ],
         tab,
         (id) => {
@@ -699,7 +719,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         { class: 'p-res-desc' },
         c.description ? `${c.description.replace(/\.$/, '')}. ${better}` : better,
         ' ',
-        h('a', { class: 'p-link', href: link('metrics', c.metric) }, 'This metric in other experiments →'),
+        session.saved ? null : h('a', { class: 'p-link', href: link('metrics', c.metric) }, 'This metric in other experiments →'),
       ),
     );
     // every version against the control (the overview shows one)
@@ -806,11 +826,25 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
             }),
             s.truncated ? h('p', { class: 'p-muted', style: 'margin:6px 0 0;font-size:14px' }, `Showing the latest ${s.points.length} of ${s.total_looks} looks.`) : null,
             emptyStart(pts, units().many),
+            moreOverTime(c, s.points, reply.control, arm),
+            everyLook(c, s.points, reply.control, arm),
           );
         },
         (err: unknown) => {
           if (chartHost.isConnected) replace(chartHost, failed(err));
         },
+      );
+    }
+    // the method's own notes (a weak CUPED covariate, a zero denominator, …)
+    const notes = pair?.warnings ?? [];
+    if (notes.length) {
+      box.appendChild(
+        h(
+          'div',
+          { class: 'p-res-why' },
+          h('h3', { class: 'p-res-h3' }, 'Notes from the method'),
+          h('ul', null, notes.map((t) => h('li', null, t))),
+        ),
       );
     }
     // how it is judged
@@ -844,6 +878,154 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       );
     }
     return box;
+  }
+
+  /** The details behind the effect chart: what each version measured, the
+   *  smallest change it could see, the p-value against the level, how many were
+   *  in each group — look by look. Folded: most readers stop at the effect. */
+  function moreOverTime(c: ResultsComparison, pts: SeriesPoint[], control: string, arm: string): HTMLElement | null {
+    const xs = pts.map((q) => isoMs(q.end_ts) ?? 0);
+    const line = (label: string, color: string, get: (q: SeriesPoint) => number | null | undefined, dash = false): LineSeries => ({
+      label,
+      color,
+      dash,
+      points: pts.map((q, i) => ({ x: xs[i], y: get(q) ?? null })),
+    });
+    const has = (get: (q: SeriesPoint) => number | null | undefined): boolean => pts.some((q) => typeof get(q) === 'number' && Number.isFinite(get(q) as number));
+    const cards: HTMLElement[] = [];
+    const card = (title: string, help: string, chart: SVGElement, legend: Array<[string, string, boolean?]>): void => {
+      cards.push(
+        h(
+          'div',
+          { class: 'p-mini' },
+          h('div', { class: 'p-mini-head' }, h('span', { class: 'p-mini-title' }, title), hint(help)),
+          h(
+            'div',
+            { class: 'p-mini-legend' },
+            legend.map(([label, color, dash]) => h('span', null, h('i', { style: `border-top:2px ${dash ? 'dashed' : 'solid'} ${color}` }), label)),
+          ),
+          chart,
+        ),
+      );
+    };
+    const vfmt = (v: number): string => fmtValue(v, c.metric_type);
+    if (has((q) => q.value_1) || has((q) => q.value_2)) {
+      const series = [line(control, 'var(--p-flat)', (q) => q.value_1), line(arm, 'var(--p-chart)', (q) => q.value_2)];
+      const legend: Array<[string, string, boolean?]> = [[control, 'var(--p-flat)'], [arm, 'var(--p-chart)']];
+      // the covariate shares the axis only when it is on the metric's own scale
+      // (a 30-day pre-period total beside a daily mean flattens both lines)
+      const peak = (get: (q: SeriesPoint) => number | null | undefined): number =>
+        Math.max(0, ...pts.map((q) => Math.abs(get(q) ?? 0)).filter(Number.isFinite));
+      const scale = Math.max(peak((q) => q.value_1), peak((q) => q.value_2));
+      const covScale = Math.max(peak((q) => q.cov_value_1), peak((q) => q.cov_value_2));
+      if (has((q) => q.cov_value_1) && scale > 0 && covScale <= 3 * scale && covScale >= scale / 3) {
+        series.push(line(`${control}, before the test`, 'var(--p-flat)', (q) => q.cov_value_1, true), line(`${arm}, before the test`, 'var(--p-chart)', (q) => q.cov_value_2, true));
+        legend.push(['before the test (CUPED)', 'var(--p-muted)', true]);
+      }
+      card('What each version measured', 'The metric’s value in each group, using all data up to that day. Dashed: the same people before the test, which CUPED uses to cancel noise.', linesChart(series, vfmt, { label: 'Values by version' }), legend);
+    }
+    if (has((q) => q.mde)) {
+      card(
+        'Smallest change it could see',
+        'The change this many people could reliably detect (MDE). It shrinks as people arrive; a real change smaller than this would most likely read “not clear”.',
+        linesChart([line('smallest visible change', 'var(--p-chart)', (q) => q.mde)], (v) => fmtEffect(v, c.test_type).replace(/^\+/, ''), {
+          label: 'Smallest visible change',
+          ref: c.min_effect !== null && c.min_effect !== undefined ? { y: Math.abs(c.min_effect), label: 'worth acting on' } : null,
+        }),
+        [['smallest visible change', 'var(--p-chart)']],
+      );
+    }
+    if (has((q) => q.pvalue)) {
+      const alpha = pts.map((q) => q.alpha).filter((a): a is number => typeof a === 'number').pop() ?? null;
+      card(
+        'p-value against the level',
+        'Below the dashed line the change is clear at that look. A p-value that dips under it once and comes back is why one look is not the answer.',
+        linesChart([line('p-value', 'var(--p-chart)', (q) => q.pvalue)], fmtP, {
+          label: 'p-value by look',
+          log: true,
+          ref: alpha !== null ? { y: alpha, label: `level ${fmtP(alpha)}` } : null,
+        }),
+        [['p-value', 'var(--p-chart)'], ['significance level', 'var(--p-wait)', true]],
+      );
+    }
+    if (has((q) => q.size_1) || has((q) => q.size_2)) {
+      card(
+        `${cap(units().many)} in each group`,
+        'How many were measured in each group by that day. The groups should grow together in the planned split; a gap that widens is what the split check (SRM) looks for.',
+        linesChart([line(control, 'var(--p-flat)', (q) => q.size_1), line(arm, 'var(--p-chart)', (q) => q.size_2)], (v) => fmtInt(Math.round(v)), {
+          label: 'Group sizes',
+        }),
+        [[control, 'var(--p-flat)'], [arm, 'var(--p-chart)']],
+      );
+    }
+    if (!cards.length) return null;
+    return h(
+      'details',
+      { class: 'p-res-more' },
+      h('summary', null, 'More over time', h('span', { class: 'p-muted', style: 'font-weight:400' }, ' · values, smallest visible change, p-value, group sizes')),
+      h('div', { class: 'p-mini-grid' }, cards),
+    );
+  }
+
+  /** Every look as a row: the table the old report printed, folded, newest first. */
+  function everyLook(c: ResultsComparison, pts: SeriesPoint[], control: string, arm: string): HTMLElement | null {
+    if (!pts.length) return null;
+    const flag = (v: boolean | number | null | undefined): boolean => v === true || v === 1;
+    const rows = pts.slice().reverse();
+    return h(
+      'details',
+      { class: 'p-res-more' },
+      h('summary', null, 'Every look', h('span', { class: 'p-muted', style: 'font-weight:400' }, ` · ${pts.length} ${pts.length === 1 ? 'row' : 'rows'}`)),
+      h(
+        'div',
+        { class: 'p-tablewrap p-looks' },
+        h(
+          'table',
+          { class: 'p-table' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              h('th', null, 'Up to'),
+              h('th', { class: 'p-num' }, control),
+              h('th', { class: 'p-num' }, arm),
+              h('th', { class: 'p-num' }, 'Change'),
+              h('th', { class: 'p-num p-hide-phone' }, 'Likely range'),
+              h('th', { class: 'p-num' }, 'p-value'),
+              h('th', { class: 'p-num p-hide-phone' }, 'Smallest visible'),
+              h('th', { class: 'p-num p-hide-phone' }, `${cap(units().many)}`),
+              h('th', null, ''),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            rows.map((q) => {
+              const clear = flag(q.reject);
+              const marks = [
+                flag(q.insufficient_data) ? 'too few' : null,
+                flag(q.srm_flag) ? 'split off' : null,
+              ].filter(Boolean).join(', ');
+              return h(
+                'tr',
+                null,
+                h('td', { class: 'p-mono' }, fmtDate(isoMs(q.end_ts))),
+                h('td', { class: 'p-mono p-num' }, fmtValue(q.value_1, c.metric_type)),
+                h('td', { class: 'p-mono p-num' }, fmtValue(q.value_2, c.metric_type)),
+                h('td', { class: 'p-mono p-num', style: clear ? 'font-weight:700' : '' }, fmtEffect(q.effect, c.test_type)),
+                h('td', { class: 'p-mono p-num p-hide-phone p-muted' }, fmtRange(q.left_bound, q.right_bound, c.test_type)),
+                h('td', { class: 'p-mono p-num' }, fmtP(q.pvalue)),
+                h('td', { class: 'p-mono p-num p-hide-phone p-muted' }, typeof q.mde === 'number' ? fmtEffect(q.mde, c.test_type).replace(/^\+/, '±') : '—'),
+                h('td', { class: 'p-mono p-num p-hide-phone p-muted' }, `${fmtInt(q.size_1)} / ${fmtInt(q.size_2)}`),
+                h('td', { class: 'p-muted', style: 'font-size:13px' }, marks),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
   }
 
   function checksTab(): void {
@@ -982,7 +1164,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                 ? `The last check ran at α ${pct(mismatch.calibrated_alpha)}; this experiment now tests at α ${pct(mismatch.alpha)}. Run it again for the current setting.`
                 : `abkit can run fake tests on this experiment’s own ${units().many}, where there is nothing to find, and count how often each metric still “finds” a difference. If that happens too often, a win on that metric may be noise. It takes a few minutes and does not touch the results.`,
             ),
-            canRun ? null : h('div', { class: 'p-muted', style: 'font-size:14px;margin-top:4px' }, 'An analyst can start it here, or run `abk validate`.'),
+            canRun ? null : h('div', { class: 'p-muted', style: 'font-size:14px;margin-top:4px' }, session.saved ? 'It had not been run when this report was saved (`abk validate`).' : 'An analyst can start it here, or run `abk validate`.'),
           ),
         ),
       );
@@ -1062,7 +1244,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               : chip('Trustworthy', 'win');
       const peekOver = cell?.peeking_fpr !== null && cell?.peeking_fpr !== undefined && c.budget !== null && cell.peeking_fpr > c.budget;
       const tds: Array<HTMLElement> = [
-        h('td', null, h('div', { style: 'font-weight:600' }, h('a', { href: link('metrics', c.metric) }, c.metric)), h('div', { class: 'p-mono p-muted', style: 'font-size:13px' }, c.method)),
+        h('td', null, h('div', { style: 'font-weight:600' }, metricLink(c.metric)), h('div', { class: 'p-mono p-muted', style: 'font-size:13px' }, c.method)),
         h(
           'td',
           { class: 'p-cal-fpr' },
@@ -1240,7 +1422,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
                 h(
                   'div',
                   null,
-                  h('a', { href: link('metrics', c.metric) }, c.metric),
+                  metricLink(c.metric),
                   h('span', { class: 'p-muted' }, ` · ${c.role === 'guardrail' ? 'safety' : c.role} · ${c.method}`),
                   hint(`Tested at α ${c.effective_alpha ?? '—'}; ${directionSentence(c.desired_direction, c.direction_declared).replace(/\.$/, '').replace(/^./, (x) => x.toLowerCase())}${c.min_effect !== null ? `; smallest change that matters ${c.min_effect}` : ''}.`),
                 ),
@@ -1255,7 +1437,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
           'div',
           { class: 'p-foot' },
           session.proposals ? h('button', { type: 'button', class: 'p-btn', onclick: () => editConfig(session, { name }) }, 'Edit config') : null,
-          h('a', { class: 'p-btn', href: `/report/${encodeURIComponent(session.project)}/${encodeURIComponent(name)}`, target: '_blank', rel: 'noopener' }, 'Full report', icon('external', 14)),
+          session.saved ? null : downloadButton(),
         ),
       ),
     );

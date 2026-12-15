@@ -10,6 +10,7 @@ import type {
   JobSnapshot,
   Me,
   PlatformConfig,
+  PlatformSnapshot,
   PlatformSource,
   ProjectsReply,
   ProposalReply,
@@ -27,6 +28,7 @@ export type {
   JobSnapshot,
   Me,
   PlatformConfig,
+  PlatformSnapshot,
   PlatformSource,
   ProjectsReply,
   ProposalReply,
@@ -118,6 +120,11 @@ export interface SeriesPoint {
   size_2: number | null;
   insufficient_data: boolean | number | null;
   srm_flag: boolean | number | null;
+  /** the look's smallest visible change (both arms' stored MDE), null when not computed */
+  mde?: number | null;
+  /** CUPED: each arm's covariate mean */
+  cov_value_1?: number | null;
+  cov_value_2?: number | null;
 }
 
 export interface SeriesReply {
@@ -154,6 +161,8 @@ export interface ResultsPair {
   rationale?: string[];
   caveats?: string[];
   mde?: number | null;
+  /** the method's own notes on the latest look (e.g. a weak CUPED covariate) */
+  warnings?: string[];
   /** a safety metric only: did it get worse */
   regressed?: boolean | null;
 }

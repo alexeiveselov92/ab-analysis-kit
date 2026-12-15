@@ -10,10 +10,12 @@ from abkit.reporting.builder import (
     build_report_payload,
 )
 from abkit.reporting.html_report import render_report_html
+from abkit.reporting.saved_report import render_saved_report_html
 
 __all__ = [
     "PAYLOAD_VERSION",
     "REPORT_POINT_BUDGET",
     "build_report_payload",
     "render_report_html",
+    "render_saved_report_html",
 ]

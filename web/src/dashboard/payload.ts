@@ -431,6 +431,21 @@ export interface PlatformSource {
 export interface PlatformConfig {
   version: string;
   api: string;
+  /** a saved report: the page reads these replies instead of the API */
+  snapshot?: PlatformSnapshot;
+  /** the brand fonts as data URIs (a saved report reaches no server) */
+  fonts?: Record<string, string>;
+}
+
+/** `abkit.control.snapshot.build_snapshot`: one experiment's replies, baked. */
+export interface PlatformSnapshot {
+  version: string;
+  project: string;
+  experiment: string;
+  /** ISO, UTC */
+  generated_at: string;
+  /** keyed by API path + sorted query (`snapshotKey`) */
+  replies: Record<string, unknown>;
 }
 
 /** The platform bundle's global entry. */

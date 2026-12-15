@@ -24,7 +24,7 @@ from abkit.cli.main import cli
 
 runner = CliRunner()
 
-PLACEHOLDERS = ("__PAYLOAD__", "__REPORT_JS__", "__EXPERIMENT__", "__FAVICON__")
+PLACEHOLDERS = ("__CONFIG__", "__PLATFORM_JS__", "__TITLE__", "__FAVICON__")
 MARKERS = ("abk-prehorizon", "abk-insufficient", "abk-srm-fail")
 
 
@@ -43,9 +43,9 @@ def scaffolded(tmp_path, monkeypatch):
     return warehouse
 
 
-def _baked_payload(html: str) -> dict:
-    line = next(ln for ln in html.splitlines() if "window.__ABK_PAYLOAD__" in ln)
-    baked = line.split("window.__ABK_PAYLOAD__ = ", 1)[1]
+def _baked_config(html: str) -> dict:
+    line = next(ln for ln in html.splitlines() if "window.__ABK_PLATFORM_CONFIG__" in ln)
+    baked = line.split("window.__ABK_PLATFORM_CONFIG__ = ", 1)[1]
     assert baked.endswith(";</script>")
     return json.loads(baked[: -len(";</script>")])
 
@@ -55,7 +55,10 @@ def _run_report(select: str = "example_signup_test") -> dict:
     assert result.exit_code == 0, result.output
     report = Path("reports") / f"{select}.html"
     assert report.is_file(), "the donor path convention: reports/<experiment>.html"
-    return _baked_payload(report.read_text(encoding="utf-8"))
+    return _baked_config(report.read_text(encoding="utf-8"))
+
+
+E = "/projects/demo/experiments/example_signup_test"
 
 
 class TestFirstReport:
@@ -65,12 +68,11 @@ class TestFirstReport:
         html = (Path("reports") / "example_signup_test.html").read_text(encoding="utf-8")
 
         # self-containment: placeholders consumed, bundle + mount present,
-        # zero network (stricter than the donor — webfonts were dropped; the
-        # one tolerated substring is the SVG-namespace URI in the favicon)
+        # zero network — the fonts ride as data URIs; the one tolerated
+        # substring is the SVG-namespace URI
         for placeholder in PLACEHOLDERS:
             assert placeholder not in html
-        assert "__ABK_REPORT__" in html
-        assert 'id="abk-report"' in html
+        assert 'id="abk-platform"' in html and "__ABK_PLATFORM__" in html
         stripped = html.replace("http://www.w3.org", "")
         assert "http://" not in stripped
         assert "https://" not in stripped
@@ -79,44 +81,51 @@ class TestFirstReport:
         for marker in MARKERS:
             assert marker in html
 
-        payload = _baked_payload(html)
+        config = _baked_config(html)
+        assert config["fonts"], "the brand fonts are inlined"
+        replies = config["snapshot"]["replies"]
 
-        # verdict block (WP1): a real verdict word with its rationale
-        assert payload["verdicts"], "a main-metric verdict must be present"
-        verdict = payload["verdicts"][0]
-        assert verdict["verdict"] in ("WIN", "LOSE", "FLAT", "INCONCLUSIVE")
-        assert verdict["rationale"]
-        assert verdict["is_horizon"] is True
+        # the verdict: the row's own readout, a real word with its rationale
+        row = replies[f"{E}/row?window=" + replies["/projects/demo/board"]["initial_window"]]
+        assert row["verdicts"], "a main-metric verdict must be present"
+        assert row["verdicts"][0]["verdict"] in ("WIN", "LOSE", "FLAT", "INCONCLUSIVE")
+        assert row["rationale"]
 
-        # SRM block (§6 must-fix): healthy 50/50 seed, whole-cohort counts
-        assert payload["srm"]["flag"] is False
-        assert sum(payload["srm"]["observed"].values()) == 600
+        # the SRM gate: healthy 50/50 seed
+        assert row["srm_flag"] in (False, 0, None)
 
-        # calibration empty-state (M3: always null until M4)
-        assert payload["calibration"] is None
+        # every metric's latest look, and the main metric's whole series
+        results = replies[f"{E}/results"]
+        signup = next(c for c in results["comparisons"] if c["metric"] == "example_signup_cr")
+        assert signup["pairs"][0]["looks"] == 14
+        series_key = next(
+            k for k in replies if k.startswith(f"{E}/series?") and "example_signup_cr" in k
+        )
+        points = replies[series_key]["points"]
+        assert len(points) == 14
+        assert all(not p["insufficient_data"] for p in points), "healthy seed: nothing demoted"
+        assert all(not p["srm_flag"] for p in points), "healthy seed: no SRM block"
+        assert {"mde", "cov_value_1", "cov_value_2"} <= set(points[-1])
 
-        # per-point peeking flags on the main metric's series
-        signup = next(m for m in payload["metrics"] if m["name"] == "example_signup_cr")
-        series = signup["pairs"][0]["series"]
-        assert len(series) == 14
-        for point in series:
-            assert {"hz", "ins", "blk"} <= set(point)
-        assert series[-1]["hz"] == 1, "the horizon row carries hz=1"
-        assert all(p["ins"] == 0 for p in series), "healthy seed: nothing demoted"
-        assert all(p["blk"] == 0 for p in series), "healthy seed: no SRM block"
+        # a saved report writes nothing and asks nothing
+        assert replies["/me"] == {
+            "identity": None,
+            "roles": [],
+            "writes": False,
+            "config_writes": None,
+            "checkout_refresh": False,
+        }
 
-        # the look counter substrate (§4): 14 informative daily cutoffs
-        assert payload["look"] == {"n": 14, "planned": 14}
+    def test_rerun_regenerates_the_same_replies(self, scaffolded):
+        first = _run_report()["snapshot"]
+        second = _run_report()["snapshot"]  # plans 0 cutoffs, still re-emits (D8)
 
-        # a baked report is static: every endpoint slot stays null
-        assert all(v is None for v in payload["endpoints"].values())
+        def stable(snap: dict) -> dict:
+            replies = json.loads(json.dumps(snap["replies"]))
+            replies["/projects/demo/board"].pop("generated_at", None)
+            return replies
 
-    def test_rerun_regenerates_byte_stable_payload(self, scaffolded):
-        first = _run_report()
-        second = _run_report()  # plans 0 cutoffs, still re-emits (D8)
-        first.pop("generated_at")
-        second.pop("generated_at")
-        assert first == second
+        assert stable(first) == stable(second)
 
     def test_report_never_fails_the_run(self, scaffolded, monkeypatch):
         """Best-effort emission: a builder crash yellow-skips; run exits 0."""

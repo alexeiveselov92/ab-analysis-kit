@@ -14,9 +14,10 @@ Two routes, both behind the web door's token (the gate decides that):
   app is then not installable. Deliberately no service worker: every
   answer here is live warehouse state, and a cached page that shows yesterday's
   verdict as today's is worse than no page.
-- ``GET /report/<project>/<experiment>`` — the SAME report ``abk run
-  --report`` writes and the localhost dashboard's Open button renders
-  (``queries.report_payload`` → ``render_report_html``), built per request.
+- ``GET /report/<project>/<experiment>`` — the saved report, a download: the
+  experiment page itself, every reply it reads baked into one HTML file
+  (``control.snapshot.build_snapshot`` → ``render_saved_report_html``), built
+  per request.
 
 Pages are framed by nobody (``X-Frame-Options: DENY`` and ``frame-ancestors
 'none'``): the web carries write buttons, and a page that can be framed can
@@ -199,9 +200,25 @@ _PAGE_HEADERS = [
 ]
 
 
-async def _send_page(send: Any, status: int, html: str, *, retry_after: str | None = None) -> None:
+def _report_filename(experiment: str) -> str:
+    """``<experiment>-report.html`` with anything outside the name charset dropped
+    (the name sits inside a quoted header value)."""
+    safe = "".join(ch for ch in experiment if ch.isascii() and (ch.isalnum() or ch in "-_."))
+    return f"{safe or 'experiment'}-report.html"
+
+
+async def _send_page(
+    send: Any,
+    status: int,
+    html: str,
+    *,
+    retry_after: str | None = None,
+    filename: str | None = None,
+) -> None:
     body = html.encode("utf-8")
     headers = [*_PAGE_HEADERS, (b"content-length", str(len(body)).encode())]
+    if filename is not None:  # a saved report: the browser keeps it as a file
+        headers.append((b"content-disposition", f'attachment; filename="{filename}"'.encode()))
     if retry_after is not None:  # the same hint `/api/v1` gives a 429 / 503
         headers.append((b"retry-after", retry_after.encode()))
     await send({"type": "http.response.start", "status": status, "headers": headers})
@@ -315,28 +332,25 @@ class WebPages:
         except Exception as exc:  # noqa: BLE001 — a server bug answers, never kills the app
             await self._unexpected(send, exc)
             return
-        await _send_page(send, 200, html)
+        await _send_page(send, 200, html, filename=_report_filename(experiment))
 
     def _report(self, project: str, experiment: str, who: str | None) -> str:
-        from abkit.control import queries, reads  # noqa: PLC0415
-        from abkit.reporting import render_report_html  # noqa: PLC0415
+        from abkit.control.snapshot import build_snapshot  # noqa: PLC0415
+        from abkit.reporting.saved_report import render_saved_report_html  # noqa: PLC0415
 
         try:
             handle = self._registry.get(project)
             entry = handle.experiment_entry(experiment)
-            # A no-copy experiment's report snapshots the live cohort: a
-            # warehouse scan, so it spends the caller's budget like a plan_*
-            # call does (APP-9 review). A copy-mode report reads _ab_* only.
-            if self._admit is not None and entry and not entry[1].assignment.cohort_copy.enabled:
+            # A saved report is every read the experiment page makes, at once
+            # (one evaluate() per row, one series per metric and version): it
+            # spends the caller's budget like a plan_* call does.
+            if self._admit is not None and entry:
                 self._admit("report", who)
-            # The page is a door like `/row`: the cohort failure's text and the
-            # metric SQL follow the same switches as the MCP reads.
-            payload = reads.redact_report_payload(
-                handle,
-                queries.report_payload(handle, experiment, error_detail=handle.errors_exposed),
-            )
+            # The same reads `/api/v1` answers with, so the same redactions
+            # (row errors, metric SQL) hold in the file.
+            snapshot = build_snapshot(handle, experiment)
             # the bake is CPU the abandoned-thread cap must keep counting
-            return render_report_html(payload)
+            return render_saved_report_html(snapshot)
         finally:
             if self._inflight is not None:
                 self._inflight.leave()  # by the THREAD: an abandoned one still counts

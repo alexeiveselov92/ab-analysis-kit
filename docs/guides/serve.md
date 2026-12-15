@@ -116,7 +116,7 @@ flag: a flag shows up in process listings.
 | `--db-pool` | 4 | Database connections per project. Calls run in parallel up to this many; one more answers 503 "busy" at once rather than queueing past its own timeout. A connection held past twice the timeout is closed and reopened, not handed on. |
 | `--max-inflight` | 32 | Worker threads still running across the server, timed-out ones included (a timed-out call's thread runs until the database or the planner finishes). Over it, a call answers 503 "busy" at once instead of piling up. |
 | `--max-body` | 1 000 000 | The largest request body `/mcp` accepts (413 above it). |
-| `--plan-budget` / `--anon-plan-budget` | 30 / 5 | Warehouse-cost calls per identity per minute: the `plan_*` tools, `get_unit_query`, and a `/report/…` page of a no-copy experiment (it counts the live cohort). The identity is case-folded, like the roles, and every anonymous caller of either door shares ONE budget — a read-only web door without `--web-identity-header` serves its no-copy report pages from it; anonymous callers share the smaller budget. Over it, 429 with `Retry-After`. The count is **per replica**, so behind R replicas the ceiling is R × N. |
+| `--plan-budget` / `--anon-plan-budget` | 30 / 5 | Warehouse-cost calls per identity per minute: the `plan_*` tools, `get_unit_query`, and a `/report/…` download (every read of the experiment page at once). The identity is case-folded, like the roles, and every anonymous caller of either door shares ONE budget — a read-only web door without `--web-identity-header` serves its report downloads from it; anonymous callers share the smaller budget. Over it, 429 with `Retry-After`. The count is **per replica**, so behind R replicas the ceiling is R × N. |
 | `--max-history-days`, `--max-candidates`, `--max-looks`, `--max-comparisons` | 90, 20, 1000, 20 | A planning request over a limit is refused, never shortened: a shorter window is a different number. |
 
 The service opens its connections **without** `CREATE DATABASE/SCHEMA`, so give
@@ -131,9 +131,8 @@ only the error's type; the details go to the server log.
   `get_metric` and turns on `get_unit_query`, which returns the SQL behind one
   cutoff's per-unit data, never the rows. Without it `get_unit_query` is
   refused: its reply is nothing but SQL, and a metric's query names tables and
-  filters a reader may not have been meant to see. The same flag decides
-  whether a `/report/…` page carries each metric's SQL (no renderer shows it,
-  but the page source would). On this door the flag does
+  filters a reader may not have been meant to see. A `/report/…` download
+  carries no metric SQL either way. On this door the flag does
   **not** un-redact error text: a failed read still names only the error's type.
 - **`ABK_SERVE_SETTINGS_SECRET`** (environment only, at least 32 characters,
   different from both tokens) is the HMAC key `get_method_settings` signs the
@@ -372,8 +371,11 @@ timer).
 ## The web
 
 `GET /` serves the dashboard as a hosted page, and `GET
-/report/<project>/<experiment>` serves the same report `abk run --report`
-writes, built per request. Both sit behind the web token, like `/api/v1`.
+/report/<project>/<experiment>` serves the saved report — the experiment page
+itself, every reply it reads baked into one HTML file, the same file `abk run
+--report` writes — as a download, built per request. A read that fails while it
+is built becomes that section's error in the file; a busy server answers 503 for
+the whole report instead. Both sit behind the web token, like `/api/v1`.
 
 **The sign-in proxy does three things.** It signs the person in, adds
 `Authorization: Bearer $ABK_SERVE_WEB_TOKEN` to every request it forwards, and
@@ -447,7 +449,7 @@ convenience: every route checks the role again.
 
 | Action | Needs |
 |---|---|
-| Full report | the web token |
+| Download report | the web token |
 | Update now (an `abk run`) | `--enable-writes`, analyst |
 | Release the update lock | `--enable-writes`, operator |
 | Clean up stored results | `--enable-writes`, admin |

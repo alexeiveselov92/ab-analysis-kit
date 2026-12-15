@@ -1027,3 +1027,70 @@ test('a safety metric not proven worse is never called safe unless its range rul
   // a decrease-is-good metric reads its harm off the upper end
   assert.equal((await word(guard({ desired_direction: 'decrease', min_effect: 0.05 }, { effect: 0.01, left_bound: -0.04, right_bound: 0.08 })))[0], 'Leaning worse');
 });
+
+test('a saved report boots from its baked replies: no network, no writes, no way out', async () => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><div id="m"></div></body></html>', {
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+    url: 'http://localhost/exp-report.html#/plan',
+  });
+  open.push(dom);
+  dom.window.scrollTo = () => {};
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  const fetched = [];
+  dom.window.fetch = (input) => {
+    fetched.push(String(input));
+    return Promise.reject(new Error('a saved report must not fetch'));
+  };
+  const E = '/projects/demo/experiments/exp';
+  const board = makeDashboardPayload({ project: 'demo', experiments: [makeBootEntry('exp')] });
+  const series = {
+    ...SERIES,
+    points: SERIES.points.map((p, i) => ({ ...p, value_1: 10 + i, value_2: 11 + i, mde: 0.06 - i * 0.01, alpha: 0.05 })),
+  };
+  const results = {
+    ...RESULTS,
+    comparisons: RESULTS.comparisons.map((c, i) => (i === 0 ? { ...c, pairs: [{ ...c.pairs[0], warnings: ['covariate correlation is weak (0.02)'] }] } : c)),
+  };
+  const replies = {
+    '/me': { identity: null, roles: [], writes: false, config_writes: null, checkout_refresh: false },
+    '/projects': { abkit_version: 'x', count: 1, default_project: 'demo', projects: [{ name: 'demo', experiments: 1, metrics: 3 }] },
+    '/projects/demo/board': board,
+    [`${E}/row?window=${board.initial_window}`]: makeRow('exp'),
+    [E]: DECL,
+    [`${E}/results`]: results,
+    [`${E}/calibration`]: { __abk_error__: 'could not be read when this report was saved (RuntimeError)', status: 500 },
+    [`${E}/traffic`]: { checked: false },
+  };
+  for (const c of RESULTS.comparisons) {
+    replies[`${E}/series?limit=500&metric=${c.metric}&pair=control%2Ctreatment`] = series;
+  }
+  dom.window.eval(BUNDLE);
+  const mount = dom.window.document.getElementById('m');
+  dom.window.__ABK_PLATFORM__.boot(
+    { version: 'x', api: '', snapshot: { version: 'x', project: 'demo', experiment: 'exp', generated_at: '2026-01-16T09:00:00Z', replies }, fonts: {} },
+    mount,
+  );
+  // it opens on its experiment whatever the hash said, and stays there
+  await until(() => mount.querySelectorAll('.p-res-row').length === 3, 3000);
+  assert.match(dom.window.location.hash, /^#\/e\/exp/);
+  assert.match(mount.querySelector('.p-header').textContent, /Saved report/);
+  assert.equal(mount.querySelector('.p-dock'), null);
+  assert.deepEqual([...mount.querySelectorAll('[role="tab"]')].map((t) => t.textContent.trim().replace(/\d+$/, '')), ['Results', 'Checks', 'Setup']);
+  // nothing here changes anything or leads anywhere else
+  assert.ok(!buttons(mount).some((b) => /Update now|Download report/.test(b)), buttons(mount).join(', '));
+  assert.equal(mount.querySelectorAll('a[href^="#/metrics"], a[href="#/"]').length, 0);
+  // an opened metric reads its baked series, and carries what only the old report had
+  mount.querySelector('.p-res-row').click();
+  await until(() => mount.querySelector('.p-res-box svg.p-series'), 3000);
+  const box = mount.querySelector('.p-res-box');
+  assert.match(box.textContent, /More over time/);
+  assert.match(box.textContent, /Every look · 2 rows/);
+  assert.equal(box.querySelectorAll('.p-looks tbody tr').length, 2);
+  assert.match(box.textContent, /Notes from the method.*covariate correlation is weak/s);
+  assert.equal(box.querySelectorAll('.p-mini').length, 4, 'values, smallest visible change, p-value, group sizes');
+  // a section that failed when the report was saved shows its own error, nothing more
+  tab(mount, 'Checks').click();
+  await until(() => /RuntimeError/.test(mount.textContent), 3000);
+  assert.deepEqual(fetched, []);
+});

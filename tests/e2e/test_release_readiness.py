@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-from test_first_report import PLACEHOLDERS, _baked_payload
+from test_first_report import PLACEHOLDERS, _baked_config
 from test_first_run import SeedMirrorWarehouse
 
 import abkit
@@ -100,9 +100,11 @@ class TestReleaseJourney:
         assert "http://" not in stripped
         assert "https://" not in stripped
 
-        payload = _baked_payload(html)
-        assert payload["verdicts"], "a main-metric verdict must be present"
-        assert payload["verdicts"][0]["verdict"] in ("WIN", "LOSE", "FLAT", "INCONCLUSIVE")
+        replies = _baked_config(html)["snapshot"]["replies"]
+        window = replies["/projects/demo/board"]["initial_window"]
+        row = replies[f"/projects/demo/experiments/example_signup_test/row?window={window}"]
+        assert row["verdicts"], "a main-metric verdict must be present"
+        assert row["verdicts"][0]["verdict"] in ("WIN", "LOSE", "FLAT", "INCONCLUSIVE")
 
     def test_report_is_byte_reproducible(self, scaffolded):
         """Two identical runs bake byte-identical payloads modulo the stamp."""
@@ -113,12 +115,11 @@ class TestReleaseJourney:
                 == 0
             )
             html = (Path("reports") / "example_signup_test.html").read_text(encoding="utf-8")
-            return _baked_payload(html)
+            replies = _baked_config(html)["snapshot"]["replies"]
+            replies["/projects/demo/board"].pop("generated_at", None)
+            return replies
 
-        first, second = bake(), bake()
-        first.pop("generated_at")
-        second.pop("generated_at")
-        assert first == second
+        assert bake() == bake()
 
 
 class TestAgentGuidesShip:
