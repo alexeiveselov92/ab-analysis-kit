@@ -13,6 +13,14 @@ number change).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A read-only `abk serve` names your role.** `/api/v1/me` read the
+  `ABK_SERVE_ANALYSTS`/`_OPERATORS`/`_ADMINS` lists only with `--enable-writes`, so
+  on a read-only server every analyst saw "reader". It now names the role either way;
+  `writes: false` still means the role grants nothing, and the web gates its actions
+  on both (the hover adds "this server only reads").
+
 ## [0.14.9] - 2026-12-15
 
 ### Changed

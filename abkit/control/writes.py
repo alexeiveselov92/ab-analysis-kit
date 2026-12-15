@@ -608,13 +608,19 @@ def whoami(ctx: WriteContext | None, identity: str | None) -> dict[str, Any]:
     """The caller as the server sees them: identity and roles (m17 APP-8).
 
     What the web hides or shows is decided from this, and is a convenience
-    only — every write checks its role again.
+    only — every write checks its role again. A read-only server still names
+    the role from the same environment lists (``writes`` says it grants
+    nothing): before, it answered ``[]`` for everyone and the web labelled
+    every analyst a reader.
     """
+    from abkit.control.roles import RoleBook
+
     who = identity.strip().lower() if identity and identity.strip() else None
     roles: list[str] = []
-    if ctx is not None and who is not None:
+    if who is not None:
+        book = ctx.roles if ctx is not None else RoleBook.from_env()
         ladder: tuple[Role, ...] = ("analyst", "operator", "admin")
-        roles = [r for r in ladder if ctx.roles.allows(who, r)]
+        roles = [r for r in ladder if book.allows(who, r)]
     return {
         "identity": who,
         "roles": roles,
