@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.10] - 2026-12-15
+
 ### Fixed
 
 - **A read-only `abk serve` names your role.** `/api/v1/me` read the
