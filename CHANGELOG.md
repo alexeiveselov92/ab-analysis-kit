@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.11] - 2026-12-15
+
 ### Added
 
 - **`external_id:` — which launch an experiment is.** An optional experiment
