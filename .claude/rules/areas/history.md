@@ -10,10 +10,10 @@ paths:
 
 > Milestone history: what shipped when, the status narrative, the release record. Part of the contributor rules, split out of [architecture.md](../architecture.md) (the always-loaded core) and loaded only when a session touches a matching path. Same rule as the core: this file must never claim unbuilt code exists.
 
-## Status narrative as of `0.14.10` (moved from the core file)
+## Status narrative as of `0.14.11` (moved from the core file)
 
 > The contributor/assistant condensation of the system **as it exists in code**.
-> Reflects: **M1–M15, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.14.10`)** and
+> Reflects: **M1–M15, M17 and M18 shipped, plus the `0.12.0` and `0.13.0` interstitials (latest `0.14.11`)** and
 > **BOTH `0.6.x` interstitials released** —
 > the `abk plan` one (PLAN-1 as `0.6.1`, PLAN-2 as `0.6.2`), `0.6.3` (the
 > `paths.experiments` selection fix), and the cockpit/perf one as `0.6.4`:
@@ -80,7 +80,7 @@ paths:
 > corrects only the main and the safety metrics (#179); **`0.14.8`** the web's Plan page plans
 > the whole experiment — every metric with a role and method, the groups, how sure, a bootstrap
 > sized ≈ (#181); **`0.14.9`** the downloaded report is the web's experiment page, and the
-> web's opened metric carries everything the old report showed (#183); **`0.14.10`** a read-only server names the caller's role (#185). Record:
+> web's opened metric carries everything the old report showed (#183); **`0.14.10`** a read-only server names the caller's role (#185); **`0.14.11`** `external_id` (one abkit experiment = one launch) and `owner`/`external_id` in `_ab_experiments` (#187). Record:
 > [m15-implementation-plan.md](../../../docs/specs/m15-implementation-plan.md).
 > Design contracts for what is being *built next* (M16)
 > live in [docs/specs/](../../../docs/specs/) + [ROADMAP.md](../../../ROADMAP.md);
