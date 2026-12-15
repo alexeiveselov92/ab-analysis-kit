@@ -13,6 +13,21 @@ number change).
 
 ## [Unreleased]
 
+### Added
+
+- **`external_id:` — which launch an experiment is.** An optional experiment
+  field for this launch's id in the system that assigns the groups (an A/B
+  tool's experiment id). One abkit experiment is one launch; a relaunch under the
+  same name is a new experiment with its own id. abkit does not filter by it —
+  the assignment SQL still picks the cohort — so level 2 (`abk run`'s validate
+  step) warns when the id appears neither in `assignment.added_filters` nor in
+  the assignment SQL. The web shows it on the Setup tab as "Launch id", and
+  `get_experiment` returns it.
+- **`_ab_experiments.owner` and `_ab_experiments.external_id`** (`Nullable(String)`),
+  so a reader outside abkit (BI, a report hub) can filter by owner and join a
+  result to its launch. Both are added to an existing table on the next run;
+  NULL means undeclared, or a row written before `0.14.11`.
+
 ## [0.14.10] - 2026-12-15
 
 ### Fixed

@@ -290,6 +290,25 @@ def validate_experiment_level2(
             "cost is not called better (the web says only higher/lower until then)"
         )
 
+    # ── the launch id is where the cohort comes from ─────────────────────────
+    # `external_id` is a label for readers outside abkit; the cohort is picked by
+    # the assignment SQL. A label that names one launch while the filter picks
+    # another joins a result to the wrong launch, quietly.
+    if experiment.external_id is not None:
+        try:
+            assignment_text = experiment.assignment.get_query_text(project_root)
+        except (OSError, ValueError):
+            assignment_text = None  # the missing file is reported elsewhere
+        if assignment_text is not None and experiment.external_id not in (
+            experiment.assignment.added_filters + "\n" + assignment_text
+        ):
+            report.warnings.append(
+                f"{where}: external_id '{experiment.external_id}' appears neither in "
+                "assignment.added_filters nor in the assignment SQL — if the cohort "
+                "is picked by another field (a name, a date range), make sure it is "
+                "this launch's cohort; a relaunch is a new experiment with its own id"
+            )
+
     # ── reference integrity + per-comparison method/metric rules ────────────
     for comparison in experiment.comparisons:
         label = f"{where}, comparison '{comparison.metric}'"

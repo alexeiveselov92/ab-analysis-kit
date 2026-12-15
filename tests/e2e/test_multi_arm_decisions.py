@@ -116,6 +116,8 @@ RO3_CATALOG_VALUES: dict[str, object] = {
     "guardrail_policy": "block",
     "guardrail_correction": "inherit",
     "secondary_correction": "inherit",
+    "owner": None,
+    "external_id": None,
     "comparisons(json)[].desired_direction": "increase",
     "comparisons(json)[].min_effect": None,
 }

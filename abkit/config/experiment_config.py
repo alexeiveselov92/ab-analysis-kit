@@ -592,6 +592,17 @@ class ExperimentConfig(BaseModel):
         max_length=128,
         description="Who runs it (a name or a handle) — the web filters by it",
     )
+    external_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description=(
+            "This launch's id in the system that assigns the groups (an A/B tool's "
+            "experiment id). One abkit experiment is one launch: a relaunch under the "
+            "same name is a new experiment with a new id. Written to _ab_experiments "
+            "so BI and other tools can join a result to its launch"
+        ),
+    )
     audience: str | None = Field(
         default=None,
         max_length=128,
@@ -1238,6 +1249,8 @@ class ExperimentConfig(BaseModel):
             ),
             "path": path,
             "tags": json_dumps_sorted(self.tags or []),
+            "owner": self.owner,
+            "external_id": self.external_id,
         }
 
     @classmethod

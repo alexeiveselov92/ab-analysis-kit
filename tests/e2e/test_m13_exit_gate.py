@@ -192,6 +192,8 @@ class TestByteCompatibility:
                 "guardrail_correction",
                 "secondary_correction",
                 "readout_config_id",
+                "owner",
+                "external_id",
             },
         )
         row = rows[0]
@@ -205,6 +207,9 @@ class TestByteCompatibility:
         assert row["guardrail_policy"] == "block"
         assert row["guardrail_correction"] == "inherit"
         assert row["secondary_correction"] == "inherit"
+        # 0.14.11: the scaffold declares neither
+        assert row["owner"] is None
+        assert row["external_id"] is None
         # a hash, so its value is the readout identity's SHAPE here; that it
         # equals `_ab_readouts.readout_config_id` is pinned in
         # tests/pipeline/test_catalog_readout_inputs.py

@@ -89,6 +89,26 @@ class TestReferenceIntegrity:
         assert make_experiment().comparisons[0].direction_declared
         assert not experiment.comparisons[0].direction_declared
 
+    def test_a_launch_id_the_cohort_does_not_name_warns(self):
+        """`external_id` labels the launch; the filter picks the cohort. Silent when
+        the filter names the id, loud when it picks the cohort some other way."""
+        assignment = make_experiment().assignment.model_dump()
+        named = make_experiment(
+            external_id="7f3e2c1a",
+            assignment={**assignment, "added_filters": "AND experiment_id = '7f3e2c1a'"},
+        )
+        report = run_l2(named, [make_metric()])
+        assert not [w for w in report.warnings if "external_id" in w]
+
+        by_name = make_experiment(
+            external_id="7f3e2c1a",
+            assignment={**assignment, "added_filters": "AND name = 'checkout'"},
+        )
+        report = run_l2(by_name, [make_metric()])
+        assert report.ok, report.errors
+        [line] = [w for w in report.warnings if "external_id" in w]
+        assert "external_id '7f3e2c1a' appears neither in assignment.added_filters" in line
+
     def test_dangling_metric_ref(self):
         report = run_l2(make_experiment(), [make_metric(name="other")])
         assert any("no metric named 'arpu'" in e for e in report.errors)

@@ -574,6 +574,8 @@ path) to `_ab_results` from one source of truth. It is upserted once per run
 | `comparisons` | `String` | Canonical JSON array, one entry per comparison: `metric`, `is_main_metric`, `is_guardrail`, `method`, `method_config_id`, and since `0.11.0` the two per-comparison readout inputs `desired_direction` (`increase` \| `decrease`) and `min_effect` (`null` when undeclared — then no FLAT verdict is possible). |
 | `path` | `String` | `experiments/<name>.yml`. |
 | `tags` | `String` | Canonical JSON array. |
+| `owner` | `Nullable(String)` | The experiment's `owner:`. NULL = undeclared, or written before `0.14.11`. |
+| `external_id` | `Nullable(String)` | The experiment's `external_id:` — this launch's id in the system that assigns the groups, so a result joins to its launch. NULL = undeclared, or written before `0.14.11`. |
 | `created_at`, `updated_at` | `DateTime64(3,'UTC')` | First-seen / last-write times. |
 
 **The readout's inputs (`0.11.0`, m18 RO-3).** The five settings `readout.evaluate()`
