@@ -524,3 +524,25 @@ paths:
   `No harm seen` otherwise. "Holds" on every unproven regression told a product
   manager a −9% revenue estimate (range to −27%) was safe. The direction label is
   `aim ↑/↓` — "↑ good" read as abkit's verdict on the metric.
+- **The saved report is the experiment page booted from baked replies.**
+  `control.snapshot.build_snapshot(handle, name)` calls the same `reads`/`queries`
+  the `/api/v1` routes call and stores each reply under `snapshot_key(path,
+  query)` — the API path plus its query SORTED, which the client's `snapshotKey`
+  rebuilds with `URLSearchParams` (so `pair=control%2Ctreatment`); a key the two
+  spell differently is a section that says "not in this saved report".
+  `reporting.saved_report.render_saved_report_html` inlines `platform.js` and the
+  fonts as data URIs (read through `files("abkit")/"serve"/…`, never by importing
+  `abkit.serve`, which the CLI must not load). `boot()` takes `config.snapshot`:
+  `snapshotClient` instead of `fetch`, the route locked to the experiment,
+  `session.saved` hides History, every action, the dock and every cross-page link.
+  A failed read is baked as `{__abk_error__, status}` and thrown as `ApiError`;
+  a 429/503/504 is NOT baked — the whole download fails, because a busy pool is
+  not a fact about the experiment. `/report/<p>/<e>` and `abk run --report` write
+  it; `abk explore`, `abk validate --report` and the localhost dashboard's Open
+  still use the old `report.js` (explore rides its payload) — switching the Open
+  button means rewriting `TestReportPage`, a named follow-up.
+- **The metric panel carries what only the old report had**, folded: `More over
+  time` (`charts.linesChart`: values per version, MDE, p-value on a log axis
+  against the level, group sizes) and `Every look`. The CUPED pre-period means
+  join the values chart only within 3× of the metric's own scale — a 30-day
+  pre-period total beside a daily mean flattened both lines.

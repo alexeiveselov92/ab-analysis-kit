@@ -305,3 +305,93 @@ export function timelineChart(
   }
   return svg;
 }
+
+export interface LineSeries {
+  label: string;
+  points: Array<{ x: number; y: number | null }>;
+  /** a CSS colour, normally a `var(--p-…)` */
+  color: string;
+  dash?: boolean;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** The width of one chart in a two-up row (the metric panel's small charts). */
+export function smallChartWidth(): number {
+  return Math.max(280, Math.min(560, Math.round((chartWidth() - 48) / 2)));
+}
+
+/**
+ * A small chart of a few lines over the same looks: the values of each version,
+ * the smallest visible change, the p-value against the level, the group sizes.
+ * `log` draws the value axis in powers of ten (a p-value against a level of
+ * 0.3% otherwise hugs the floor); `ref` is a dashed horizontal rule.
+ */
+export function linesChart(
+  series: LineSeries[],
+  fmt: (v: number) => string,
+  opts: { label: string; height?: number; log?: boolean; ref?: { y: number; label: string } | null } = { label: '' },
+): SVGElement {
+  const W = smallChartWidth();
+  const H = opts.height ?? 170;
+  const left = 58;
+  const right = 10;
+  const top = 12;
+  const bottom = 26;
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', style: 'display:block', role: 'img', 'aria-label': opts.label, class: 'p-series' });
+  const ok = (v: number | null): v is number => v !== null && Number.isFinite(v) && (!opts.log || v > 0);
+  const all = series.flatMap((line) => line.points.filter((p) => ok(p.y)));
+  if (all.length === 0) return svg;
+  const xs = all.map((p) => p.x);
+  let xmin = Math.min(...xs);
+  let xmax = Math.max(...xs);
+  if (xmax === xmin) xmax = xmin + 86_400_000;
+  const ys = all.map((p) => p.y as number);
+  if (opts.ref && ok(opts.ref.y)) ys.push(opts.ref.y);
+  const tf = (v: number): number => (opts.log ? Math.log10(v) : v);
+  let ymin = Math.min(...ys.map(tf));
+  let ymax = Math.max(...ys.map(tf));
+  if (opts.log) {
+    ymin = Math.floor(ymin);
+    ymax = Math.max(Math.ceil(ymax), ymin + 1);
+  } else {
+    const pad = (ymax - ymin || Math.abs(ymax) || 1) * 0.08;
+    ymin -= pad;
+    ymax += pad;
+  }
+  const px = (x: number): number => left + ((x - xmin) / (xmax - xmin)) * (W - left - right);
+  const py = (v: number): number => top + (1 - (tf(v) - ymin) / (ymax - ymin)) * (H - top - bottom);
+  const tickValues = opts.log
+    ? Array.from({ length: ymax - ymin + 1 }, (_, i) => 10 ** (ymin + i)).filter((_, i, arr) => arr.length <= 5 || i % 2 === 0)
+    : [...(ymin < 0 && ymax > 0 ? [0] : []), ...ticks(ymin, ymax)].sort((x, y) => x - y);
+  for (const t of tickValues) {
+    svg.appendChild(s('line', { x1: left, y1: py(t), x2: W - right, y2: py(t), stroke: 'var(--p-line)' }));
+    svg.appendChild(s('text', { x: left - 6, y: py(t) + 4, 'text-anchor': 'end', fill: 'var(--p-muted)', 'font-size': 12, class: 'p-mono' }, fmt(t)));
+  }
+  if (opts.ref && ok(opts.ref.y)) {
+    const y = py(opts.ref.y);
+    svg.appendChild(s('line', { x1: left, y1: y, x2: W - right, y2: y, stroke: 'var(--p-wait)', 'stroke-dasharray': '5 4', 'stroke-width': 1.5 }));
+    svg.appendChild(s('text', { x: W - right, y: y - 5, 'text-anchor': 'end', fill: 'var(--p-wait)', 'font-size': 12, 'font-weight': 600 }, opts.ref.label));
+  }
+  for (const line of series) {
+    const pts = line.points.filter((p) => ok(p.y));
+    if (pts.length === 0) continue;
+    const poly = s('polyline', {
+      points: pts.map((p) => `${px(p.x).toFixed(1)},${py(p.y as number).toFixed(1)}`).join(' '),
+      fill: 'none',
+      stroke: line.color,
+      'stroke-width': line.dash ? 1.5 : 2.25,
+      'stroke-linejoin': 'round',
+      ...(line.dash ? { 'stroke-dasharray': '5 4' } : {}),
+    });
+    poly.appendChild(s('title', {}, line.label));
+    svg.appendChild(poly);
+  }
+  for (const x of [xmin, xmax]) {
+    const d = new Date(x);
+    svg.appendChild(
+      s('text', { x: px(x), y: H - 7, fill: 'var(--p-muted)', 'font-size': 12, 'text-anchor': x === xmin ? 'start' : 'end' }, `${d.getDate()} ${MONTHS[d.getMonth()]}`),
+    );
+  }
+  return svg;
+}

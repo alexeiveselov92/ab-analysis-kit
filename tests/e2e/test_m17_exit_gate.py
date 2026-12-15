@@ -95,7 +95,7 @@ MCP_ID, WEB_ID = "X-Gateway-User", "X-Gateway-Web-User"
 ANALYST, OPERATOR, ADMIN, READER = "pm@x.io", "ops@x.io", "adm@x.io", "viewer@x.io"
 ABK = [sys.executable, "-c", CLI_BOOTSTRAP]
 JOB_DEADLINE = 240.0
-_PAYLOAD_RE = re.compile(r"window\.__ABK_PAYLOAD__ = (.*?);</script>", re.DOTALL)
+_PAYLOAD_RE = re.compile(r"window\.__ABK_PLATFORM_CONFIG__ = (.*?);</script>", re.DOTALL)
 _GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@x.io", "-c", "commit.gpgsign=false"]
 
 
@@ -178,23 +178,29 @@ def _free_port() -> int:
 
 
 def _baked(html: str) -> dict:
+    """The saved report's baked replies (the web page's own reads)."""
     match = _PAYLOAD_RE.search(html)
-    assert match, "no baked payload in the page"
-    return json.loads(match.group(1))
+    assert match, "no baked config in the page"
+    return json.loads(match.group(1))["snapshot"]
 
 
-def _verdicts_of_report(payload: dict) -> list[tuple]:
+def _verdicts_of_report(snapshot: dict) -> list[tuple]:
+    """Every vs-control verdict the saved report's Results tab shows."""
+    exp = f"/projects/{snapshot['project']}/experiments/{snapshot['experiment']}"
+    results = snapshot["replies"][f"{exp}/results"]
     return sorted(
         (
-            v["metric"],
-            v["pair"]["c"],
-            v["pair"]["t"],
-            v["verdict"],
-            v["pvalue"],
-            v["effect"],
-            v["alpha"],
+            c["metric"],
+            results["control"],
+            p["treatment"],
+            p["verdict"],
+            p["pvalue"],
+            p["effect"],
+            p["alpha"],
         )
-        for v in payload["verdicts"]
+        for c in results["comparisons"]
+        for p in c["pairs"]
+        if p.get("verdict") is not None  # the readout verdicts decision metrics only
     )
 
 

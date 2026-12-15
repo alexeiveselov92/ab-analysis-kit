@@ -42,11 +42,13 @@ def scaffolded(tmp_path, monkeypatch):
 
 def _assert_self_contained(path: Path) -> None:
     html = path.read_text(encoding="utf-8")
-    assert "__ABK_REPORT__" in html
-    assert 'id="abk-report"' in html
-    for placeholder in ("__PAYLOAD__", "__REPORT_JS__", "__EXPERIMENT__"):
+    # the saved report: the web's page, booted on its own baked replies
+    assert "__ABK_PLATFORM_CONFIG__" in html and "__ABK_PLATFORM__" in html
+    assert 'id="abk-platform"' in html
+    for placeholder in ("__CONFIG__", "__PLATFORM_JS__", "__TITLE__", "__FAVICON__"):
         assert placeholder not in html
     assert f'"experiment":"{EXP}"' in html
+    assert f"/experiments/{EXP}/results" in html
 
 
 class TestReportPathConventions:

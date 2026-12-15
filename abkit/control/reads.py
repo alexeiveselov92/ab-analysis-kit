@@ -20,6 +20,8 @@ Every database read runs inside one pooled connection
 
 from __future__ import annotations
 
+import json
+import math
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
@@ -214,6 +216,44 @@ def get_readout(handle: ProjectHandle, name: str) -> dict[str, Any]:
     )
 
 
+def _stored_pair_mde(row: dict) -> float | None:
+    """The look's pair MDE from its stored columns, ``None`` unless both arms have
+    one — the report's rule (``reporting.builder._stored_pair_mde``): a half-present
+    pair means one arm is undetectable, and the finite arm alone would fake power."""
+    values = []
+    for key in ("mde_1", "mde_2"):
+        value = row.get(key)
+        if value is None:
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(number):
+            return None
+        values.append(abs(number))
+    return max(values)
+
+
+def _row_warnings(row: dict) -> list[str]:
+    """The method's own notes on one look (a JSON array in ``_ab_results.warnings``)."""
+    cell = row.get("warnings")
+    if not cell:
+        return []
+    try:
+        parsed = json.loads(cell) if isinstance(cell, str) else cell
+    except ValueError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    seen: list[str] = []
+    for item in parsed:
+        text = str(item)
+        if text not in seen:
+            seen.append(text)
+    return seen
+
+
 def query_series(
     handle: ProjectHandle,
     name: str,
@@ -282,7 +322,15 @@ def query_series(
             "metric": metric,
             "pair": list(wanted),
             "method": comparison.method.name,
-            "points": [{field: row.get(field) for field in fields} for row in kept],
+            "points": [
+                {
+                    **{field: row.get(field) for field in fields},
+                    "mde": _stored_pair_mde(row),
+                    "cov_value_1": row.get("cov_value_1"),
+                    "cov_value_2": row.get("cov_value_2"),
+                }
+                for row in kept
+            ],
             "total_looks": len(series),
             "truncated": len(series) > len(kept),
             "note": "each look is cumulative from the start; end_ts is the look's exclusive edge",
@@ -407,6 +455,7 @@ def get_results_overview(handle: ProjectHandle, name: str) -> dict[str, Any]:
                     "rationale": [] if verdict is None else list(verdict.rationale),
                     "caveats": [] if verdict is None else list(verdict.caveats),
                     "mde": None if verdict is None else verdict.mde,
+                    "warnings": _row_warnings(last),
                     "regressed": (
                         regressed.get((comparison.metric, treatment))
                         if comparison.is_guardrail

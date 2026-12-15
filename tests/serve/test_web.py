@@ -145,71 +145,88 @@ def test_pages_cannot_be_framed(world):
         assert reply.headers["x-content-type-options"] == "nosniff"
 
 
-def test_the_report_page_is_the_run_report(world):
-    """The SAME payload `abk run --report` bakes, through the SAME renderer."""
+def _saved(page: str) -> dict:
+    """The config a saved report boots with (its replies are in ``snapshot``)."""
+    import json
     import re
 
-    from abkit.reporting import render_report_html
+    match = re.search(r"window\.__ABK_PLATFORM_CONFIG__ = (.*?);</script>", page, re.DOTALL)
+    assert match, "no baked config in the page"
+    return json.loads(match.group(1))
+
+
+def test_the_report_page_is_the_saved_report(world):
+    """The web's own experiment page as a download: the platform bundle, booted
+    on the replies `/api/v1` answers with, and nothing it would have to fetch."""
+    from abkit.reporting.saved_report import _platform_js
 
     client, _store, _warehouse, registry = world
     reply = client.get(f"/report/demo/{EXP}", headers=headers())
     assert reply.status_code == 200
-    handle = registry.get("demo")
-    expected = render_report_html(
-        reads.redact_report_payload(handle, queries.report_payload(handle, EXP, error_detail=False))
+    assert reply.headers["content-disposition"] == f'attachment; filename="{EXP}-report.html"'
+    assert _platform_js() in reply.text
+    config = _saved(reply.text)
+    snap = config["snapshot"]
+    assert (snap["project"], snap["experiment"]) == ("demo", EXP)
+    assert set(config["fonts"]) and all(
+        v.startswith("data:font/woff2;base64,") for v in config["fonts"].values()
     )
-    # `generated_at` is stamped per build (minute resolution); the rest is one document
-    stamp = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC")
-    assert stamp.sub("T", reply.text) == stamp.sub("T", expected)
-    assert "__ABK_REPORT__" in reply.text
+    replies = snap["replies"]
+    # the same reads the page makes live, under the keys it asks for
+    for path in (f"{E}/results", f"{E}/calibration", f"{E}", f"{P}/board", "/me", "/projects"):
+        assert path in replies, path
+    live = client.get(f"/api/v1{E}/results", headers=headers()).json()
+    assert replies[f"{E}/results"] == live
+    # one series per metric with looks, keyed as the client keys it
+    series = [k for k in replies if k.startswith(f"{E}/series?")]
+    assert series and all("limit=500" in k and "pair=" in k for k in series)
+    # only this experiment, and a reader with no writes
+    assert [e["name"] for e in replies[f"{P}/board"]["experiments"]] == [EXP]
+    assert replies["/me"]["writes"] is False and replies["/me"]["roles"] == []
 
 
 #: a fragment of the scaffolded metric's SQL that no description repeats
 METRIC_SQL = "sum(gross_usd)"
 
 
-def test_the_report_page_withholds_metric_sql_unless_exposed(project):
-    """`metrics[].query` is the metric's raw SQL: no renderer shows it, but the
-    page source holds it, so it follows `--expose-sql` like `get_metric`."""
+def test_the_report_file_carries_no_metric_sql(project):
+    """The old report baked each metric's raw SQL into the page source; the saved
+    report is the page's own replies, and none of them carries it — `--expose-sql`
+    or not (it governs `get_metric` and `get_unit_query`, not a file to forward)."""
+    from abkit.reporting.saved_report import _platform_js
+
     root, _warehouse, stub = project
-    for expose, present in ((False, False), (True, True)):
+    for expose in (False, True):
         client, *_ = _serve(root, stub, expose_sql=expose)
         try:
             page = client.get(f"/report/demo/{EXP}", headers=headers(None)).text
         finally:
             client.__exit__(None, None, None)
-        assert (METRIC_SQL in page) is present, expose
-    # the operator's own report still carries it
-    from abkit.control.project import load_project
-
-    handle = load_project(root)
-    payload = queries.report_payload(handle, EXP)
-    assert any(METRIC_SQL in (m["query"] or "") for m in payload["metrics"])
+        assert METRIC_SQL not in page.replace(_platform_js(), ""), expose
 
 
-@pytest.mark.parametrize("expose_sql", [False, True])
-def test_the_report_page_withholds_a_cohort_failures_text(project, monkeypatch, expose_sql):
-    """The cohort-source failure note quoted the driver; on the hosted page it
-    names the type only, as the row and the MCP reads do — under `--expose-sql`
-    too, which on this door never un-redacts an error."""
-    import abkit.reporting as reporting
+def test_a_failed_section_is_baked_as_its_error_and_redacted(project, monkeypatch):
+    """A read that fails becomes that section's error in the file — the rest of
+    the report stands — and a driver's text never reaches it on this door."""
+    from abkit.control import reads as reads_mod
 
     root, _warehouse, stub = project
-    client, *_ = _serve(root, stub, expose_sql=expose_sql)
-    real = reporting.build_report_payload
+    client, *_ = _serve(root, stub, expose_sql=True)
 
-    def failing(*args, **kwargs):
-        if kwargs.get("manager") is not None:
-            raise RuntimeError("DB::Exception: SELECT secret_col FROM prod.users at db1:9000")
-        return real(*args, **kwargs)
+    def failing(*_a, **_k):
+        raise RuntimeError("DB::Exception: SELECT secret_col FROM prod.users at db1:9000")
 
-    monkeypatch.setattr(reporting, "build_report_payload", failing)
+    monkeypatch.setattr(reads_mod, "get_calibration", failing)
     try:
-        page = client.get(f"/report/demo/{EXP}", headers=headers(None)).text
+        page = client.get(f"/report/demo/{EXP}", headers=headers(None))
     finally:
         client.__exit__(None, None, None)
-    assert "the cohort source could not be read (RuntimeError)" in page
-    assert "secret_col" not in page and "db1:9000" not in page
+    assert page.status_code == 200
+    replies = _saved(page.text)["snapshot"]["replies"]
+    failed = replies[f"{E}/calibration"]
+    assert failed["status"] == 500 and "RuntimeError" in failed["__abk_error__"]
+    assert "secret_col" not in page.text and "db1:9000" not in page.text
+    assert "comparisons" in replies[f"{E}/results"]
 
 
 @pytest.mark.parametrize(
@@ -859,7 +876,6 @@ def test_the_results_overview_is_every_metric_from_the_persisted_rows(world):
     """One reply for the results view: each comparison's latest look against the
     control, its family decision and how its level was set — copied from the rows
     and the readout, never recomputed."""
-    from abkit.control import reads
 
     client, _store, _warehouse, registry = world
     reply = get(client, f"{E}/results").json()

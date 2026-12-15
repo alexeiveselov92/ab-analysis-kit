@@ -13,6 +13,31 @@ number change).
 
 ## [Unreleased]
 
+### Changed
+
+- **The downloaded report is the web's experiment page.** The web's button is now
+  **Download report** and hands out one HTML file: the same page — header, verdict,
+  the Results / Checks / Setup tabs, every metric opening in place — with every
+  reply it reads baked in (`abkit.control.snapshot.build_snapshot`) and the brand
+  fonts inlined, so it opens offline and looks like the web. It says when it was
+  saved, has no buttons that act and links nowhere else. `abk run --report` writes
+  the same file. The old report renderer stays behind `abk explore`, `abk validate
+  --report` and the localhost `abk dashboard`'s Open button. A section that fails
+  while the file is built carries its own error; a busy server answers 503 for the
+  whole download. Every download spends the warehouse budget (`--plan-budget`),
+  copy mode included — it is every read of the page at once.
+
+### Added
+
+- **Everything the old report showed is now under a metric in the web.** Opening
+  a metric adds, folded: **More over time** — what each version measured (with the
+  CUPED pre-period means when they share the scale), the smallest change it could
+  see, the p-value against the level (log scale), the group sizes — and **Every
+  look**, the whole series as a table; plus the method's own notes (a weak CUPED
+  covariate, a zero denominator). The series read carries `mde` and the CUPED
+  covariate means (`cov_value_1`/`cov_value_2`); the results read carries each
+  pair's latest `warnings`. No number changes.
+
 ## [0.14.8] - 2026-12-14
 
 ### Changed

@@ -55,6 +55,27 @@ export function apiClient(base: string): Api {
   };
 }
 
+/** The key a saved report stores a reply under (`abkit.control.snapshot.snapshot_key`). */
+export function snapshotKey(path: string, query?: Record<string, string>): string {
+  if (!query || Object.keys(query).length === 0) return path;
+  const sorted = Object.entries(query).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `${path}?${new URLSearchParams(sorted).toString()}`;
+}
+
+/** A saved report's API: the replies baked into the file, nothing over the network. */
+export function snapshotClient(replies: Record<string, unknown>): Api {
+  return async <T>(path: string, request: Request = {}): Promise<T> => {
+    if (request.method === 'POST') throw new ApiError('A saved report cannot change anything.', 405);
+    const key = snapshotKey(path, request.query);
+    if (!(key in replies)) throw new ApiError('Not in this saved report — open the experiment in abkit for it.', 404);
+    const reply = replies[key] as { __abk_error__?: string; status?: number } | null;
+    if (reply && typeof reply === 'object' && typeof reply.__abk_error__ === 'string') {
+      throw new ApiError(reply.__abk_error__, reply.status ?? 500);
+    }
+    return reply as T;
+  };
+}
+
 const enc = encodeURIComponent;
 
 /** Everything a place needs to know about the session. */
@@ -74,6 +95,8 @@ export interface Session {
   proposals: boolean;
   /** re-read the board (after an edit or a refresh) */
   reloadBoard(): Promise<void>;
+  /** a saved report (a file): one experiment, read-only, no other place to go */
+  saved: { experiment: string; generated_at: string } | null;
 }
 
 export function sessionPaths(project: string): { p: string; e(name: string): string } {

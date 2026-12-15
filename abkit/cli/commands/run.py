@@ -168,6 +168,34 @@ def _traffic_line(experiment, readback) -> str | None:
     return f"traffic: {check.words}"
 
 
+def _saved_report_html(
+    experiment: ExperimentConfig, experiment_path, tables, context, manager
+) -> str:
+    """The saved report — the web's experiment page as one file, the same one
+    ``abk serve`` hands out — over the run's own read-back connection."""
+    import threading
+
+    from abkit.control.project import ProjectHandle
+    from abkit.control.snapshot import build_snapshot
+    from abkit.reporting.saved_report import render_saved_report_html
+    from abkit.tuning.jobs import JobManager
+
+    handle = ProjectHandle.for_dashboard(
+        project=context.project,
+        project_root=context.root,
+        tables=tables,
+        manager=manager,
+        db_lock=threading.Lock(),
+        jobs=JobManager(),
+        profile=None,
+        metrics=context.metrics_by_name,
+    )
+    # the operator's own file: their SQL and their errors, like the terminal
+    handle.expose_sql = True
+    handle.set_experiments([(experiment_path, experiment)])
+    return render_saved_report_html(build_snapshot(handle, experiment.name))
+
+
 def _emit_experiment_report(
     experiment: ExperimentConfig,
     tables,
@@ -176,12 +204,13 @@ def _emit_experiment_report(
     generated_at: str,
     manager=None,
     cohort_counts: dict[str, int] | None = None,
+    experiment_path=None,
 ) -> None:
     """Build + write one experiment readout; prints the house report line.
 
     Raises on failure — the caller owns the yellow-skip (never fail the run
     on a report)."""
-    from abkit.reporting import build_report_payload, render_report_html
+    from abkit.reporting import build_report_payload
 
     payload = build_report_payload(
         experiment,
@@ -205,7 +234,10 @@ def _emit_experiment_report(
     # atomic replace: a mid-write failure (disk full, kill) must never leave
     # a truncated file where a previous good report lived (review finding)
     tmp = out.with_suffix(out.suffix + ".tmp")
-    tmp.write_text(render_report_html(payload), encoding="utf-8")
+    tmp.write_text(
+        _saved_report_html(experiment, experiment_path, tables, context, manager),
+        encoding="utf-8",
+    )
     os.replace(tmp, out)
 
     try:
@@ -426,6 +458,7 @@ def run_run(
     click.echo()
     failed = 0
     experiments_by_name = {experiment.name: experiment for _, experiment in selected}
+    paths_by_name = {experiment.name: path for path, experiment in selected}
 
     # m12 NTF-1: resolved once. An operator who passed --notify with nothing
     # configured must hear about it — silence there reads as a broken flag.
@@ -626,6 +659,7 @@ def run_run(
                     generated_at or "",
                     manager=readback_manager,
                     cohort_counts=outcome.exposure_counts or None,
+                    experiment_path=paths_by_name.get(outcome.experiment),
                 )
             except Exception as report_error:  # never fail the run on a report
                 click.echo(click.style(f"  │ Report skipped: {report_error}", fg="yellow"))
