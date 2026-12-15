@@ -761,6 +761,7 @@ def test_a_metrics_history_is_every_experiments_latest_look_on_it(world):
     assert entry["control"] == decl["control"]
     assert entry["pairs"], "the seeded demo has a computed series — an empty list proves nothing"
     assert decl["owner"] is None  # the declared field, unset in the scaffold
+    assert decl["external_id"] is None  # 0.14.11, unset in the scaffold
     # each pair's number is the persisted series' LAST look — the same row
     # `query_series` ends on — and its verdict is the readout's word
     for pair in entry["pairs"]:

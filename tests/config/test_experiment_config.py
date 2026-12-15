@@ -98,6 +98,16 @@ class TestHappyPath:
         assert entry["min_effect"] == 0.02
         assert record["readout_config_id"] == "rid"
 
+    def test_catalog_record_carries_owner_and_launch_id(self):
+        """0.14.11: both columns are pinned here on declared values (every exit-gate
+        fixture declares neither, so a constant-writing emitter would pass there)."""
+        payload = base_payload(owner="growth team", external_id="7f3e2c1a-9b04")
+        record = ExperimentConfig.model_validate(payload).catalog_record()
+        assert record["owner"] == "growth team"
+        assert record["external_id"] == "7f3e2c1a-9b04"
+        bare = ExperimentConfig.model_validate(base_payload()).catalog_record()
+        assert bare["owner"] is None and bare["external_id"] is None
+
     @pytest.mark.parametrize(
         "field", ["min_effect", "stabilization_days"], ids=["min_effect", "stabilization_days"]
     )

@@ -391,6 +391,8 @@ CATALOG_ADDED = (
     "_ab_experiments[].guardrail_correction",
     "_ab_experiments[].secondary_correction",  # 0.14.7; no capture declares it
     "_ab_experiments[].readout_config_id",
+    "_ab_experiments[].owner",  # 0.14.11; no capture declares it
+    "_ab_experiments[].external_id",  # 0.14.11; no capture declares it
     "_ab_experiments[].comparisons(json)[].desired_direction",
     "_ab_experiments[].comparisons(json)[].min_effect",
 )
@@ -406,6 +408,8 @@ def _expected_additions(name: str, experiment: ExperimentConfig) -> dict[str, An
         "_ab_experiments[0].guardrail_correction": "none" if declared else "inherit",
         "_ab_experiments[0].secondary_correction": "inherit",
         "_ab_experiments[0].readout_config_id": readout_config_id(experiment, PROJECT),
+        "_ab_experiments[0].owner": None,
+        "_ab_experiments[0].external_id": None,
     }
     for index in range(3):
         prefix = f"_ab_experiments[0].comparisons(json)[{index}]"

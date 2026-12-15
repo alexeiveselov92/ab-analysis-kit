@@ -47,6 +47,8 @@ class _ExperimentsMixin(_InternalTablesBase):
         "comparisons",
         "path",
         "tags",
+        "owner",
+        "external_id",
     )
 
     def upsert_experiment(self, record: dict[str, Any]) -> None:

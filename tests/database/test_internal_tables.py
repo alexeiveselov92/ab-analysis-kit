@@ -173,6 +173,8 @@ POST_0_7_0_CATALOG_COLUMNS = (
     "guardrail_correction",  # m18 RO-3
     "readout_config_id",  # m18 RO-3
     "secondary_correction",  # 0.14.7
+    "owner",  # 0.14.11
+    "external_id",  # 0.14.11
 )
 
 #: Kept as the old name for the assertions that name the STAT-1b column alone.

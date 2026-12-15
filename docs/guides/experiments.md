@@ -56,6 +56,7 @@ status: running                  # design | running | concluded | archived (defa
 is_actual: true                  # catalog flag persisted to _ab_experiments (default: true)
 tags: [growth, onboarding]       # optional — selectable via --select tag:<tag>; the web filters by them
 owner: ana                       # optional — who runs it (a name or handle); the web filters by it
+external_id: 7f3e2c1a-9b04      # optional — this launch's id in your A/B tool (see below)
 audience: paywall_viewers        # optional — planning only: who the change reaches (audiences/), see the plan guide
 
 start_ts:   2024-07-01           # required — PINNED left edge of every cumulative window
@@ -122,6 +123,17 @@ form above is the norm.
   name / tag / glob).
 - **`tags`** (optional list) — selectable on the CLI with `--select tag:<tag>`
   (e.g. `--select tag:growth`).
+- **`owner`** (optional) — who runs it; the web filters by it, and it is
+  persisted to `_ab_experiments`.
+- **`external_id`** (optional, `0.14.11`) — this launch's id in the system that
+  assigns the groups (your A/B tool's experiment id), persisted to
+  `_ab_experiments` so BI and other tools can join a result to its launch.
+  **One abkit experiment is one launch**: when the A/B tool relaunches an
+  experiment under the same name with a new id, declare a new abkit experiment
+  (`checkout_v2`) whose `assignment.added_filters` picks the new id. abkit does
+  not filter by `external_id` itself — the assignment SQL picks the cohort — so
+  `abk run` warns when the id appears neither in `added_filters` nor in the
+  assignment SQL.
 
 ## The cumulative window: `start_ts`, `horizon_ts`, cadence
 

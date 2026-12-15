@@ -556,6 +556,12 @@ paths:
   uses — and the driver must pass it: `catalog_record()` alone falls back to the
   raw experiment field, which is NULL for every experiment that inherits, and
   NULL in this column means "written before 0.11.0".
+- **`owner` and `external_id` are catalog columns for readers outside abkit**
+  (`0.14.11`), not readout inputs: they stay OUT of `readout_config_id` and out
+  of the m9 state identity. `external_id` is a LABEL — the cohort is still
+  whatever the assignment SQL picks — so level 2 warns when the id is not in
+  `added_filters` or the assignment SQL (a label naming one launch while the
+  filter picks another joins results to the wrong launch, quietly).
 - **The catalog is upserted on EVERY run, the snapshot only by `readout`** —
   so anything the catalog says about the readout can be ahead of
   `_ab_readouts`. `_ab_experiments.readout_config_id` (the identity of the

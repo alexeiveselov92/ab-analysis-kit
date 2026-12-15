@@ -80,6 +80,8 @@ export interface Declaration {
   status: string;
   description: string | null;
   owner?: string | null;
+  /** This launch's id in the assigning system (0.14.11); absent from an older server. */
+  external_id?: string | null;
   tags: string[];
   unit_key: string;
   variants: string[];

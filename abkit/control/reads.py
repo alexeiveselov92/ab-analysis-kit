@@ -137,6 +137,7 @@ def get_experiment(handle: ProjectHandle, name: str) -> dict[str, Any]:
             "status": experiment.status,
             "description": experiment.description,
             "owner": experiment.owner,
+            "external_id": experiment.external_id,
             "tags": experiment.tags or [],
             "unit_key": experiment.unit_key,
             "variants": list(experiment.assignment.variants),

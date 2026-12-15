@@ -1409,6 +1409,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
           { class: 'p-dl' },
           pair('Question', d.description ?? '—'),
           pair('Owner', d.owner ?? '—'),
+          ...(d.external_id ? [pair('Launch id', d.external_id)] : []),
           pair('Versions', `${d.variants.join(', ')} — control: ${d.control}`),
           pair('Planned split', split),
           pair('Dates', `${fmtDate(isoMs(d.start))} → ${fmtDate(isoMs(d.horizon))} (${d.timezone})`),

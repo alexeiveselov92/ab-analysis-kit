@@ -121,6 +121,11 @@ def get_experiments_table_model() -> TableModel:
             ColumnDefinition("comparisons", "String"),
             ColumnDefinition("path", "String"),  # experiments/<name>.yml
             ColumnDefinition("tags", "String"),  # canonical JSON array
+            # Who runs it and which launch it is in the assigning system (0.14.11),
+            # so a reader outside abkit can filter by owner and join a result to its
+            # launch. NULL = undeclared, or a row written before the columns existed.
+            ColumnDefinition("owner", "Nullable(String)", nullable=True, max_length=128),
+            ColumnDefinition("external_id", "Nullable(String)", nullable=True, max_length=128),
             ColumnDefinition("created_at", "DateTime64(3, 'UTC')"),
             ColumnDefinition("updated_at", "DateTime64(3, 'UTC')"),
         ],
