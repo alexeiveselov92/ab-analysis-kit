@@ -307,6 +307,10 @@ def test_a_read_only_server_refuses_writes_and_platform_reads(project):
         # NotReadyError: the layer's 400-class "not available on this server"
         assert jobs.status_code == 400 and "--enable-writes" in jobs.json()["error"]
         assert get(client, "/me").json()["writes"] is False
+        # the role is still named (the label), and still grants nothing
+        me = get(client, "/me", who=ANALYST).json()
+        assert me["roles"] == ["analyst"] and me["writes"] is False
+        assert get(client, "/me", who=READER).json()["roles"] == []
         assert get(client, f"{P}/board").status_code == 200
     finally:
         client.__exit__(None, None, None)

@@ -108,7 +108,7 @@ function shell(
   const whoTitle =
     me.identity === null
       ? 'No sign-in identity: this page can only read.'
-      : `${me.identity} · ${me.roles.length ? me.roles.join(', ') : 'reader'}`;
+      : `${me.identity} · ${me.roles.length ? me.roles.join(', ') : 'reader'}${me.writes ? '' : ' · this server only reads'}`;
   const initials =
     me.identity === null
       ? '–'
@@ -221,8 +221,10 @@ async function boot(config: PlatformConfig, mount: HTMLElement): Promise<void> {
     return;
   }
   const paths = sessionPaths(project);
+  // a role grants an action only where the server writes: a read-only server
+  // names the role, and every action route would refuse it anyway
   const has = (role: 'analyst' | 'operator' | 'admin'): boolean =>
-    me.identity !== null && me.roles.includes(role);
+    me.writes && me.identity !== null && me.roles.includes(role);
   const session: Session = {
     api,
     me,
