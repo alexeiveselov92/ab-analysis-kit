@@ -127,7 +127,7 @@ const declareLines = [
   '<span class="tk-k">start_ts</span>: <span class="tk-n">2026-01-05</span>        <span class="tk-c"># pinned window start</span>',
   '<span class="tk-k">horizon_ts</span>: <span class="tk-n">2026-01-27</span>      <span class="tk-c"># planner horizon (exclusive)</span>',
   '<span class="tk-k">unit_key</span>: <span class="tk-s">user_id</span>',
-  '<span class="tk-k">cadence</span>: <span class="tk-s">1d</span>',
+  '<span class="tk-k">cadence</span>: <span class="tk-s">1d</span>                 <span class="tk-c"># a look a day · 6h, 1w or a schedule</span>',
   '',
   '<span class="tk-k">assignment</span>:                  <span class="tk-c"># READ-ONLY exposure source</span>',
   '  <span class="tk-k">query_file</span>: <span class="tk-s">sql/checkout_v2.sql</span>',
@@ -140,8 +140,10 @@ const declareLines = [
   '<span class="tk-k">comparisons</span>:',
   '  - <span class="tk-k">metric</span>: <span class="tk-s">checkout_conversion</span>   <span class="tk-c"># metrics/*.yml</span>',
   '    <span class="tk-k">is_main_metric</span>: <span class="tk-n">true</span>',
+  '    <span class="tk-k">desired_direction</span>: <span class="tk-s">increase</span>',
   '    <span class="tk-k">method</span>: { <span class="tk-k">name</span>: <span class="tk-s">cuped-t-test</span>, <span class="tk-k">params</span>: { <span class="tk-k">covariate_lookback</span>: <span class="tk-s">14d</span> } }',
   '  - <span class="tk-k">metric</span>: <span class="tk-s">revenue_per_user</span>',
+  '    <span class="tk-k">desired_direction</span>: <span class="tk-s">increase</span>',
   '    <span class="tk-k">method</span>: { <span class="tk-k">name</span>: <span class="tk-s">bootstrap</span> }',
 ];
 const declareHtml = declareLines.map((l) => `<div class="ln">${l || '&nbsp;'}</div>`).join('');
@@ -155,7 +157,7 @@ const cliLines = [
   '<span class="tk-cmd">$ abk run --select checkout_v2 --report</span>',
   '  <span class="tk-p">┌─ LOAD</span>    96,090 exposures',
   '  <span class="tk-p">┌─ SRM</span>     χ² p=0.42 · <span class="tk-ok">pass</span>',
-  '  <span class="tk-p">┌─ COMPUTE</span> 3 metrics',
+  '  <span class="tk-p">┌─ COMPUTE</span> 2 metrics',
   '  <span class="tk-p">└─ READOUT</span> checkout ▸ <span class="tk-ok">WIN +4.2%</span>',
   '',
   '  <span class="tk-arrow">→</span> report.html written (self-contained)',

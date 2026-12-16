@@ -33,6 +33,7 @@ import {
   movedWord,
   progress,
   unitWords,
+  stepWords,
 } from '../format';
 import { type Route, link } from '../nav';
 import type {
@@ -99,6 +100,10 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   let decl: Declaration | null = null;
   /** what this experiment counts (users, clubs, devices…), from its unit key */
   const units = (): { one: string; many: string } => unitWords(decl?.unit_key);
+  // the experiment's own look step ("day", "hour", "6 hours", "look" for a schedule)
+  const step = (): { one: string; title: string } => stepWords(decl?.cadence);
+  /** the single noun a point stands for: "day" even under `2d` (a point is still a day's end) */
+  const stepNoun = (): string => step().one.replace(/^\d+ /, '').replace(/s$/, '');
   let declError: unknown = null;
   const series = new Map<string, Promise<SeriesReply>>();
   // the Results view: which metric is opened under its row (in the link), which
@@ -553,7 +558,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
           'div',
           { style: 'flex:1;min-width:220px' },
           h('h2', { class: 'p-h2' }, `Every metric, against ${reply.control}`),
-          h('p', { class: 'p-sub' }, `${reply.comparisons.length} metrics, as of ${fmtDate(latest)}. Click a metric for its day-by-day chart and details.`),
+          h('p', { class: 'p-sub' }, `${reply.comparisons.length} metrics, as of ${fmtDate(latest)}. Click a metric for how it moved over time and the details.`),
         ),
         seg(
           [
@@ -802,12 +807,12 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         h(
           'div',
           { class: 'p-res-subhead' },
-          h('h3', { class: 'p-res-h3' }, `Day by day: ${arm} vs ${reply.control}`),
+          h('h3', { class: 'p-res-h3' }, `${step().title}: ${arm} vs ${reply.control}`),
           reply.treatments.length > 1 && !resArm
             ? seg(reply.treatments.map((t) => ({ id: t, label: t })), arm, (id) => { chartArm = id; paintBody(); }, 'Version on the chart')
             : null,
         ),
-        h('p', { class: 'p-sub' }, `Each point uses all data up to that day. The band narrows as ${units().many} arrive; once it stays clear of 0, the answer stops changing.`),
+        h('p', { class: 'p-sub' }, `Each point uses all data up to that ${stepNoun()}. The band narrows as ${units().many} arrive; once it stays clear of 0, the answer stops changing.`),
         chartHost,
       ),
     );
@@ -1213,7 +1218,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     const cols: Array<[string, string, boolean]> = [
       ['Metric · method', 'The metric and the method this experiment uses for it.', false],
       ['False alarms', `How often the metric showed a difference in fake A/A tests, where there is none, looking once at the planned end. Should stay under ${lim} (α × 1.5 unless the project sets its own budget).`, false],
-      ['If checked daily', 'The same, if you stopped the first day the result looked significant. abkit waits for a stable result, so this is the worst case. Always-valid intervals (sequential) bring it back near α.', true],
+      [`If checked every ${step().one}`, `The same, if you stopped at the first ${stepNoun()} the result looked significant. abkit waits for a stable result, so this is the worst case. Always-valid intervals (sequential) bring it back near α.`, true],
       ...(hasPower ? ([[`Catches a real ${injected !== null ? fmtEffect(injected, 'relative') : 'change'}`, 'How often a real change was found when abkit planted one in the fake tests (power).', true]] as Array<[string, string, boolean]>) : []),
       ...(hasMde ? ([['Smallest change it sees', `The smallest change found 80% of the time with this many ${units().many} (achieved MDE).`, true]] as Array<[string, string, boolean]>) : []),
       ...(hasCov ? ([['Range holds the truth', 'How often the likely range contained the planted change. Should be close to 95%.', true]] as Array<[string, string, boolean]>) : []),

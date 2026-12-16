@@ -378,6 +378,29 @@ export function isOver(status: string | null | undefined, horizonMs: number | nu
  * `club_id` → clubs, `device_id` → devices. Experiments are not always on
  * people, so the page never assumes they are; an unreadable key is "units".
  */
+/**
+ * How often an experiment takes a look, in words: its `cadence` is `1d` by default but
+ * may be hours, weeks or a schedule (`6h` for the first days, then `1d`), so nothing on
+ * the page may say "day by day" without asking. A schedule reads as "look".
+ */
+export function stepWords(
+  cadence: Array<{ every_seconds: number; until_seconds: number | null }> | null | undefined,
+): { one: string; title: string } {
+  if (!cadence || cadence.length !== 1) {
+    return cadence && cadence.length > 1 ? { one: 'look', title: 'Look by look' } : { one: 'day', title: 'Day by day' };
+  }
+  const s = cadence[0].every_seconds;
+  const units: Array<[number, string]> = [[604800, 'week'], [86400, 'day'], [3600, 'hour'], [60, 'minute']];
+  for (const [size, name] of units) {
+    if (s % size === 0) {
+      const n = s / size;
+      if (n === 1) return { one: name, title: `${name[0].toUpperCase()}${name.slice(1)} by ${name}` };
+      return { one: `${n} ${name}s`, title: `Every ${n} ${name}s` };
+    }
+  }
+  return { one: 'look', title: 'Look by look' };
+}
+
 export function unitWords(key: string | null | undefined): { one: string; many: string } {
   const base = (key ?? '')
     .toLowerCase()
