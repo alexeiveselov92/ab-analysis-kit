@@ -196,9 +196,13 @@ export function seriesChart(
     );
   }
   // x labels: first, middle, last
+  // A sub-day cadence can put every look inside two or three days; then the date alone
+  // repeats on all three labels, so the time joins it.
+  const withTime = xmax - xmin < 3 * 86400000;
   for (const x of [xmin, (xmin + xmax) / 2, xmax]) {
     const d = new Date(x);
-    const label = `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}`;
+    const day = `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}`;
+    const label = withTime ? `${day} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : day;
     const anchor = x === xmin ? 'start' : x === xmax ? 'end' : 'middle';
     svg.appendChild(
       s('text', { x: px(x), y: H - 8, fill: 'var(--p-muted)', 'font-size': 12, 'text-anchor': anchor }, label),

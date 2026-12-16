@@ -13,6 +13,18 @@ number change).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The web speaks the experiment's cadence, not "day".** An experiment looks at
+  its data every `cadence` (`1d` by default, but `6h`, `1w` or a schedule as well),
+  yet the experiment page said "day-by-day chart", "Day by day", "up to that day"
+  and "If checked daily" whatever the cadence was. The chart is now titled
+  "Hour by hour", "Every 6 hours", "Week by week" or "Look by look" (a schedule),
+  the peeking column on the Checks tab reads "If checked every <step>", and the
+  chart's date labels carry the time when the looks span less than three days.
+  The site's sample config shows that `cadence` is configurable and now declares
+  `desired_direction`, as a real config should.
+
 ## [0.14.11] - 2026-12-15
 
 ### Added

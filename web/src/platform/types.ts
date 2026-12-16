@@ -93,6 +93,8 @@ export interface Declaration {
   timezone: string;
   start: string;
   horizon: string;
+  /** the look schedule: one segment per step size, `until_seconds` null on the last */
+  cadence?: Array<{ every_seconds: number; until_seconds: number | null }>;
   sequential: boolean;
   alpha: number;
   correction: string;

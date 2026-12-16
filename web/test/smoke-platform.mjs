@@ -359,6 +359,26 @@ test('Results lists every metric at once, says how each is corrected, and opens 
   assert.ok(!page.mount.querySelector('.p-res-row[data-metric="sessions"]'));
 });
 
+test('the chart and the peeking column speak the experiment\u2019s own cadence, not "day"', async () => {
+  // no cadence in the reply (an older server) keeps "day"; 1h says hour; a schedule says look
+  for (const [cadence, title, noun] of [
+    [undefined, /^Day by day: /, 'day'],
+    [[{ every_seconds: 3600, until_seconds: null }], /^Hour by hour: /, 'hour'],
+    [[{ every_seconds: 21600, until_seconds: 259200 }, { every_seconds: 86400, until_seconds: null }], /^Look by look: /, 'look'],
+  ]) {
+    const decl = cadence === undefined ? DECL : { ...DECL, cadence };
+    const page = await booted({ routes: { ...EXPERIMENT_ROUTES, 'GET /projects/demo/experiments/exp': decl } });
+    await navigate(page, '#/e/exp');
+    await until(() => page.mount.querySelectorAll('.p-res-row').length === 3);
+    assert.doesNotMatch(page.mount.querySelector('.p-sub').textContent, /day-by-day/);
+    page.mount.querySelectorAll('.p-res-row')[0].click();
+    await until(() => page.mount.querySelector('.p-res-box svg.p-series'));
+    const box = page.mount.querySelector('.p-res-box');
+    assert.match(box.querySelector('.p-res-h3').textContent, title);
+    assert.match(box.textContent, new RegExp(`all data up to that ${noun}\\.`));
+  }
+});
+
 test('a metric with no declared good way says higher or lower — in the table, the headline and the metric page', async () => {
   // the default `increase` decided WIN for revenue, but the config never said a rise is good
   const unset = { ...RESULTS, comparisons: RESULTS.comparisons.map((c) => ({ ...c, direction_declared: c.metric !== 'revenue' })) };

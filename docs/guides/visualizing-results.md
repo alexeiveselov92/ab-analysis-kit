@@ -9,7 +9,7 @@ results:
   writes one offline HTML file per experiment: the experiment page of the
   [`abk serve` web](serve.md#the-web), with everything it reads baked in. The
   same tabs (Results, Checks, Setup), every metric against control with its
-  result, and under each metric the day-by-day effect chart, what each version
+  result, and under each metric the effect chart, one point per look (per `cadence` step), what each version
   measured, the smallest change it could see, the p-value against the level,
   the group sizes, every look as a row and the method's own notes. The web's
   **Download report** button hands out the same file. No BI tool, no SQL. See

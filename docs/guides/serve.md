@@ -412,7 +412,7 @@ as a bar against zero, the result in words, and the method and significance
 level each metric is judged at — with the correction for many metrics, "α 0.29%
 · ÷17" or the family rule. With several new versions each metric has a line per
 version, or the table narrows to one. "Changed" hides what did not move; a click
-opens one metric in place: every version, the day-by-day chart, the p-value, the
+opens one metric in place: every version, the chart look by look (one point per `cadence` step), the p-value, the
 smallest change it can see, why the verdict), **Checks** (traffic split, enough users,
 safety metrics, a held lock, and the false-alarm check — see below; the tab's
 badge counts what is wrong, a metric over its false-alarm budget included),
