@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.12] - 2026-12-16
+
 ### Fixed
 
 - **The web speaks the experiment's cadence, not "day".** An experiment looks at
