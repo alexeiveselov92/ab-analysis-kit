@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.13] - 2026-12-17
+
 ### Fixed
 
 - **The web on a short or sub-day experiment.** `0.14.12` left day-only wording and
