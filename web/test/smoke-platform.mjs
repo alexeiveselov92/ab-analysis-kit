@@ -379,6 +379,39 @@ test('the chart and the peeking column speak the experiment\u2019s own cadence, 
   }
 });
 
+test('an hourly test two days long: hours of progress, and every look carries its time', async () => {
+  const HOUR = 3600000;
+  const start = Date.now() - 4.5 * HOUR;
+  const board = makeDashboardPayload({ project: 'demo', experiments: [makeBootEntry('exp', { start_ts: start, horizon_ts: start + 36 * HOUR })] });
+  const cadence = [{ every_seconds: 3600, until_seconds: 86400 }, { every_seconds: 21600, until_seconds: null }];
+  const points = [1, 2].map((n) => ({ ...SERIES.points[0], value_1: 1, value_2: 1.1, end_ts: new Date(start + n * HOUR).toISOString() }));
+  const page = await booted({
+    routes: {
+      ...EXPERIMENT_ROUTES,
+      'GET /projects/demo/board': board,
+      'GET /projects/demo/experiments/exp': { ...DECL, cadence },
+      'GET /projects/demo/experiments/exp/series': { ...SERIES, points },
+    },
+  });
+  assert.match(row(page.mount, 'exp').textContent, /hour 5 of 36/);
+  await navigate(page, '#/e/exp');
+  await until(() => page.mount.querySelectorAll('.p-res-row').length === 3);
+  page.mount.querySelectorAll('.p-res-row')[0].click();
+  await until(() => page.mount.querySelector('.p-res-box .p-looks'));
+  const box = page.mount.querySelector('.p-res-box');
+  const upTo = [...box.querySelectorAll('.p-looks tbody tr')].map((tr) => tr.cells[0].textContent);
+  assert.equal(upTo.length, 2);
+  for (const cell of upTo) assert.match(cell, / \d\d:\d\d$/);
+  assert.notEqual(upTo[0], upTo[1]);
+  // every chart in the box, not only the first one
+  const charts = [...box.querySelectorAll('svg.p-series')];
+  assert.ok(charts.length > 1);
+  for (const svg of charts) assert.match(svg.textContent, /\d\d:\d\d.*\d\d:\d\d/);
+  assert.doesNotMatch(box.textContent, /up to that day/);
+  press(page.mount, 'Setup');
+  await until(() => /every hour until 1 day in, then every 6 hours/.test(page.mount.textContent));
+});
+
 test('a metric with no declared good way says higher or lower — in the table, the headline and the metric page', async () => {
   // the default `increase` decided WIN for revenue, but the config never said a rise is good
   const unset = { ...RESULTS, comparisons: RESULTS.comparisons.map((c) => ({ ...c, direction_declared: c.metric !== 'revenue' })) };

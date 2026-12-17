@@ -38,6 +38,14 @@ export interface Judgement {
 
 const DAY = 86_400_000;
 
+/**
+ * What a window is counted in. Progress is calendar time, whatever the cadence; but a
+ * window under three days counted in days reads "day 1 of 1" from start to end.
+ */
+function windowUnit(start: number | null, end: number | null): { ms: number; name: string } {
+  return start !== null && end !== null && end - start < 3 * DAY ? { ms: DAY / 24, name: 'hour' } : { ms: DAY, name: 'day' };
+}
+
 function treatmentOf(row: ExperimentRow): string | null {
   if (row.leader) return row.leader;
   const first = row.verdicts.find((v) => (v.role ?? 'vs_control') === 'vs_control');
@@ -177,8 +185,9 @@ export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.n
     };
   }
   if (!row.is_horizon) {
+    const unit = windowUnit(entry.start_ts, entry.horizon_ts);
     const left =
-      entry.horizon_ts !== null ? Math.max(0, Math.ceil((entry.horizon_ts - now) / DAY)) : null;
+      entry.horizon_ts !== null ? Math.max(0, Math.ceil((entry.horizon_ts - now) / unit.ms)) : null;
     return {
       ...base,
       arm,
@@ -189,7 +198,7 @@ export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.n
       sentence:
         left === null
           ? 'No clear result yet.'
-          : `No clear result yet — ${left} day${left === 1 ? '' : 's'} to the planned end.`,
+          : `No clear result yet — ${left} ${unit.name}${left === 1 ? '' : 's'} to the planned end.`,
       detail,
     };
   }
@@ -319,6 +328,19 @@ export function fmtDate(ms: number | null | undefined): string {
   return d.getFullYear() === now.getFullYear() ? base : `${base} ${d.getFullYear()}`;
 }
 
+/** "16 Dec 06:00": a moment whose time of day matters. */
+export function fmtStamp(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return '—';
+  const d = new Date(ms);
+  return `${fmtDate(ms)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** The two ends of a run: dates, with the time when the run is under three days. */
+export function fmtSpan(start: number | null, end: number | null): string {
+  const fmt = windowUnit(start, end).name === 'hour' ? fmtStamp : fmtDate;
+  return `${fmt(start)} → ${fmt(end)}`;
+}
+
 /** "06:10", "yesterday", "3 Nov" — how long ago, at a glance. */
 export function fmtWhen(ms: number | null | undefined, now = Date.now()): string {
   if (ms === null || ms === undefined) return '—';
@@ -338,7 +360,7 @@ export const isoMs = (iso: string | null | undefined): number | null => {
   return Number.isNaN(parsed) ? null : parsed;
 };
 
-/** Day N of M, from the entry's resolved window. */
+/** Day N of M (hour N of M on a short window), from the entry's resolved window. */
 export interface Progress {
   /** the full words, e.g. "ended 29 Jul 2024" */
   text: string;
@@ -353,15 +375,17 @@ export interface Progress {
 export function progress(entry: Entry, now = Date.now()): Progress {
   const { start_ts: start, horizon_ts: end } = entry;
   if (start === null || end === null || end <= start) return { text: '', short: '', title: null, pct: 0, over: false };
-  const total = Math.max(1, Math.round((end - start) / DAY));
-  const span = `${fmtDate(start)} → ${fmtDate(end)}`;
+  const unit = windowUnit(start, end);
+  const fmt = unit.name === 'hour' ? fmtStamp : fmtDate;
+  const total = Math.max(1, Math.round((end - start) / unit.ms));
+  const span = fmtSpan(start, end);
   if (now < start)
-    return { text: `starts ${fmtDate(start)}`, short: 'not started', title: `starts ${fmtDate(start)}`, pct: 0, over: false };
-  const day = Math.min(total, Math.floor((now - start) / DAY) + 1);
+    return { text: `starts ${fmt(start)}`, short: 'not started', title: `starts ${fmt(start)}`, pct: 0, over: false };
+  const at = `${unit.name} ${Math.min(total, Math.floor((now - start) / unit.ms) + 1)} of ${total}`;
   const over = now >= end;
   return {
-    text: over ? `ended ${fmtDate(end)}` : `day ${day} of ${total}`,
-    short: over ? 'done' : `day ${day} of ${total}`,
+    text: over ? `ended ${fmt(end)}` : at,
+    short: over ? 'done' : at,
     title: span,
     pct: Math.min(100, (100 * (now - start)) / (end - start)),
     over,
@@ -373,11 +397,6 @@ export function isOver(status: string | null | undefined, horizonMs: number | nu
   return status === 'concluded' || status === 'archived' || (horizonMs !== null && horizonMs <= now);
 }
 
-/**
- * What one experiment unit is called, from its unit key: `user_id` → users,
- * `club_id` → clubs, `device_id` → devices. Experiments are not always on
- * people, so the page never assumes they are; an unreadable key is "units".
- */
 /**
  * How often an experiment takes a look, in words: its `cadence` is `1d` by default but
  * may be hours, weeks or a schedule (`6h` for the first days, then `1d`), so nothing on
@@ -401,6 +420,20 @@ export function stepWords(
   return { one: 'look', title: 'Look by look' };
 }
 
+/** The whole look schedule: "every day", or "every 6 hours until 3 days in, then every day". */
+export function cadenceText(cadence: Array<{ every_seconds: number; until_seconds: number | null }>): string {
+  const words = (seconds: number): string => stepWords([{ every_seconds: seconds, until_seconds: null }]).one;
+  const length = (seconds: number): string => (/^\d/.test(words(seconds)) ? words(seconds) : `1 ${words(seconds)}`);
+  return cadence
+    .map((c) => `every ${words(c.every_seconds)}${c.until_seconds === null ? '' : ` until ${length(c.until_seconds)} in`}`)
+    .join(', then ');
+}
+
+/**
+ * What one experiment unit is called, from its unit key: `user_id` → users,
+ * `club_id` → clubs, `device_id` → devices. Experiments are not always on
+ * people, so the page never assumes they are; an unreadable key is "units".
+ */
 export function unitWords(key: string | null | undefined): { one: string; many: string } {
   const base = (key ?? '')
     .toLowerCase()

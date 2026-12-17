@@ -13,6 +13,21 @@ number change).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The web on a short or sub-day experiment.** `0.14.12` left day-only wording and
+  dates behind. With several looks a day, "Every look", "as of" and "the latest"
+  now carry the time (24 rows of one day read the same date before), the detail
+  charts' date labels do too on a span under three days, and "What each version
+  measured" says "up to that hour". A run planned for under three days counts its
+  progress in hours ("hour 5 of 36", not "day 1 of 2"). Progress stays calendar
+  time: it does not follow `cadence`.
+
+### Added
+
+- **The Setup tab says how often a new result comes** ("every day", "every hour
+  until 1 day in, then every 6 hours") — the experiment's `cadence`.
+
 ## [0.14.12] - 2026-12-16
 
 ### Fixed
