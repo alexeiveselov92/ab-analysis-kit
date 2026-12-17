@@ -196,19 +196,22 @@ export function seriesChart(
     );
   }
   // x labels: first, middle, last
-  // A sub-day cadence can put every look inside two or three days; then the date alone
-  // repeats on all three labels, so the time joins it.
-  const withTime = xmax - xmin < 3 * 86400000;
   for (const x of [xmin, (xmin + xmax) / 2, xmax]) {
-    const d = new Date(x);
-    const day = `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}`;
-    const label = withTime ? `${day} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : day;
+    const label = axisLabel(x, xmax - xmin);
     const anchor = x === xmin ? 'start' : x === xmax ? 'end' : 'middle';
     svg.appendChild(
       s('text', { x: px(x), y: H - 8, fill: 'var(--p-muted)', 'font-size': 12, 'text-anchor': anchor }, label),
     );
   }
   return svg;
+}
+
+/** A date on a time axis. Looks of a sub-day cadence can all sit inside two or three days,
+ * where the date alone repeats on every label — there the time joins it. */
+function axisLabel(x: number, span: number): string {
+  const d = new Date(x);
+  const day = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return span < 3 * 86_400_000 ? `${day} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : day;
 }
 
 function ticks(min: number, max: number): number[] {
@@ -392,9 +395,8 @@ export function linesChart(
     svg.appendChild(poly);
   }
   for (const x of [xmin, xmax]) {
-    const d = new Date(x);
     svg.appendChild(
-      s('text', { x: px(x), y: H - 7, fill: 'var(--p-muted)', 'font-size': 12, 'text-anchor': x === xmin ? 'start' : 'end' }, `${d.getDate()} ${MONTHS[d.getMonth()]}`),
+      s('text', { x: px(x), y: H - 7, fill: 'var(--p-muted)', 'font-size': 12, 'text-anchor': x === xmin ? 'start' : 'end' }, axisLabel(x, xmax - xmin)),
     );
   }
   return svg;

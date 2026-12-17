@@ -18,6 +18,8 @@ import { clear, h, hint, icon } from '../dom';
 import {
   type Judgement,
   fmtDate,
+  fmtSpan,
+  fmtStamp,
   fmtEffect,
   fmtInt,
   fmtP,
@@ -34,6 +36,7 @@ import {
   progress,
   unitWords,
   stepWords,
+  cadenceText,
 } from '../format';
 import { type Route, link } from '../nav';
 import type {
@@ -102,6 +105,9 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
   const units = (): { one: string; many: string } => unitWords(decl?.unit_key);
   // the experiment's own look step ("day", "hour", "6 hours", "look" for a schedule)
   const step = (): { one: string; title: string } => stepWords(decl?.cadence);
+  /** when a look ends: several a day need the time, or every row of a day reads the same */
+  const fmtLook = (ms: number | null): string =>
+    (decl?.cadence ?? []).some((c) => c.every_seconds % 86400 !== 0) ? fmtStamp(ms) : fmtDate(ms);
   /** the single noun a point stands for: "day" even under `2d` (a point is still a day's end) */
   const stepNoun = (): string => step().one.replace(/^\d+ /, '').replace(/s$/, '');
   let declError: unknown = null;
@@ -175,7 +181,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     // one muted line, like the mockup: question · dates · users · versions · owner · updated
     const meta = [
       ent.description,
-      `${fmtDate(ent.start_ts)} → ${fmtDate(ent.horizon_ts)}${prog.over ? ', finished' : prog.text ? `, ${prog.text}` : ''}`,
+      `${fmtSpan(ent.start_ts, ent.horizon_ts)}${prog.over ? ', finished' : prog.text ? `, ${prog.text}` : ''}`,
       decl ? groupsText(decl.control, decl.treatments) : null,
       ent.owner ? `owner ${ent.owner}` : null,
       r?.last_end_ts ? `data up to ${fmtWhen(r.last_end_ts)}` : null,
@@ -558,7 +564,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
           'div',
           { style: 'flex:1;min-width:220px' },
           h('h2', { class: 'p-h2' }, `Every metric, against ${reply.control}`),
-          h('p', { class: 'p-sub' }, `${reply.comparisons.length} metrics, as of ${fmtDate(latest)}. Click a metric for how it moved over time and the details.`),
+          h('p', { class: 'p-sub' }, `${reply.comparisons.length} metrics, as of ${fmtLook(latest)}. Click a metric for how it moved over time and the details.`),
         ),
         seg(
           [
@@ -867,7 +873,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
       facts.push(['Smallest change it can see now', pair?.mde !== null && pair?.mde !== undefined ? fmtEffect(pair.mde, c.test_type).replace(/^\+/, '±') : '—', 'Changes smaller than this would most likely not show up yet (MDE).']);
       facts.push(['Change worth acting on', c.min_effect !== null ? fmtEffect(c.min_effect, c.test_type).replace(/^\+/, '±') : 'not set', 'min_effect: below it, a settled result reads “no difference” instead of “not clear”.']);
     }
-    facts.push(['Looks', pair?.looks ? `${pair.looks}, the latest ${fmtDate(isoMs(pair.end_ts ?? null))}` : '—']);
+    facts.push(['Looks', pair?.looks ? `${pair.looks}, the latest ${fmtLook(isoMs(pair.end_ts ?? null))}` : '—']);
     if (pair?.ci_kind && pair.ci_kind !== 'fixed') facts.push(['Interval', 'valid at every look (sequential)']);
     box.appendChild(
       h(
@@ -927,7 +933,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
         series.push(line(`${control}, before the test`, 'var(--p-flat)', (q) => q.cov_value_1, true), line(`${arm}, before the test`, 'var(--p-chart)', (q) => q.cov_value_2, true));
         legend.push(['before the test (CUPED)', 'var(--p-muted)', true]);
       }
-      card('What each version measured', 'The metric’s value in each group, using all data up to that day. Dashed: the same people before the test, which CUPED uses to cancel noise.', linesChart(series, vfmt, { label: 'Values by version' }), legend);
+      card('What each version measured', `The metric’s value in each group, using all data up to that ${stepNoun()}. Dashed: the same people before the test, which CUPED uses to cancel noise.`, linesChart(series, vfmt, { label: 'Values by version' }), legend);
     }
     if (has((q) => q.mde)) {
       card(
@@ -1016,7 +1022,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               return h(
                 'tr',
                 null,
-                h('td', { class: 'p-mono' }, fmtDate(isoMs(q.end_ts))),
+                h('td', { class: 'p-mono' }, fmtLook(isoMs(q.end_ts))),
                 h('td', { class: 'p-mono p-num' }, fmtValue(q.value_1, c.metric_type)),
                 h('td', { class: 'p-mono p-num' }, fmtValue(q.value_2, c.metric_type)),
                 h('td', { class: 'p-mono p-num', style: clear ? 'font-weight:700' : '' }, fmtEffect(q.effect, c.test_type)),
@@ -1417,7 +1423,8 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
           ...(d.external_id ? [pair('Launch id', d.external_id)] : []),
           pair('Versions', `${d.variants.join(', ')} — control: ${d.control}`),
           pair('Planned split', split),
-          pair('Dates', `${fmtDate(isoMs(d.start))} → ${fmtDate(isoMs(d.horizon))} (${d.timezone})`),
+          pair('Dates', `${fmtSpan(isoMs(d.start), isoMs(d.horizon))} (${d.timezone})`),
+          ...(d.cadence?.length ? [pair('New result', cadenceText(d.cadence))] : []),
           pair('Unit', d.unit_key),
           pair(
             'Metrics',
