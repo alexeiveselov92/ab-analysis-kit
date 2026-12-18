@@ -13,6 +13,26 @@ number change).
 
 ## [Unreleased]
 
+### Fixed
+
+- **An agent asked about an experiment by name could not find it, or explain
+  the web.** People name experiments ("what's wrong with icekingdom?"), and an
+  agent passed the name as `project`: the server answered "unknown project" and
+  the agent gave up. Now a name passed as `project` that is an experiment or a
+  metric is refused with what it is and how to pass it; an experiment name in
+  another case is found, and a near miss lists the close names. The MCP
+  instructions say how people ask and which tool answers.
+- **The web's labels are readable by an agent.** `list_experiments` rows and
+  `get_readout` carry `web`: the group the web shows (`Needs a fix`,
+  `To decide`, `Running`, `Upcoming`, `Finished`), the headline word, why, and a
+  note when the planned end passed while the experiment is still `running`.
+  Before, an agent told a person it could not see "Needs a fix" and asked where
+  it was shown.
+- **"Safety metric got worse" named every safety metric.** The web listed all of
+  an experiment's guardrails as worse when one had dropped. The row now carries
+  `regressed_guardrails` (metric and arm), and the web, the Checks tab and the
+  agent name only those.
+
 ## [0.14.13] - 2026-12-17
 
 ### Fixed

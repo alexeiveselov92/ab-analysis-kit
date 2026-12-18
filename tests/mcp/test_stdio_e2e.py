@@ -177,6 +177,20 @@ def test_drafts_and_candidates_plan_over_the_protocol(served):
         ("plan_experiment", {"name": EXP, "power": 2}, "argument: power"),
         ("plan_draft", {"draft": {"variants": ["a"]}}, "invalid draft"),
         ("list_experiments", {"project": "other"}, "unknown project 'other'"),
+        # people name experiments and metrics; an agent passing one as `project`
+        # is told what it is instead of "unknown project" (an agent gave up on it)
+        (
+            "list_experiments",
+            {"project": EXP},
+            f"{EXP!r} is not a project: it is an experiment in project",
+        ),
+        (
+            "list_experiments",
+            {"project": CR},
+            f"{CR!r} is not a project: it is a metric in project",
+        ),
+        ("get_readout", {"name": EXP[:-1]}, f"Did you mean {EXP!r}"),
+        ("get_readout", {"name": CR}, "is a metric, not an experiment: query_metric_history"),
     ],
 )
 def test_an_expected_refusal_is_a_tool_error_that_says_why(served, name, arguments, needle):
@@ -243,7 +257,7 @@ def test_an_expected_refusal_reaches_the_agent_with_its_message(served):
     [result] = call(server, [("get_readout", {"name": "nope"})])
     assert result.isError
     assert result.content[0].text.endswith(
-        ": unknown experiment 'nope' (served: example_signup_test)"
+        ": unknown experiment 'nope'. Served: example_signup_test"
     )
 
 

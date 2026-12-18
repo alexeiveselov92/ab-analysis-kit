@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
@@ -68,10 +69,130 @@ def _with_url(reply: dict[str, Any], url: str | None) -> dict[str, Any]:
 
 def _experiment(handle: ProjectHandle, name: str) -> ExperimentConfig:
     entry = handle.experiment_entry(name)
-    if entry is None:
-        known = ", ".join(sorted(c.name for _p, c in handle.served_experiments())[:20])
-        raise NotFoundError(f"unknown experiment {name!r} (served: {known or 'none'})")
-    return entry[1]
+    if entry is not None:
+        return entry[1]
+    names = sorted(c.name for _p, c in handle.served_experiments())
+    folded = {n.casefold(): n for n in names}
+    if name.casefold() in folded:  # a person types the name the way they say it
+        entry = handle.experiment_entry(folded[name.casefold()])
+        if entry is not None:
+            return entry[1]
+    if name in (getattr(handle, "metrics", {}) or {}):
+        raise NotFoundError(
+            f"{name!r} is a metric, not an experiment: query_metric_history(name={name!r}) "
+            "lists every experiment that measures it"
+        )
+    import difflib
+
+    close = difflib.get_close_matches(name.casefold(), list(folded), n=3, cutoff=0.6)
+    hint = f" Did you mean {', '.join(repr(folded[c]) for c in close)}?" if close else ""
+    shown = ", ".join(names[:20]) + (
+        f" … ({len(names)} in all; list_experiments)" if len(names) > 20 else ""
+    )
+    raise NotFoundError(f"unknown experiment {name!r}.{hint} Served: {shown or 'none'}")
+
+
+#: The web's groups, by the words a person sees: the list's tabs and the chip on
+#: the experiment page. A person quotes these to an agent ("it says Needs a
+#: fix"), so the agent must be able to read them, not guess where they live.
+WEB_GROUPS = {
+    "fix": "Needs a fix",
+    "decide": "To decide",
+    "running": "Running",
+    "soon": "Upcoming",
+    "done": "Finished",
+}
+
+
+def web_state(experiment: ExperimentConfig, row: dict[str, Any], now_ms: int) -> dict[str, Any]:
+    """What the web shows for this experiment: its group, the headline word and why.
+
+    A mirror of ``web/src/platform/format.ts`` ``judge`` — the same order of
+    checks, the same words. It reads only the row's fields, so it decides
+    nothing the readout did not. Keep the two in step: a person reads one and
+    asks an agent who reads the other.
+    """
+    status = row.get("status") or experiment.status or "running"
+    done = status in ("concluded", "archived")
+    start = row.get("start_ts")
+    notes: list[str] = []
+    horizon = row.get("horizon_ts")
+    if not done and horizon is not None and horizon <= now_ms and status == "running":
+        notes.append(
+            "the planned end has passed but the experiment is still marked running; "
+            "set `status: concluded` once it is decided"
+        )
+
+    def state(group: str, word: str, why: str) -> dict[str, Any]:
+        group = "done" if done and group != "soon" else group
+        return {
+            "group": group,
+            "label": WEB_GROUPS[group],
+            "word": word,
+            "why": why,
+            "notes": notes,
+        }
+
+    if not done and (status == "design" or (start is not None and start > now_ms)):
+        return state(
+            "soon",
+            "In design" if status == "design" else "Starts later",
+            "Not collecting data yet.",
+        )
+    if row.get("error"):
+        return state("fix", "Couldn't compute", "The last update failed; `error` says why.")
+    verdict = row.get("verdict")
+    if verdict is None:
+        return state("running", "No data yet", "Nothing has been computed for it yet.")
+    arm = row.get("leader") or next(
+        (
+            v["pair"]["t"]
+            for v in row.get("verdicts") or ()
+            if v.get("role", "vs_control") == "vs_control"
+        ),
+        None,
+    )
+    metric = row.get("main_metric") or "the main metric"
+    if row.get("srm_flag"):
+        return state(
+            "fix",
+            "On hold: split is off",
+            "The groups got a different share of the traffic than planned (SRM check failed), "
+            "so the numbers cannot be trusted until the assignment is fixed.",
+        )
+    if row.get("guardrail_regressed"):
+        regressed = row.get("regressed_guardrails") or []
+        what = ", ".join(f"{r['metric']} (in {r['arm']})" for r in regressed) or "a safety metric"
+        return state(
+            "fix",
+            "Safety metric got worse",
+            f"{what} got significantly worse — look at it before shipping"
+            + (f", even though {arm} won on {metric}" if verdict == "WIN" and arm else "")
+            + ".",
+        )
+    main = next((c for c in experiment.comparisons if c.metric == row.get("main_metric")), None)
+    if main is not None and not main.direction_declared and verdict in ("WIN", "LOSE"):
+        up = (row.get("effect") or 0) >= 0
+        return state(
+            "decide",
+            f"{arm} is {'higher' if up else 'lower'}" if arm else ("Higher" if up else "Lower"),
+            f"Which way is good is not set for {metric} (desired_direction), so it is not called better or worse.",
+        )
+    if verdict == "WIN":
+        return state(
+            "decide", f"Ship {arm}" if arm else "Better", f"{metric} improved against control."
+        )
+    if verdict == "LOSE":
+        return state("decide", "Worse — roll back", f"{metric} got worse against control.")
+    if verdict == "FLAT":
+        return state("decide", "No difference", f"No change worth acting on in {metric}.")
+    if row.get("insufficient"):
+        return state("running", "Not enough data", "Too little data so far to compare the groups.")
+    if not row.get("is_horizon"):
+        return state("running", "Too early", "No clear result yet; the planned end is ahead.")
+    return state(
+        "decide", "No clear winner", f"The planned end has passed and {metric} did not separate."
+    )
 
 
 def list_experiments(handle: ProjectHandle) -> dict[str, Any]:
@@ -84,8 +205,10 @@ def list_experiments(handle: ProjectHandle) -> dict[str, Any]:
     from abkit.control.queries import experiment_row
 
     rows = []
+    now_ms = int(time.time() * 1000)
     for _path, experiment in handle.served_experiments():
         row = redact_row_error(handle, dict(experiment_row(handle, experiment.name, "all")))
+        row["web"] = web_state(experiment, row, now_ms)
         row.pop("spark", None)
         row.pop("dir", None)
         for key in _ROW_MS_FIELDS:
@@ -192,9 +315,12 @@ def get_readout(handle: ProjectHandle, name: str) -> dict[str, Any]:
     """
     experiment = _experiment(handle, name)
     from abkit.notify.dispatch import load_experiment_readout
+    from abkit.tuning.overview import verdict_cells
 
     with handle.require_pool().checkout(wait=handle.pool_wait) as slot:
         loaded = load_experiment_readout(experiment, slot.tables, project=handle.project)
+        # what the web shows, on the same connection (no second pool slot)
+        cells = None if loaded is None else verdict_cells(experiment, handle.project, slot.tables)
     if loaded is None:
         return {
             "experiment": experiment.name,
@@ -203,10 +329,12 @@ def get_readout(handle: ProjectHandle, name: str) -> dict[str, Any]:
             "reason": "no computed results for this experiment yet — run `abk run`",
         }
     readout, rows = loaded
+    row = redact_row_error(handle, cells or {})
     return to_jsonable(
         {
             "experiment": experiment.name,
             **_url(handle, f"e/{experiment.name}"),
+            "web": web_state(experiment, row, int(time.time() * 1000)),
             "readout": readout.to_dict(),
             "rows_read": len(rows),
             "note": (

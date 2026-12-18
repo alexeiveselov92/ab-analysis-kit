@@ -37,6 +37,7 @@ import {
   unitWords,
   stepWords,
   cadenceText,
+  regressedWords,
 } from '../format';
 import { type Route, link } from '../nav';
 import type {
@@ -352,7 +353,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
     );
     // a rollup's `guardrail_regressed` lists ARMS; the rollup's own metric is
     // the main one, not the safety metric that dropped
-    const regressed = [...new Set(r.rollups.flatMap((rollup) => rollup.guardrail_regressed))];
+    const { what: worse, where: regressed } = regressedWords(r);
     const guardrails = [...new Set(entry?.comparisons.filter((c) => c.is_guardrail).map((c) => c.metric) ?? [])];
     if (guardrails.length > 0 || r.guardrail_regressed) {
       out.push(
@@ -361,7 +362,7 @@ export function renderExperiment(session: Session, route: Route, main: HTMLEleme
               state: 'bad',
               title: 'A safety metric got worse',
               text: regressed.length
-                ? `${guardrails.join(', ') || 'A safety metric'} got worse in ${regressed.join(', ')}.`
+                ? `${worse} got worse in ${regressed.join(', ')}.`
                 : 'One of the metrics that must not drop has dropped.',
               detail: 'Safety metrics are the ones that must not get worse, whatever the main metric does. Open Results and pick the metric to see by how much.',
             }

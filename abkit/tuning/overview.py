@@ -333,6 +333,7 @@ def _empty_row(name: str) -> dict[str, Any]:
         "rationale": [],
         "caveats": [],
         "guardrail_regressed": False,
+        "regressed_guardrails": [],
         "last_end_ts": None,
         "spark": [],
         "verdicts": [],
@@ -610,6 +611,18 @@ def _fill_stats(
     row["guardrail_regressed"] = any(
         guardrail.regressed for verdict in ship for guardrail in verdict.guardrails
     )
+    # WHICH safety metric got worse in which arm, same scope. The flag alone
+    # left every surface naming all the experiment's guardrails as "got worse"
+    # (the web did, and an agent reading the row could not say which one).
+    row["regressed_guardrails"] = [
+        {"metric": metric, "arm": arm}
+        for metric, arm in dict.fromkeys(
+            (guardrail.metric, verdict.name_2)
+            for verdict in ship
+            for guardrail in verdict.guardrails
+            if guardrail.regressed
+        )
+    ]
     # The decision layer, DEC-4. `leader`/`separation` belong to the HEADLINE
     # metric — the same scope as the `rationale`/`caveats` above, so the row's
     # top-level cells all describe one thing.
@@ -691,6 +704,36 @@ def _fill_row(
         )
     finally:
         _fill_lock(row, experiment=experiment, tables=tables)
+
+
+def verdict_cells(
+    experiment: ExperimentConfig,
+    project: ProjectConfig,
+    tables: InternalTablesManager,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """The row's verdict cells over the FULL series, without the file and lock
+    fields — for a caller that already holds a connection and has no project
+    root (MCP ``get_readout`` asks what the web shows). A failed read is the
+    row's ``error``, as on the full row."""
+    row = _empty_row(experiment.name)
+    row["status"] = experiment.status
+    row["start_ts"] = _ms(experiment.start_instant())
+    row["horizon_ts"] = _ms(experiment.horizon_instant())
+    main_metrics = experiment.main_metrics()
+    row["main_metric"] = main_metrics[0] if main_metrics else None
+    try:
+        _fill_stats(
+            row,
+            experiment=experiment,
+            project=project,
+            tables=tables,
+            window_preset="all",
+            now=_resolve_now(now),
+        )
+    except Exception as exc:  # the full row degrades the same way
+        row["error"] = f"{type(exc).__name__}: {exc}"
+    return row
 
 
 def build_experiment_row(

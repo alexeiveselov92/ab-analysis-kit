@@ -84,8 +84,10 @@ TOOLS: tuple[ToolDecl, ...] = (
     ToolDecl(
         "list_projects",
         "List the abkit projects this server serves: name, experiment and metric "
-        "counts, and whether a database profile is configured. Call this first; pass "
-        "a project's `name` as `project` to every other tool.",
+        "counts, and whether a database profile is configured. A project is the "
+        "folder holding many experiments; people name EXPERIMENTS (and metrics), "
+        "almost never projects. Pass a project's `name` as `project` to every other "
+        "tool, or leave it out when `default_project` is set.",
         True,
         "reader",
         BOTH,
@@ -142,9 +144,12 @@ TOOLS: tuple[ToolDecl, ...] = (
         "list_experiments",
         "One row per experiment: status, headline verdict (WIN/LOSE/FLAT/"
         "INCONCLUSIVE, or null if never computed), the headline metric's effect + "
-        "CI + p-value at its effective alpha, elapsed days, the SRM gate, and "
-        "whether a run holds the lock. The verdict is the readout's over the FULL "
-        "cumulative series." + _PROJECT,
+        "CI + p-value at its effective alpha, elapsed days, the SRM gate, which "
+        "safety metrics got worse (`regressed_guardrails`), and `web`: what the web "
+        "page shows for it — its group (`label`: Needs a fix, To decide, Running, "
+        "Upcoming, Finished), the headline word and `why`. When a person quotes the "
+        "web ('it says Needs a fix'), `web.why` is the reason. The verdict is the "
+        "readout's over the FULL cumulative series." + _PROJECT,
         True,
         "reader",
         BOTH,
@@ -164,8 +169,9 @@ TOOLS: tuple[ToolDecl, ...] = (
         "The decision layer for one experiment: a verdict for every declared arm "
         "pair (role `vs_control` is a ship decision; `treatment_pair` is evidence "
         "between two treatments, never one), the per-metric rollup naming the "
-        "leader, guardrail regressions and the SRM gate. `readout` is null when "
-        "nothing was computed yet." + _PROJECT,
+        "leader, guardrail regressions and the SRM gate, plus `web` (the web page's "
+        "group, word and why — see list_experiments). `name` is the experiment. "
+        "`readout` is null when nothing was computed yet." + _PROJECT,
         True,
         "reader",
         BOTH,

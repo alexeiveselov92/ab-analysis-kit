@@ -9,6 +9,17 @@ This server answers in abkit's own terms (experiments, verdicts, the cumulative
 series, A/A calibration, planning) and serves the abkit guides for the installed
 version, so they always match the `abk` you run.
 
+How people ask: they name an EXPERIMENT ("what's wrong with icekingdom?") or a
+metric, and quote the web ("it says Needs a fix"). A project is only the folder
+that holds them — most servers serve one, and then `project` can be left out.
+Never pass an experiment's name as `project`.
+
+- "What about experiment X" → `get_readout(name=X)`; its `web` says what the web
+  shows and why (`label` Needs a fix / To decide / Running / Upcoming / Finished,
+  `word`, `why`, `notes`). Then `get_results_overview(name=X)` for every metric.
+  Answer from these; do not ask the person where a label is shown.
+- "Which experiments need attention" → `list_experiments`, grouped by `web.label`.
+- Hand over the `url` a reply carries rather than describing where to click.
 - Before answering anything detailed about configuration, methods or commands,
   call `list_guides`, then `get_guide(topic)` (or `get_guide(topic, section)` for one
   part), or `query_guides(query)`. Don't guess field names, defaults or flags.

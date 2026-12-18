@@ -151,6 +151,9 @@ ADDED_TWO_ARM = frozenset(
         "dashboard_row.verdicts[].role",
         "notify[].rollup_display",
         "notify[].rollup_line",
+        # 0.14.14: which safety metric got worse in which arm (the row's flag
+        # alone let every surface name the whole guardrail list)
+        "dashboard_row.regressed_guardrails",
     }
     # m18 RO-3: the readout's inputs in the catalog. Not an M14 key, but this
     # gate is one of the two that compare the catalog against a RELEASED row,
@@ -214,6 +217,7 @@ ADDED_VALUES: dict[str, object] = {
     "dashboard_row.separation": "separated",
     "dashboard_row.leaders_agree": True,
     "dashboard_row.verdicts[].role": "vs_control",
+    "dashboard_row.regressed_guardrails": [],
     # DEC-4 gates the message line on the ARM COUNT: at two arms "leader:
     # treatment" only restates the verdict word beside it, so the line is EMPTY
     # and a `0.8.0` message is unchanged to the character

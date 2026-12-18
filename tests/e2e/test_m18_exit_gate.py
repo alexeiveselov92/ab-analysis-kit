@@ -395,6 +395,7 @@ CATALOG_ADDED = (
     "_ab_experiments[].external_id",  # 0.14.11; no capture declares it
     "_ab_experiments[].comparisons(json)[].desired_direction",
     "_ab_experiments[].comparisons(json)[].min_effect",
+    "dashboard_row.regressed_guardrails",  # 0.14.14; no capture regresses one
 )
 
 
@@ -410,6 +411,7 @@ def _expected_additions(name: str, experiment: ExperimentConfig) -> dict[str, An
         "_ab_experiments[0].readout_config_id": readout_config_id(experiment, PROJECT),
         "_ab_experiments[0].owner": None,
         "_ab_experiments[0].external_id": None,
+        "dashboard_row.regressed_guardrails": [],
     }
     for index in range(3):
         prefix = f"_ab_experiments[0].comparisons(json)[{index}]"
