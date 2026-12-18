@@ -13,6 +13,8 @@ number change).
 
 ## [Unreleased]
 
+## [0.14.14] - 2026-12-18
+
 ### Fixed
 
 - **An agent asked about an experiment by name could not find it, or explain
