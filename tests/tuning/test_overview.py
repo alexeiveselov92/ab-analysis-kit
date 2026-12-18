@@ -231,6 +231,7 @@ class TestGoldenRow:
             "rationale": list(headline.rationale),
             "caveats": [],
             "guardrail_regressed": False,
+            "regressed_guardrails": [],
             "last_end_ts": ms(datetime(2026, 1, 15)),
             "spark": [[ms(START + timedelta(days=d)), 0.1] for d in range(1, 15)],
             "verdicts": [
@@ -331,6 +332,7 @@ class TestGoldenRow:
             "rationale": [],
             "caveats": [],
             "guardrail_regressed": False,
+            "regressed_guardrails": [],
             "last_end_ts": None,
             "spark": [],
             "verdicts": [],
@@ -1468,6 +1470,8 @@ class TestRoundTwoRegressions:
         assert row["verdicts"][0]["guardrail_regressed"] is False
         assert row["verdicts"][1]["guardrail_regressed"] is True
         assert any("latency" in caveat for caveat in row["verdicts"][1]["caveats"])
+        # which safety metric, in which arm: the clean arm is not named
+        assert row["regressed_guardrails"] == [{"metric": "latency", "arm": "treat_b"}]
 
     def test_a_bucket_mean_that_overflows_is_nulled(self, monkeypatch):
         """Two finite effects near the float ceiling sum to ``inf``, which

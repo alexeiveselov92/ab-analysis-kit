@@ -52,6 +52,15 @@ function treatmentOf(row: ExperimentRow): string | null {
   return first ? first.pair.t : null;
 }
 
+/** The safety metrics that got worse and the arms they got worse in. Mirrored by
+ * `control.reads.web_state` (what an agent reads). */
+export function regressedWords(row: ExperimentRow): { what: string; where: string[] } {
+  const list = row.regressed_guardrails ?? [];
+  const metrics = [...new Set(list.map((r) => r.metric))];
+  const where = [...new Set(list.length ? list.map((r) => r.arm) : row.rollups.flatMap((r) => r.guardrail_regressed))];
+  return { what: metrics.length ? metrics.join(', ') : 'A safety metric', where };
+}
+
 export function mainTestType(entry: Entry): TestType {
   const main = entry.comparisons.find((c) => c.is_main_metric) ?? entry.comparisons[0];
   return main?.test_type ?? null;
@@ -107,9 +116,9 @@ export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.n
     };
   }
   if (row.guardrail_regressed) {
-    const safety = entry.comparisons.filter((c) => c.is_guardrail).map((c) => c.metric);
-    const where = [...new Set(row.rollups.flatMap((r) => r.guardrail_regressed))];
-    const what = safety.length ? [...new Set(safety)].join(', ') : 'A safety metric';
+    // Name the safety metrics that got worse, not every safety metric: the
+    // first build listed all four on icekingdom where one had dropped.
+    const { what, where } = regressedWords(row);
     return {
       ...base,
       arm,

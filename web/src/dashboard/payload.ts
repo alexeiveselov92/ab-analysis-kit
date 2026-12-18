@@ -136,6 +136,8 @@ export interface ExperimentRow {
   caveats: string[];
   /** ORed across every listed pair */
   guardrail_regressed: boolean;
+  /** which safety metric got worse in which arm (absent from an older server) */
+  regressed_guardrails?: Array<{ metric: string; arm: string }>;
   /** the cutoff every stat cell above is as of (the HEADLINE pair's latest
    * look, not the experiment's latest row) */
   last_end_ts: number | null;

@@ -68,14 +68,14 @@ workflows as prompts, for clients that list them.
 
 | Tool | Answers |
 |---|---|
-| `list_projects` | Which projects are served. Call it first. |
+| `list_projects` | Which projects are served. A project is the folder; people name its experiments and metrics, and with one project served `project` can be left out. A name passed as `project` that is an experiment or a metric is refused with what it is and how to pass it. |
 | `list_guides` | The abkit guides and workflows for the installed version: topic, one-line summary, size, section headings. No project needed. |
 | `get_guide` | One guide, or one section of it (`topic`, `section`). No project needed. |
 | `query_guides` | The guide sections that mention some words, best first. No project needed. |
 | `get_config_check` | Whether an experiment (or metric) YAML passes the file's own schema, before it is written. Level 1 only; `abk run --steps validate` checks it against the project. No project needed. |
-| `list_experiments` | One row per experiment: status, headline verdict, effect + CI + p at the effective alpha, SRM, lock. |
+| `list_experiments` | One row per experiment: status, headline verdict, effect + CI + p at the effective alpha, SRM, lock, which safety metrics got worse in which arm (`regressed_guardrails`), and `web` — what the web shows for it: the group (`label`: Needs a fix, To decide, Running, Upcoming, Finished), the headline `word`, `why`, and `notes` (a planned end passed while still `running`). |
 | `get_experiment` | The declaration: arms, control, declared pairs, window, cadence, comparisons. |
-| `get_readout` | Every declared pair's verdict, the per-metric rollup (the leader), guardrails, SRM. |
+| `get_readout` | Every declared pair's verdict, the per-metric rollup (the leader), guardrails, SRM, and the same `web` state as `list_experiments`. An experiment name in another case is found; a near miss is answered with the close names. |
 | `get_results_overview` | Every metric of one experiment at a glance: per comparison and control pair, the latest look (values, users, effect, interval), the family decision at that look, the main metric's verdict or a safety metric's `regressed`, how the level was corrected (scheme, raw and planned alpha, family size or divisor). The web's Results tab. |
 | `query_series` | One comparison's cumulative looks for one declared pair (≤500, newest kept). |
 | `get_calibration` | Whether each comparison is calibrated by an `abk validate` run at its alpha. |

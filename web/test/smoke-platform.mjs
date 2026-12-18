@@ -219,6 +219,34 @@ const RESULTS = {
     },
   ],
 };
+test('a safety metric that got worse is named, and the ones that held are not', async () => {
+  const comparisons = [
+    { metric: 'revenue', is_main_metric: true },
+    { metric: 'gross_usd', is_main_metric: false, is_guardrail: true },
+    { metric: 'coin_spend_gift', is_main_metric: false, is_guardrail: true },
+    { metric: 'retention_d7', is_main_metric: false, is_guardrail: true },
+  ];
+  const page = boot({
+    routes: {
+      'GET /projects/demo/board': makeDashboardPayload({
+        project: 'demo',
+        experiments: [makeBootEntry('ice', { comparisons, horizon_ts: Date.now() + 5 * 86400000 })],
+      }),
+      'GET /projects/demo/experiments/ice/row': makeRow('ice', {
+        verdict: 'INCONCLUSIVE',
+        guardrail_regressed: true,
+        regressed_guardrails: [{ metric: 'coin_spend_gift', arm: 'treatment' }],
+      }),
+    },
+  });
+  await until(() => row(page.mount, 'ice') && /got worse/.test(row(page.mount, 'ice').textContent), 3000);
+  const chipEl = [...row(page.mount, 'ice').querySelectorAll('[title],[data-tip]')].find((el) => /got worse/.test(el.textContent));
+  const text = `${chipEl.getAttribute('title') ?? ''} ${chipEl.getAttribute('data-tip') ?? ''}`;
+  assert.match(text, /coin_spend_gift got worse in treatment/);
+  assert.doesNotMatch(text, /gross_usd|retention_d7/);
+  assert.match(tab(page.mount, 'Need a fix').textContent, /1/);
+});
+
 const EXPERIMENT_ROUTES = {
   'GET /projects/demo/experiments/exp': DECL,
   'GET /projects/demo/experiments/exp/results': RESULTS,

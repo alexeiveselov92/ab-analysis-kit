@@ -90,8 +90,37 @@ class ProjectRegistry:
             )
         handle = self._by_name.get(name)
         if handle is None:
-            raise NotFoundError(f"unknown project {name!r} (known: {', '.join(self.names)})")
+            raise NotFoundError(self._unknown_project(name))
         return handle
+
+    def _unknown_project(self, name: str) -> str:
+        """The refusal for a project name nobody serves, naming what *name* IS.
+
+        People name experiments and metrics, almost never projects, and an agent
+        passes what it heard as `project`. "unknown project 'icekingdom'" sent a
+        real agent hunting through other tools until it gave up; the server knew
+        all along that icekingdom is an experiment of the one project it serves.
+        """
+        known = ", ".join(self.names)
+        omit = " (or leave `project` out)" if len(self._by_name) == 1 else ""
+        folded = name.casefold()
+        for project, handle in self._by_name.items():
+            for _path, experiment in handle.served_experiments():
+                if experiment.name.casefold() == folded:
+                    return (
+                        f"{name!r} is not a project: it is an experiment in project "
+                        f"{project!r}. Pass project={project!r}{omit} and "
+                        f"name={experiment.name!r} — get_readout, get_results_overview "
+                        "and get_experiment take it as `name`."
+                    )
+            for metric in getattr(handle, "metrics", {}) or {}:
+                if str(metric).casefold() == folded:
+                    return (
+                        f"{name!r} is not a project: it is a metric in project {project!r}. "
+                        f"Pass project={project!r}{omit} and name={str(metric)!r} to "
+                        "get_metric or query_metric_history."
+                    )
+        return f"unknown project {name!r} (known: {known}). A project holds experiments; pass an experiment's name as `name`."
 
     def list_projects(self) -> dict[str, Any]:
         """The agent-facing project list: what each project is and whether it has data."""

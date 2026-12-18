@@ -172,10 +172,7 @@ paths:
   exceptions, so an "is it an error" assertion cannot tell the mapping is
   there; the tests pin the redaction instead. `reads` turns a `PlanningError`
   into an `InvalidRequestError` naming the argument.
-- **A mutation probe needs a green baseline.** APP-3's first probe pass ran
-  over a test that was already failing, and reported every mutation "red" for
-  the wrong reason — two survived once the test was fixed. The probe script
-  now asserts the unmutated suite is green before mutating anything.
+- **A mutation probe needs a green baseline** (asserted before mutating).
 - **The SDK is imported only when a server is built**; `abk mcp` probes it
   BEFORE opening any project. Isolation is checked in a fresh interpreter
   (`tests/mcp/test_isolation.py`, with a positive control), and stdout
@@ -213,8 +210,7 @@ paths:
   guide's first paragraph says. Only `lifespan` passes untouched: a websocket
   is closed (1008) before any door. A TestClient cannot prove that (the MCP
   app closes an unknown websocket too), so `TestGateUnit` spies on the doors.
-- **`/health` names nothing**: `{status, version}` — no project names, no
-  mode flag (detectkit's leaked both).
+- **`/health` names nothing**: `{status, version}`.
 - **The hosted door is `build_server(..., door="hosted", policy=CallPolicy)`**
   — the same table and error path as stdio; the policy adds the timeout
   (`anyio.fail_after` + `to_thread.run_sync(abandon_on_cancel=True)` — without
@@ -590,12 +586,9 @@ paths:
   failed cohort source by its TYPE. The localhost dashboard and `abk run
   --report` keep both (their reader is the operator). A no-copy report spends
   the warehouse budget (`admit("report", who)`): it counts the live cohort.
-- **Smaller review fixes, each pinned:** a denied Stop is audited (`stop_job`
-  goes through `require`); a SUCCESS reply's warnings lose server paths too
-  (`proposals.strip_reply_paths`, for proposals and refresh — `redact_paths`
-  only rewrote refusals); the MCP instructions follow the door
-  (`instructions_for(writes)`: the write door no longer says "Nothing here
-  writes"); the budget key is case-folded like the roles.
+- **Smaller review fixes, each pinned:** a denied Stop is audited; success
+  warnings lose server paths (`proposals.strip_reply_paths`); the instructions
+  follow the door (`instructions_for(writes)`); the budget key is case-folded.
 - **`scripts/image-smoke/run.sh` is the image's live smoke** (PostgreSQL, a
   job run and a door run of one image, HTTP checks). It is a script, not a
   test, because it builds an image. `pg_isready` answers during initdb's
@@ -615,3 +608,14 @@ paths:
 - **The MCP instructions name the web only when there is one**
   (`instructions_for(writes, web_urls)`). Before this an agent on the company MCP
   told a person "abkit has no UI" — nothing it read said otherwise.
+
+### How an agent finds what a person names
+
+- **A wrong `project` says what the name IS** (`ProjectRegistry._unknown_project`:
+  an experiment or metric, and how to pass it) — an agent passed "icekingdom" as
+  `project` and gave up. `reads._experiment` matches case-blind and lists close names.
+- **`reads.web_state` is `format.ts` `judge` for agents** (same order, same words;
+  `WEB_GROUPS`), as `web` on `list_experiments` and `get_readout` (built by
+  `overview.verdict_cells`, same connection). Change both together.
+- **`row.regressed_guardrails` = `[{metric, arm}]`** (ship decisions). "Got worse"
+  names these, never the whole guardrail list.
