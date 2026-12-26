@@ -23,6 +23,8 @@ COPY CHANGELOG.md ./CHANGELOG.md
 COPY .claude/rules ./.claude/rules
 # Renderer core — the landing demo imports web/src/shared/chart.ts (workspace dep).
 COPY web/src ./web/src
+# The brand fonts brand.css self-hosts — the same files `abk serve` ships.
+COPY abkit/serve/assets/fonts ./abkit/serve/assets/fonts
 # Site sources (no node_modules / dist — keeps the layer slim and cacheable).
 COPY website/astro.config.mjs website/tsconfig.json ./website/
 COPY website/scripts ./website/scripts

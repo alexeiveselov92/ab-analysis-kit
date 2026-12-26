@@ -20,6 +20,55 @@
  */
 
 /* ============================================================================
+ * Fonts — self-hosted: a visit asks no third party for anything. The files are
+ * the ones `abk serve` ships (OFL, licence beside them); Vite fingerprints them
+ * into /_astro/. No 800: headings asking for it get the real 700.
+ * ==========================================================================*/
+
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../../abkit/serve/assets/fonts/schibsted-grotesk-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-weight: 500;
+  font-display: swap;
+  src: url('../../../abkit/serve/assets/fonts/schibsted-grotesk-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-weight: 600;
+  font-display: swap;
+  src: url('../../../abkit/serve/assets/fonts/schibsted-grotesk-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-weight: 700;
+  font-display: swap;
+  src: url('../../../abkit/serve/assets/fonts/schibsted-grotesk-700.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../../abkit/serve/assets/fonts/jetbrains-mono-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 500;
+  font-display: swap;
+  src: url('../../../abkit/serve/assets/fonts/jetbrains-mono-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 600;
+  font-display: swap;
+  src: url('../../../abkit/serve/assets/fonts/jetbrains-mono-600.woff2') format('woff2');
+}
+
+/* ============================================================================
  * Brand palette — the real Iris values (theme-independent)
  * ==========================================================================*/
 
@@ -67,7 +116,7 @@
   --db-mysql: #00758f;
   --db-clickhouse: #ffcc00; /* yellow tile, black text per legacy DbBadges */
 
-  /* ----- fonts (Google Fonts loaded by astro.config.mjs head; site chrome only) ----- */
+  /* ----- fonts (the @font-face block above) ----- */
   --sl-font: 'Schibsted Grotesk', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --sl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }

@@ -18,7 +18,7 @@ number change).
 ### Fixed
 
 - **An agent asked about an experiment by name could not find it, or explain
-  the web.** People name experiments ("what's wrong with icekingdom?"), and an
+  the web.** People name experiments ("what's wrong with winter_sale?"), and an
   agent passed the name as `project`: the server answered "unknown project" and
   the agent gave up. Now a name passed as `project` that is an experiment or a
   metric is refused with what it is and how to pass it; an experiment name in

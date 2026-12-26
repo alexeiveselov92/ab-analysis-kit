@@ -6,6 +6,8 @@
 // which composes the shared abkit-web canvas), and fill the readout scorecard.
 // Everything is client-side: the VPS only ever serves the static bundle.
 //
+// The core works in units of $100 (base order 0.5 = $50); format.ts prints dollars.
+//
 // DOM CONTRACT — a container `#abk-demo` holding:
 //   canvas   #abk-demo-canvas
 //   ranges   #abk-demo-effect   (true effect, thousandths: -40..40 → ∓0.040)
@@ -15,7 +17,7 @@
 //   buttons  #abk-demo-reseed  #abk-demo-replay
 //   outputs  #abk-demo-verdict (gets class abk-v-{win|lose|flat|inconclusive})
 //            #abk-demo-headline #abk-demo-ci #abk-demo-p #abk-demo-n
-//            #abk-demo-day #abk-demo-config
+//            #abk-demo-day #abk-demo-say (the plain-words readout)
 // Any missing element is tolerated (each write is a no-op), and the whole demo
 // no-ops if `#abk-demo` / the canvas is absent — so the script is safe to ship
 // site-wide even on pages without the block.
@@ -24,7 +26,8 @@ import { createDemoChart } from './chart';
 import { classifyVerdict, runCumulative } from './stats';
 import { generateExperiment } from './synth';
 import type { CumulativePoint, RunConfig, SynthOptions, Verdict } from './types';
-import { fmtP, fmtSigned, fmtVal } from '../../../../web/src/shared/chart';
+import { fmtP } from '../../../../web/src/shared/chart';
+import { money, signedMoney } from './format';
 
 const DAYS = 28;
 const HORIZON = 14;
@@ -33,9 +36,9 @@ const BASE_MEAN = 0.5;
 const CONFIG: RunConfig = {
   alpha: 0.05,
   horizonDay: HORIZON,
-  // Post-horizon, a null wider than this reads INCONCLUSIVE (still underpowered)
-  // rather than FLAT — ~2× a 0.010 practically-meaningful absolute effect.
-  flatCiLength: 0.02,
+  // Post-horizon, a null wider than this ($3.20 on a $50 order) reads
+  // INCONCLUSIVE (still too noisy) rather than FLAT.
+  flatCiLength: 0.032,
 };
 
 const VERDICT_LABEL: Record<Verdict, string> = {
@@ -45,6 +48,23 @@ const VERDICT_LABEL: Record<Verdict, string> = {
   inconclusive: 'INCONCLUSIVE',
 };
 
+/** The readout in one or two sentences. The second one is a fact about THIS
+ *  sample: the look before the planned end that pointed furthest the other way. */
+function say(latest: CumulativePoint, points: CumulativePoint[]): string {
+  if (latest.ed < CONFIG.horizonDay) return `Day ${latest.ed} of ${CONFIG.horizonDay}: too early to call.`;
+  const verdict = classifyVerdict(latest, CONFIG);
+  if (verdict === 'flat') return 'No difference worth acting on, and enough data to say so.';
+  if (verdict === 'inconclusive') return 'The range still holds both a gain and a loss. It needs more data.';
+  const up = verdict === 'win';
+  const wrong = points
+    .filter((p) => p.ed < CONFIG.horizonDay && (up ? p.effect < 0 : p.effect > 0))
+    .sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect))[0];
+  return (
+    (up ? 'The new checkout earns more. Ship it.' : 'The new checkout earns less. Roll it back.') +
+    (wrong ? ` On day ${wrong.ed} the same test read ${signedMoney(wrong.effect)}.` : '')
+  );
+}
+
 function init(): void {
   const root = document.getElementById('abk-demo');
   if (!root) return;
@@ -52,7 +72,10 @@ function init(): void {
   if (!canvas) return;
 
   const chart = createDemoChart(canvas);
-  let seed = 0x51a2b3;
+  // The first sample a visitor sees. Its first four days point the wrong way and
+  // it then settles near the true effect — what the block is there to show. "New
+  // sample" draws the next one, which can come out any way it likes.
+  let seed = 463;
 
   // ---- helpers ---------------------------------------------------------------
   const num = (id: string, fallback: number): number => {
@@ -82,23 +105,21 @@ function init(): void {
     el.className = `abk-demo-verdict abk-v-${v}`;
   };
 
-  const scorecard = (latest: CumulativePoint | undefined): void => {
+  const scorecard = (points: CumulativePoint[]): void => {
+    const latest = points[points.length - 1];
     if (!latest) return;
     setVerdict(classifyVerdict(latest, CONFIG));
-    out('abk-demo-headline', fmtSigned(latest.effect));
+    out('abk-demo-headline', signedMoney(latest.effect));
+    out('abk-demo-say', say(latest, points));
     out(
       'abk-demo-ci',
       latest.scored && latest.lo != null && latest.hi != null
-        ? `95% CI [${fmtVal(latest.lo)}, ${fmtVal(latest.hi)}]`
+        ? `95% CI ${signedMoney(latest.lo)} … ${signedMoney(latest.hi)}`
         : '95% CI —',
     );
-    out('abk-demo-p', latest.scored && latest.p != null ? `p ${fmtP(latest.p)}` : 'p —');
-    out('abk-demo-n', `${latest.n1.toLocaleString()} vs ${latest.n2.toLocaleString()}`);
-    out('abk-demo-day', `day ${latest.ed} / horizon ${CONFIG.horizonDay}`);
-  };
-
-  const echoConfig = (): void => {
-    out('abk-demo-config', `t-test · absolute · alpha=${CONFIG.alpha} · horizon=${CONFIG.horizonDay}d`);
+    out('abk-demo-p', latest.scored && latest.p != null ? fmtP(latest.p) : '—');
+    out('abk-demo-n', latest.n1.toLocaleString('en-US'));
+    out('abk-demo-day', String(latest.ed));
   };
 
   // ---- reveal (watch it converge) --------------------------------------------
@@ -113,7 +134,7 @@ function init(): void {
     if (n === 0) return;
     if (prefersReduced || n <= 2) {
       chart.render({ points, config: CONFIG });
-      scorecard(points[n - 1]);
+      scorecard(points);
       return;
     }
     const DUR = 1600;
@@ -125,7 +146,7 @@ function init(): void {
       const shown = points.slice(0, k);
       // fix the frame to the FULL series so the band visibly shrinks inside it
       chart.render({ points: shown, config: CONFIG, domainPoints: points });
-      scorecard(shown[shown.length - 1]);
+      scorecard(shown);
       if (tt < 1) revealRAF = requestAnimationFrame(step);
     };
     revealRAF = requestAnimationFrame(step);
@@ -137,14 +158,14 @@ function init(): void {
     cancelAnimationFrame(revealRAF);
     const points = compute();
     chart.render({ points, config: CONFIG });
-    scorecard(points[points.length - 1]);
+    scorecard(points);
   };
 
   // ---- wire controls ---------------------------------------------------------
   const ranges: Array<[string, string, (v: number) => string]> = [
-    ['abk-demo-effect', 'abk-demo-effect-val', (v) => fmtSigned(v / 1000)],
-    ['abk-demo-noise', 'abk-demo-noise-val', (v) => (v / 100).toFixed(2)],
-    ['abk-demo-traffic', 'abk-demo-traffic-val', (v) => `${Math.round(v)}/day`],
+    ['abk-demo-effect', 'abk-demo-effect-val', (v) => signedMoney(v / 1000)],
+    ['abk-demo-noise', 'abk-demo-noise-val', (v) => `±${money(v / 100, 0)}`],
+    ['abk-demo-traffic', 'abk-demo-traffic-val', (v) => `${Math.round(v)} a day`],
   ];
 
   let queued = false;
@@ -176,7 +197,6 @@ function init(): void {
     const el = root.querySelector<HTMLInputElement>(`#${id}`);
     if (el) out(valId, fmt(Number(el.value)));
   }
-  echoConfig();
   reveal(compute());
 }
 

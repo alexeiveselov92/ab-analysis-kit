@@ -39,6 +39,20 @@ cd website
 npm run dev      # runs sync-docs, then astro dev  → http://localhost:4321
 ```
 
+## The landing's pictures and numbers
+
+Nothing on the landing is drawn by hand. The screens, the terminal output and the figures in the
+sample conversation come from a synthetic shop run through the real engine and the real `abk serve`:
+
+```bash
+python website/scripts/demo_shop.py /tmp/shop --serve   # build it, run it, serve it on :47832
+python website/scripts/shoot_demo_shop.py               # retake public/shots/ (light, dark, phone)
+```
+
+After a retake, check the numbers quoted in `src/pages/index.astro`. `public/shots/web-list-*.jpg` is
+loaded by path from the repository README and from its copy on PyPI: never rename or remove it.
+`public/og.png` is the picture shown when somebody shares a link to the site.
+
 ## Build
 
 ```bash

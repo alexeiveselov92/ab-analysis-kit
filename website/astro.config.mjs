@@ -13,20 +13,6 @@ export default defineConfig({
       logo: { src: './src/assets/logomark.svg', alt: 'abkit' },
       favicon: '/favicon.svg',
       customCss: ['./src/styles/brand.css', './src/styles/landing.css'],
-      // Brand fonts (docs/design/brand-tokens.md: Schibsted Grotesk + JetBrains Mono).
-      // Inlined, not hoisted to a const, so Starlight's HeadConfig contextually narrows
-      // each `tag` string literal — a hoisted const widens `tag` to `string` (ts2322).
-      head: [
-        { tag: 'link', attrs: { rel: 'preconnect', href: 'https://fonts.googleapis.com' } },
-        { tag: 'link', attrs: { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: true } },
-        {
-          tag: 'link',
-          attrs: {
-            rel: 'stylesheet',
-            href: 'https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap',
-          },
-        },
-      ],
       // Brand uses dark terminal surfaces everywhere — keep code blocks dark on both themes.
       expressiveCode: {
         themes: ['github-dark'],

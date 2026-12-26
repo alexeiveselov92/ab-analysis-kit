@@ -15,7 +15,7 @@
 //   effect line = --iris (3px, round caps/joins) + end dot --iris r5, halo @18%
 //   CI band     = --iris fill @ 14% (the tightening IS the point — always drawn)
 //   zero line   = --zero-line, dashed 4 4
-//   horizon     = --win, dashed 3 4, labelled "horizon"
+//   horizon     = --win, dashed 3 4, labelled "planned end"
 //   grid/labels = --border / --grid gridlines, --subtle axis labels
 
 import {
@@ -31,11 +31,11 @@ import {
   plotRect,
   rgba,
   scoredRuns,
-  fmtSigned,
 } from '../../../../web/src/shared/chart';
+import { signedMoney } from './format';
 import type { CumulativePoint, RunConfig } from './types';
 
-const MARGINS: Margins = { l: 56, r: 20, t: 16, b: 28 };
+const MARGINS: Margins = { l: 44, r: 20, t: 16, b: 28 };
 const MONO = "'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace";
 
 // The signature-chart tokens (brand-tokens.md). Read from :root at runtime; the
@@ -122,7 +122,7 @@ function drawHorizon(
   g.setLineDash([]);
   g.fillStyle = color;
   g.font = `${10 * dpr}px ${MONO}`;
-  const label = 'horizon';
+  const label = 'planned end';
   const fitsRight = x + 6 * dpr + g.measureText(label).width <= r.right;
   g.textAlign = fitsRight ? 'left' : 'right';
   g.textBaseline = 'top';
@@ -155,7 +155,7 @@ function drawGrid(
     g.stroke();
     g.fillStyle = t('--subtle');
     g.textAlign = 'right';
-    g.fillText(vv === 0 ? '0' : fmtSigned(vv), (MARGINS.l - 8) * dpr, yy);
+    g.fillText(vv === 0 ? '0' : signedMoney(vv, vStep * 100 >= 1 ? 0 : 1), (MARGINS.l - 8) * dpr, yy);
   }
   // bottom ticks on whole days, as many as fit without touching (≥ 56 css px apart)
   g.textBaseline = 'top';

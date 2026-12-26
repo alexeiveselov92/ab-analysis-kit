@@ -1,6 +1,6 @@
 """`reads.web_state`: what the web shows for an experiment, in words an agent can read.
 
-A person quotes the web to an agent ("icekingdom says Needs a fix"); the MCP
+A person quotes the web to an agent ("winter_sale says Needs a fix"); the MCP
 replies carry the same group, word and reason. The checks mirror
 ``web/src/platform/format.ts`` ``judge``, whose order these cases pin.
 """

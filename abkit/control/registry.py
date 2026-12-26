@@ -97,9 +97,9 @@ class ProjectRegistry:
         """The refusal for a project name nobody serves, naming what *name* IS.
 
         People name experiments and metrics, almost never projects, and an agent
-        passes what it heard as `project`. "unknown project 'icekingdom'" sent a
+        passes what it heard as `project`. "unknown project 'winter_sale'" sent a
         real agent hunting through other tools until it gave up; the server knew
-        all along that icekingdom is an experiment of the one project it serves.
+        all along that winter_sale is an experiment of the one project it serves.
         """
         known = ", ".join(self.names)
         omit = " (or leave `project` out)" if len(self._by_name) == 1 else ""
