@@ -254,6 +254,9 @@ jobs:
       - name: Astro build (reds on a missing page source or broken link)
         run: npm run build --workspace website
 
+      - name: Every internal link lands somewhere
+        run: npm run check:links --workspace website
+
       - name: Landing demo stays in golden parity with the stats core
         # Hard gate: the TS landing demo re-implements the abkit compute path;
         # this asserts it reproduces the frozen Python golden within tolerance.

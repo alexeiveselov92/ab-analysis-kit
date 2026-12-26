@@ -29,8 +29,9 @@ import type { CumulativePoint, RunConfig, SynthOptions, Verdict } from './types'
 import { fmtP } from '../../../../web/src/shared/chart';
 import { money, signedMoney } from './format';
 
-const DAYS = 28;
-const HORIZON = 14;
+// The chart stops where the plan does: until that day the answer is "too early".
+const DAYS = 21;
+const HORIZON = 21;
 const BASE_MEAN = 0.5;
 
 const CONFIG: RunConfig = {
@@ -75,7 +76,7 @@ function init(): void {
   // The first sample a visitor sees. Its first four days point the wrong way and
   // it then settles near the true effect — what the block is there to show. "New
   // sample" draws the next one, which can come out any way it likes.
-  let seed = 463;
+  let seed = 2353;
 
   // ---- helpers ---------------------------------------------------------------
   const num = (id: string, fallback: number): number => {
@@ -90,7 +91,7 @@ function init(): void {
 
   const readSynth = (): SynthOptions => ({
     days: DAYS,
-    unitsPerArmPerDay: Math.round(num('abk-demo-traffic', 45)),
+    unitsPerArmPerDay: Math.round(num('abk-demo-traffic', 60)),
     baseMean: BASE_MEAN,
     trueEffect: num('abk-demo-effect', 20) / 1000,
     sigma: num('abk-demo-noise', 20) / 100,

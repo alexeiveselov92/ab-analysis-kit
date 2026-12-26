@@ -1,18 +1,16 @@
 # Overview
 
-**ab-analysis-kit** (import package `abkit`, CLI `abk`) is a Python library and
-command-line tool for **A/B experiment analysis**. It is **dbt-like**: your
-experiments and the reusable metrics they measure live as declarative YAML + SQL
-in a project directory, and you run them with one command. The statistical core
-is pure numpy (no pandas), and **ClickHouse, PostgreSQL and MySQL** are all
-first-class — only the connection and the SQL dialect of your metric queries
-differ between them.
+**abkit** analyzes A/B tests on the data in your own warehouse. You describe a
+test in YAML and its metrics in SQL; abkit computes the effect day by day, checks
+that the groups were split as planned, and gives one verdict: ship it, roll it
+back, no difference, or not yet.
 
-abkit is the sibling of [detectkit](https://dtk.pipelab.dev): the same design DNA
-(CLI-first, declarative config, self-contained reports, a chart-first tuning
-cockpit) with detectkit's anomaly-`detect` stage replaced by a statistical
-`compute` stage, and the primary entity flipped from *metric* to **experiment**
-(architecture.md).
+The verdict is the same wherever you read it: the command line, the web app for
+the team (`abk serve`), a report in one HTML file, your BI tool, or an AI agent.
+
+The package is `ab-analysis-kit`, the command is `abk`, the Python import is
+`abkit`. It works with **ClickHouse, PostgreSQL and MySQL**, and does not split
+users itself: it reads the assignment your feature flags or your code recorded.
 
 A directory becomes an abkit project when it contains an `abkit_project.yml`.
 Database connections live in `profiles.yml`, with secrets pulled from the
@@ -20,10 +18,9 @@ environment via `${ENV}` / `env_var(...)`. The `abk` CLI **exits non-zero on
 failure**, so it drops straight into an orchestrator (cron, Prefect) as the unit
 of automation.
 
-## The primary entity is the experiment
+## An experiment is one file
 
-Unlike a metrics tool, abkit's primary entity is the **experiment**. One
-experiment YAML declares:
+One experiment YAML declares:
 
 - its **cohort** — the assignment/exposure source (abkit reads it; it does not
   randomize for you),
@@ -34,8 +31,7 @@ experiment YAML declares:
   statistical **method**.
 
 Metrics are a shared library: a metric is its own YAML + SQL file (a
-one-row-per-unit query), and many experiments can reuse the same metric
-(declarative-config §2).
+one-row-per-unit query), and many experiments can reuse the same metric.
 
 > **One namespace, globally unique names.** An experiment name and a metric name
 > share a single namespace and are the **database key** — not the filename. An
@@ -58,7 +54,7 @@ my_project/
 
 ## The pipeline: load → compute → readout
 
-Every `abk run` executes three stages per experiment (architecture.md):
+Every `abk run` executes three stages per experiment:
 
 1. **load** — reads your assignment SQL and joins metric SQL against it live
    (the default — nothing is persisted; set `assignment.cohort_copy.enabled:
@@ -67,21 +63,18 @@ Every `abk run` executes three stages per experiment (architecture.md):
    window. Each metric query joins the cohort through the packaged assignment
    macro, so you never hand-roll the join: import it and select the exposed units,
    for example `{% import 'abkit_assignment.jinja' as ab %}` then join
-   `ab.exposed_units(...)`. One row per unit goes in; additive aggregates come out
-   (declarative-config §4).
+   `ab.exposed_units(...)`. One row per unit goes in; additive aggregates come out.
 
 2. **compute** — runs the configured statistical **method** at each planned
    cutoff, gates for **SRM** (sample-ratio mismatch), and writes one row per
    `(experiment, metric, variant-pair, method_config_id, end_ts)` to
    `_ab_results`. This is idempotent: cutoffs already computed are skipped via an
-   anti-join on `end_ts`, honoring the `data_lag` completeness watermark
-   (cumulative-intervals §2).
+   anti-join on `end_ts`, honoring the `data_lag` completeness watermark.
 
 3. **readout** — the WIN / LOSE / FLAT / INCONCLUSIVE decision, a function of
    `_ab_results` and the readout config, applying the two-tier alpha
-   correction, the read-time family and the SRM / horizon gates
-   (data-contract-and-reporting §5). The `readout` step writes it per look to
-   `_ab_readouts` + `_ab_rollups`, so any BI tool sees the decision itself, not
+   correction, the read-time family and the SRM / horizon gates. The `readout`
+   step writes it per look to `_ab_readouts` + `_ab_rollups`, so any BI tool sees the decision itself, not
    just the numbers (and each arm's units + the SRM per look go to
    `_ab_cohort_looks`, the launch-validation view, and the rules a verdict is
    decided under go to `_ab_experiments`); `abk run --report`, the `abk explore` cockpit and the
@@ -97,7 +90,7 @@ name; a comparison just names the one it wants. See
 
 The readout turns a cumulative effect and its confidence interval into one of
 four calls, driven by the experiment's **main metric** while guardrail metrics
-watch for regressions (data-contract-and-reporting §5):
+watch for regressions:
 
 | Verdict | Meaning |
 |---|---|
@@ -118,10 +111,10 @@ Reading the daily cumulative chart early and stopping ("peeking") inflates the
 false-positive rate, so by default the readout **withholds WIN/LOSE (and FLAT)
 before the horizon**. Peeking-safe, always-valid intervals are one opt-in toggle
 away — `sequential: {enabled: true}` on a sequential-eligible method — after
-which pre-horizon WIN/LOSE become legitimate (statistics-changes §4). See
+which pre-horizon WIN/LOSE become legitimate. See
 [sequential analysis](guides/sequential.md).
 
-## The cockpit-first workflow
+## The workflow
 
 The recommended way to work is hands-on and iterative:
 
@@ -135,14 +128,12 @@ The recommended way to work is hands-on and iterative:
    watch the cumulative effect and CI stabilization recompute live, with the A/A
    calibration status always visible. Only on an explicit **Apply** does it write
    the tuned config back into the experiment YAML (archiving the previous file
-   under `experiments/.history/`). This is the primary interface — prefer it
-   whenever you want to be in the loop. See [explore](guides/explore.md).
+   under `experiments/.history/`). See [explore](guides/explore.md).
 4. **`abk validate --select <experiment>`** answers "is this method actually
    calibrated on *my* data?" by running placebo **A/A** splits (label
    permutation) on the experiment's own cohort and reporting the empirical
    false-positive rate against α — both single-look and the honest
-   cumulative-peeking rate — plus power and coverage (aa-false-positive-matrix
-   §1). It is an audit, **not** a config lint. Its results light the explore
+   cumulative-peeking rate — plus power and coverage. It is an audit, **not** a config lint. Its results light the explore
    cockpit's calibration chip.
 5. **`abk plan --select <experiment>`** sizes an experiment **before** it runs —
    read-only required-N / achievable-MDE / achieved-power at the effective alpha.
@@ -155,12 +146,14 @@ The recommended way to work is hands-on and iterative:
    and takes no pipeline lock**: every verdict on the page is the readout's, and
    every job is a real `abk` subprocess doing the work in its own process. See
    [dashboard](guides/dashboard.md).
+7. **`abk serve`** is the web app for the whole team: every experiment with its
+   verdict in plain words, planning, and agent access, behind your own sign-in.
+   See [hosting](guides/serve.md).
 
 The full command surface is `init`, `run`, `explore`, `dashboard`
 (alias `ui`), `validate`, `plan`, `unlock`, `clean`, `verify-incremental`,
-`test-report`, `export`, `mcp` and `serve`
-(cli-and-dx §1). Two things that are easy to confuse: `abk run --steps validate`
-is the **config lint** (no database), while `abk validate` is the **A/A
+`test-report`, `export`, `mcp` and `serve`. Two things that are easy to
+confuse: `abk run --steps validate` is the **config lint** (no database), while `abk validate` is the **A/A
 false-positive matrix**.
 
 ## Where results land: the `_ab_*` tables
@@ -173,7 +166,7 @@ separate from the `data_database` your queries read. The one to know is
 **`_ab_results`** — the stable, documented **BI contract**: one row per
 cumulative cutoff carrying the effect, CI, p-value, per-arm stats, SRM flag, and
 horizon marker. Point Grafana / Lightdash / Metabase / Superset here; abkit owns
-the numbers (data-contract-and-reporting §2). The other tables
+the numbers. The other tables
 (`_ab_exposures`, `_ab_experiments`, `_ab_aa_runs`, `_ab_tasks`,
 `_ab_unit_state`) are covered in [visualizing results](guides/visualizing-results.md).
 

@@ -34,8 +34,9 @@ for (const el of document.querySelectorAll<HTMLInputElement>('.abk-demo-ctl inpu
 }
 
 // Commands: a click copies the full text, which can be longer than what is shown.
-for (const el of document.querySelectorAll<HTMLButtonElement>('.copy-cmd')) {
+for (const el of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
   const hint = el.querySelector<HTMLElement>('.copy-hint');
+  const label = hint?.textContent ?? 'Copy';
   let timer = 0;
   el.addEventListener('click', async () => {
     let text = 'Copied';
@@ -43,13 +44,13 @@ for (const el of document.querySelectorAll<HTMLButtonElement>('.copy-cmd')) {
       await navigator.clipboard.writeText(el.dataset.copy ?? '');
     } catch {
       text = 'Select it'; // no clipboard access: leave the command selected instead
-      const code = el.querySelector('code');
+      const code = el.querySelector('code') ?? el.closest('.term')?.querySelector('.term-body');
       if (code) getSelection()?.selectAllChildren(code);
     }
     if (hint) hint.textContent = text;
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
-      if (hint) hint.textContent = 'Copy';
+      if (hint) hint.textContent = label;
     }, 1800);
   });
 }

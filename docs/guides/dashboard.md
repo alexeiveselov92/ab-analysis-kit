@@ -124,7 +124,7 @@ knob you turned; this editor exists to let you write the config yourself.
 A save is **validate → archive → write**, in that order:
 
 1. **Validate**, both levels: the pydantic `ExperimentConfig` shape *and* the
-   level-2 matrix that `abk run --steps validate` runs (declarative-config §8) —
+   level-2 matrix that `abk run --steps validate` runs —
    reference integrity, the CUPED rules, the cadence/looks gates over the real
    grid, the no-DB SQL render smoke. Errors refuse the write; warnings ride back
    into the editor.

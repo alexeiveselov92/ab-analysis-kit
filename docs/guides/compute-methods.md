@@ -38,8 +38,7 @@ unknown param, a bad value, or a quarantined combination fails when you run
 ## Match the method to the metric shape
 
 A method declares which container family it consumes (`input_kind`), and it must
-match the metric's `type` or the config layer rejects the experiment
-(declarative-config §8):
+match the metric's `type` or the config layer rejects the experiment:
 
 | Metric `type` | `input_kind` | Method family |
 |---|---|---|
@@ -108,7 +107,7 @@ requires resampling.
 ## Parametric methods
 
 Closed-form estimators (normal / t approximation), golden-tested at relative
-`1e-9` against the captured legacy baseline (statistics-baseline §3).
+`1e-9` against the captured legacy baseline.
 
 | Param | Applies to | Default | Meaning |
 |---|---|---|---|
@@ -250,8 +249,7 @@ method: {name: t-test, params: {test_type: absolute, reference: student}}
 `cuped-t-test` reduces variance by regressing out a pre-experiment covariate.
 With `covariate_lookback` set, abkit re-renders **the same metric query** over the
 pre-period window (with the exposure filter dropped) and uses the pre-period value
-as the covariate — you write no additional SQL (declarative-config §3;
-statistics-changes §5).
+as the covariate — you write no additional SQL.
 
 The lookback is a **fixed whole-day window**: it must be a whole number of days
 and at least `1d` (`14d`, `28d`); a sub-day or fractional-day value is a config
@@ -262,7 +260,7 @@ result series (see identity below).
 ## Bootstrap methods
 
 Resampling estimators with a percentile CI and a sign-based p-value, reproduced
-verbatim from the legacy engine (statistics-baseline §4). Results are
+verbatim from the legacy engine. Results are
 **reproducible, not random** — see `seed` below.
 
 | Param | Default | Identity? | Meaning |
@@ -272,7 +270,7 @@ verbatim from the legacy engine (statistics-baseline §4). Results are
 | `stratify` | `false` | yes | resample within strata (needs a strata column on the metric) |
 | `weight_method` | `min` | yes | how per-stratum weights pool (`min` / `mean`); **not on Poisson** |
 | `stat` | `mean` | yes | statistic resampled: `mean` or `median` built in (Poisson is **mean-only**) |
-| `pvalue_kind` | `sign` | yes | `sign` = legacy `2·min(P(boot>0), P(boot<0))` (default); `plugin` = `(#extreme+1)/(n+1)` smoothing (statistics-changes §2) |
+| `pvalue_kind` | `sign` | yes | `sign` = legacy `2·min(P(boot>0), P(boot<0))` (default); `plugin` = `(#extreme+1)/(n+1)` smoothing |
 | `seed` | — | **no** | RNG seed — **identity-excluded** |
 | `max_block_bytes` | — | no | memory cap for the resample matrix; never changes results |
 
@@ -292,7 +290,7 @@ at α = 0.05. Its acceleration is driven by the largest user in either arm — t
 same user who pulled the estimate away from zero — so it pushes the interval
 further the same way. For small or skewed arms use `reference: student` on a mean
 method, `mann-whitney` for the typical user, and `abk validate` to measure the
-method on your own metric (statistics-changes §4.9).
+method on your own metric.
 
 ### Bootstrap results are deterministic
 
@@ -360,7 +358,7 @@ lift" under `relative` but "0.02 raw units" under `absolute`.
 
 Each result *series* in `_ab_results` is keyed by a `method_config_id`: a
 SHA-256 of the method `name` plus its **non-default identity params**, with
-`ALGORITHM_VERSION` appended only when greater than 1 (declarative-config §7):
+`ALGORITHM_VERSION` appended only when greater than 1:
 
 ```
 method_config_id = sha256( name + json_dumps_sorted(non-default identity params) + [ALGORITHM_VERSION] )
@@ -384,8 +382,7 @@ method_config_id = sha256( name + json_dumps_sorted(non-default identity params)
 ## Sequential (peeking-safe) eligibility
 
 The opt-in always-valid confidence sequence — enabled per experiment with
-`sequential: {enabled: true}` — makes early reads peeking-safe (statistics-changes
-§4; see [experiments](experiments.md)). It applies **only to parametric methods**,
+`sequential: {enabled: true}` — makes early reads peeking-safe (see [experiments](experiments.md)). It applies **only to parametric methods**,
 which have the symmetric normal CI the transform inverts. **Bootstrap methods are
 not sequential-eligible**: their percentile CIs are asymmetric, so enabling
 sequential leaves them fixed-horizon and the readout still withholds
@@ -404,7 +401,7 @@ confident-looking number that is not a standard error.
 
 Some legacy method/param combinations are known to be numerically broken. abkit
 **raises `QuarantinedMethodError` rather than returning a wrong number** — it never
-silently substitutes a different estimator (statistics-changes §3):
+silently substitutes a different estimator:
 
 - **`poisson-post-normed-bootstrap`** — the **whole method** is quarantined. The
   legacy class did no post-normalisation (it was a verbatim copy of

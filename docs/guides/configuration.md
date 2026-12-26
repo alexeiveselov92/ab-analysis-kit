@@ -103,8 +103,7 @@ the scaffolded example project (whose seed data never backfills) ships `true`.
 
 These are project-wide defaults; the corresponding fields on an experiment
 override them. Nothing in this block enters a method's `method_config_id`, so
-changing `alpha`, `correction`, or `power` never orphans a results series
-(declarative-config §7).
+changing `alpha`, `correction`, or `power` never orphans a results series.
 
 | Field | Meaning |
 |---|---|
@@ -112,7 +111,7 @@ changing `alpha`, `correction`, or `power` never orphans a results series
 | `test_type` | `relative` (percent lift) or `absolute` (raw difference) — the units the persisted `effect` and any `min_effect` live in. |
 | `correction` | Multiple-testing correction across a comparison family: `bonferroni` (the compute-time two-tier scheme), `benjamini_hochberg` (read-time FDR), `holm` (read-time FWER), or `none`. See [below](#correction). |
 | `power` | Target power for MDE reporting and `abk plan` sizing. Must be in `(0,1)`. |
-| `aa_fpr_budget` | Tuning-only band for the `abk validate` matrix: a fraction in `(0,1]`; a cell whose measured false-positive rate exceeds it colours red. A per-metric `aa_fpr_budget` overrides it (declarative-config §8). Never touches the pipeline math. |
+| `aa_fpr_budget` | Tuning-only band for the `abk validate` matrix: a fraction in `(0,1]`; a cell whose measured false-positive rate exceeds it colours red. A per-metric `aa_fpr_budget` overrides it. Never touches the pipeline math. |
 
 **Why the effective alpha isn't the alpha you set.** With `correction:
 bonferroni`, abkit applies the legacy two-tier scheme keyed off each comparison's
@@ -120,8 +119,7 @@ bonferroni`, abkit applies the legacy two-tier scheme keyed off each comparison'
 of comparisons the experiment **declares** — `C(variants, 2)` by default, or
 `variants − 1` under the experiment's `contrasts: vs_control`, see
 [Experiments](experiments.md#alpha-and-multiple-testing-correction)), and
-secondary metrics split a stricter `alpha / (C × n_secondary)` budget
-(declarative-config §6). Do not compute this
+secondary metrics split a stricter `alpha / (C × n_secondary)` budget. Do not compute this
 by hand — `abk run`, `abk validate`, `abk plan`, and the HTML report all **echo**
 the effective per-comparison alpha and the `C × metrics` divisor, and all four use
 the same resolver so an A/A cell calibrated for a metric matches what the pipeline
@@ -167,7 +165,7 @@ Switching schemes is opt-in and moves no number until you switch.
 ### The `limits` block (cadence & small-sample gates)
 
 An experiment's `cadence` enumerates the cumulative cutoffs ("looks") over the
-window. These gates bound that (declarative-config §8, cumulative-intervals §6):
+window. These gates bound that:
 
 - `max_looks` — the single **hard** gate. A plan that would produce more looks
   than this is a config error at validate time. (There is deliberately no
@@ -313,7 +311,7 @@ shared namespace**. Files are discovered recursively under the
 subdirectory (where `abk explore` archives pre-tune versions) is always excluded.
 Every name must be **globally unique across the whole project** — names are
 database keys, and the validator rejects a duplicate, including an experiment and
-a metric that share a name (declarative-config §8).
+a metric that share a name.
 
 Audiences (planning only — see [Pre-launch planning](plan.md#audiences--who-the-change-reaches))
 are discovered the same way under `paths.audiences`, in a namespace of their own.
@@ -346,8 +344,7 @@ and schedule `abk run --select tag:actual`. The scaffolded example is tagged
 Every config change should round-trip through the validator before you touch the
 warehouse. `abk run --steps validate` runs the full parse, cross-reference
 resolution, method-param checks, cadence/looks gates, and a StrictUndefined SQL
-render smoke-test **without connecting to any database** — safe to run in CI
-(declarative-config §8):
+render smoke-test **without connecting to any database** — safe to run in CI:
 
 ```bash
 abk run --steps validate                # config-lint only, no DB

@@ -1,6 +1,6 @@
-// The product screens: a tab list (arrow keys move, as in any tab list).
-const root = document.getElementById('screens');
-if (root) {
+// The page's tab lists: the product screens, and a test beside its metric
+// (arrow keys move, as in any tab list).
+for (const root of document.querySelectorAll<HTMLElement>('[data-tabs]')) {
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   const pick = (tab: HTMLButtonElement, focus = false): void => {
     for (const t of tabs) {

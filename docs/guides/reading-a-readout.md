@@ -11,7 +11,7 @@ You see readouts in five places, all built from the same numbers — one
 about the same experiment:
 
 - **`abk run --report`** — a self-contained HTML file per experiment, shareable
-  with stakeholders (`data-contract-and-reporting.md §5.2`).
+  with stakeholders.
 - **[`abk explore`](explore.md)** — the live cockpit, where the same verdict rides
   over the stabilization chart.
 - **[`abk dashboard`](dashboard.md)** — one row per experiment, headline first.
@@ -21,15 +21,13 @@ about the same experiment:
 One thing to know up front: **the verdict is computed at read time, never stored.**
 Every time a report renders, `abkit/pipeline/readout.py` re-evaluates the verdict
 from the persisted result rows. The warehouse holds the *numbers* (effect, CI,
-p-value, flags); the *decision* is derived fresh (`data-contract-and-reporting.md
-§1`, D5(f)). Change the correction scheme or the min-effect and re-render, and the
+p-value, flags); the *decision* is derived fresh. Change the correction scheme or the min-effect and re-render, and the
 verdict updates without recomputing anything.
 
 ## The verdict
 
 Each readout carries **one verdict per (main metric × DECLARED arm pair)** — there
-is no invented scalar that aggregates *metrics*
-(`data-contract-and-reporting.md §1`). A three-arm experiment with one main metric
+is no invented scalar that aggregates *metrics*. A three-arm experiment with one main metric
 produces three verdicts under the default `contrasts: all_pairs`: the two ship
 decisions control-vs-B and control-vs-C, plus B-vs-C, which is **evidence about two
 treatments and not a ship decision** — see [Multi-arm: who won?](#multi-arm-who-won)
@@ -120,7 +118,7 @@ At the latest cutoff the readout shows three linked numbers:
 - **`pvalue`** — the two-sided p-value for "no difference".
 
 These three say the same thing three ways. **The CI excludes zero ⇔ `pvalue <
-alpha` ⇔ `reject = 1`** (`data-contract-and-reporting.md §1`). When the band clears
+alpha` ⇔ `reject = 1`**. When the band clears
 zero, the sign of `effect` tells you who won; when it straddles zero, you have no
 significant difference *at this look*.
 
@@ -133,8 +131,7 @@ inside a tightening interval.
 ## p vs the row's effective alpha
 
 The `alpha` on a result row is the **effective, post-correction** per-comparison
-significance level — not necessarily the `alpha: 0.05` you wrote in YAML
-(`data-contract-and-reporting.md §2`). Two corrections reshape it:
+significance level — not necessarily the `alpha: 0.05` you wrote in YAML. Two corrections reshape it:
 
 - **Two-tier Bonferroni** splits the budget by role: main metrics and secondary
   metrics land at **different** effective alphas, so watching several metrics
@@ -170,8 +167,7 @@ and **every effect is untrustworthy** — a 52/48 split when you expected 50/50 
 you're comparing non-comparable populations, and no amount of significance rescues
 that.
 
-SRM is a **hard, blocking, non-dropping gate** (`data-contract-and-reporting.md
-§1, §6`):
+SRM is a **hard, blocking, non-dropping gate**:
 
 - On failure the rows are still written, but with **`srm_flag`** set and
   **`decision_blocked`** set. Data is never silently dropped.
@@ -188,8 +184,7 @@ exception: it has the gate but not the cohort counts.)
 
 The gate is a **chi-square** test at daily-and-coarser cadence, and switches to the
 **anytime-valid sequential multinomial** test below `1d` cadence (Lindon & Malek) —
-checking χ² at every sub-day look would itself be peeking on the gate
-(`data-contract-and-reporting.md §6`). The readout names whichever gate produced
+checking χ² at every sub-day look would itself be peeking on the gate. The readout names whichever gate produced
 the flag so the chip reads correctly.
 
 Because a broken assignment poisons everything, the SRM chip in the report is
@@ -224,7 +219,7 @@ A single significant look is not a win. abkit demands that significance be
 **persistent** before it calls a verdict — this is what defends you against the
 false positives that daily peeking would otherwise manufacture.
 
-**Stabilization** (`data-contract-and-reporting.md §1, §4`; `readout.py` step 4):
+**Stabilization** (`readout.py` step 4):
 over the trailing `readout.stabilization_days` window (default **7** elapsed-days,
 one weekly cycle), *every* informative cutoff must agree — all excluding zero with
 one consistent sign (→ WIN/LOSE), or all including zero (→ candidate FLAT). If the
@@ -234,7 +229,7 @@ sign flips, or the CI crosses zero at some cutoffs and not others, the verdict i
 itself INCONCLUSIVE. Stabilization is judged strictly over **elapsed time**, never
 look count — otherwise an hourly grid would "stabilize" in six hours.
 
-**The horizon** (`data-contract-and-reporting.md §4`; `readout.py` step 2): the
+**The horizon** (`readout.py` step 2): the
 default confidence intervals are **fixed-horizon** — mathematically valid only *at*
 the planned `horizon_ts`. Reading them early and stopping is peeking, which inflates
 your real error rate. So under the default (`ci_kind = "fixed"`), the readout
@@ -256,7 +251,7 @@ FLAT is the one verdict you can only earn deliberately. To distinguish "genuinel
 no effect" from "we couldn't have detected one", the readout requires **both** the
 CI to include zero across the stabilization window **and** the pair MDE (minimum
 detectable effect) to have dropped to or below the comparison's configured
-**`min_effect`** (`data-contract-and-reporting.md §1`; `readout.py` step 5):
+**`min_effect`** (`readout.py` step 5):
 
 - **No `min_effect` configured** ⇒ FLAT is unreachable; the verdict is
   INCONCLUSIVE with "cannot distinguish flat from underpowered". Set

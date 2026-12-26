@@ -3,16 +3,16 @@
 Get from an empty directory to a real A/B readout in about five minutes. `abk
 init` scaffolds a project with a **fully runnable example** — a synthetic seed
 dataset, an example experiment, and two example metrics — so `abk run` produces
-real numbers on a fresh machine instead of a placeholder-table error
-(cli-and-dx §6).
+real numbers on a fresh machine instead of a placeholder-table error.
 
 This page assumes ClickHouse (the default backend), because the scaffolded seed
 dataset ships as ClickHouse SQL. If you already have your own warehouse, the
 same three steps apply once you point `profiles.yml` at your data — see
 [databases](../guides/databases.md) and [configuration](../guides/configuration.md).
 
-> **Prerequisites:** Python ≥ 3.10 and abkit installed (`pip install
-> ab-analysis-kit`). See [installation](installation.md).
+> **Prerequisites:** Python ≥ 3.10, a ClickHouse you can write to, and abkit with
+> its ClickHouse driver: `pip install "ab-analysis-kit[clickhouse]"`. See
+> [installation](installation.md).
 
 ## 1. Scaffold a project
 
@@ -24,8 +24,7 @@ cd my_ab_project
 `abk init <name>` creates a new directory (it refuses to overwrite an existing
 one) and writes a complete, valid project. Every scaffolded config file is
 round-tripped through abkit's real config models and the level-2 validator
-before `init` reports success, so the example cannot drift from the code
-(declarative-config §5).
+before `init` reports success, so the example cannot drift from the code.
 
 ```
 my_ab_project/
@@ -61,7 +60,7 @@ somewhere other than the current directory with `--target-dir DIR`.
   two-tier Bonferroni budget).
 - **`example_arpu`** — revenue per user, a `sample` metric scored with
   `cuped-t-test` (variance-reduced against a pre-period covariate via the
-  `covariate_lookback` method param — declarative-config §3).
+  `covariate_lookback` method param).
 
 The window is pinned in the past (`start_ts: 2024-07-01`, `horizon_ts:
 2024-07-15` — the horizon is the exclusive right edge, so this covers July
@@ -110,8 +109,7 @@ persist`, streaming a stage line per step (`VALIDATE → PLAN → LOAD → SRM �
 COMPUTE → RESULT`). It always lints the config first, then echoes the
 **effective per-comparison alphas** — the two-tier Bonferroni scheme resolves
 the main metric and the secondary metrics to different budgets, and the run
-prints exactly what it applied so you never compute alpha by hand
-(declarative-config §6).
+prints exactly what it applied so you never compute alpha by hand.
 
 Results are written to `_ab_results` in your internal database (for the
 scaffolded ClickHouse `dev` profile, `abkit_internal._ab_results`) — the
@@ -156,7 +154,7 @@ pipeline finishes:
 abk run --select example_signup_test --report
 ```
 
-`--report` is tri-state (cli-and-dx §1):
+`--report` is tri-state:
 
 - bare `--report` → writes `reports/<experiment>.html` under the project root;
 - `--report <dir>/` → writes `<dir>/<experiment>.html`;

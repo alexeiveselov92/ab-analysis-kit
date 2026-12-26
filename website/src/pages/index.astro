@@ -6,6 +6,11 @@
 import '../styles/brand.css';
 import '../styles/landing.css';
 
+// Preloaded, so the headline does not change shape after the first paint.
+import font400 from '../../../abkit/serve/assets/fonts/schibsted-grotesk-400.woff2?url';
+import font600 from '../../../abkit/serve/assets/fonts/schibsted-grotesk-600.woff2?url';
+import font700 from '../../../abkit/serve/assets/fonts/schibsted-grotesk-700.woff2?url';
+
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { compact, githubStars, pypiInstalls } from '../scripts/project-stats';
@@ -51,9 +56,40 @@ const declareLines = [
   '    <span class="tk-k">is_guardrail</span>: <span class="tk-n">true</span>      <span class="tk-c"># must not get worse</span>',
   '    <span class="tk-k">desired_direction</span>: <span class="tk-s">decrease</span>',
   '    <span class="tk-k">method</span>: {<span class="tk-k">name</span>: <span class="tk-s">t-test</span>}',
-  '  <span class="tk-c"># … revenue_per_user and sessions_per_user the same way</span>',
+  '  <span class="tk-c"># … two more metrics, the same way</span>',
 ];
 const declareHtml = declareLines.map((l) => `<div class="ln">${l || '&nbsp;'}</div>`).join('');
+
+// ---- its main metric, from the same shop (description and tags left out) ----
+const metricLines = [
+  '<span class="tk-k">name</span>: <span class="tk-s">checkout_conversion</span>',
+  '<span class="tk-k">type</span>: <span class="tk-s">fraction</span>',
+  '<span class="tk-k">columns</span>:',
+  '  <span class="tk-k">variant</span>: <span class="tk-s">variant</span>',
+  '  <span class="tk-k">count</span>: <span class="tk-s">orders</span>',
+  '  <span class="tk-k">nobs</span>: <span class="tk-s">visitors</span>',
+  '',
+  '<span class="tk-k">query</span>: |',
+  "  {% import 'abkit_assignment.jinja' as ab %}",
+  '  <span class="tk-k">SELECT</span>',
+  '    {{ ab.variant_col() }} <span class="tk-k">AS</span> variant,',
+  '    user_id,',
+  '    sum(orders)   <span class="tk-k">AS</span> orders,',
+  '    sum(visitors) <span class="tk-k">AS</span> visitors',
+  '  <span class="tk-k">FROM</span> {{ data_database }}.checkouts',
+  '  <span class="tk-c">-- who is in the test, and since when</span>',
+  '  {{ ab.exposed_units() }}',
+  '  <span class="tk-k">GROUP BY</span> variant, user_id',
+];
+const metricHtml = metricLines.map((l) => `<div class="ln">${l || '&nbsp;'}</div>`).join('');
+
+// ---- docs/getting-started/quickstart.md, as four commands ----
+const startSteps = [
+  'pip install "ab-analysis-kit[clickhouse]"',
+  'abk init demo && cd demo',
+  'clickhouse-client --multiquery < seed/seed_dataset.clickhouse.sql',
+  'abk run --select example_signup_test --report',
+];
 
 // ---- a real `abk run` of the demo shop (trimmed to one experiment) ----
 const cliLines = [
@@ -163,6 +199,9 @@ const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" as="font" type="font/woff2" href={font700} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={font400} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={font600} crossorigin />
     <link rel="canonical" href="https://abkit.pipelab.dev/" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
@@ -188,6 +227,7 @@ const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
     </script>
   </head>
   <body class="landing">
+    <a class="skip" href="#main">Skip to the content</a>
     <!-- ===== header ===== -->
     <header class="site-header">
       <nav class="wrap nav">
@@ -201,8 +241,8 @@ const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
           </svg>
           <span>abkit</span>
         </a>
-        <input type="checkbox" id="nav-toggle" class="nav-toggle" hidden />
-        <label for="nav-toggle" class="hamburger" aria-label="Toggle navigation">
+        <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="Menu" />
+        <label for="nav-toggle" class="hamburger" aria-hidden="true">
           <span></span><span></span><span></span>
         </label>
         <div class="nav-panel">
@@ -227,6 +267,7 @@ const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
     </header>
 
     <!-- ===== hero ===== -->
+    <main id="main">
     <section class="wrap hero">
       <div class="hero-copy">
         <a class="badge" href="/changelog/"><span class="dot"></span>v{version}<span class="badge-arrow">What’s new →</span></a>
@@ -287,6 +328,11 @@ const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
             <div class="hd-stat"><div class="hd-stat-k">orders per group</div><div class="hd-stat-v" id="abk-demo-n">—</div></div>
             <div class="hd-stat"><div class="hd-stat-k">p-value</div><div class="hd-stat-v" id="abk-demo-p">—</div></div>
           </div>
+          <div class="hd-try">
+            <p>Change the test, see the answer</p>
+            <button type="button" class="abk-demo-btn" id="abk-demo-replay">Replay</button>
+            <button type="button" class="abk-demo-btn" id="abk-demo-reseed">New sample</button>
+          </div>
           <div class="abk-demo-controls">
             <label class="abk-demo-ctl">
               <span class="abk-demo-ctl-row"><span>True difference</span><span class="abk-demo-ctl-val" id="abk-demo-effect-val">+$2.00</span></span>
@@ -297,13 +343,9 @@ const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
               <input type="range" id="abk-demo-noise" min="10" max="40" value="20" step="1" aria-label="How much orders vary" />
             </label>
             <label class="abk-demo-ctl">
-              <span class="abk-demo-ctl-row"><span>Orders per group</span><span class="abk-demo-ctl-val" id="abk-demo-traffic-val">45 a day</span></span>
-              <input type="range" id="abk-demo-traffic" min="20" max="80" value="45" step="1" aria-label="Orders per group per day" />
+              <span class="abk-demo-ctl-row"><span>Orders per group</span><span class="abk-demo-ctl-val" id="abk-demo-traffic-val">60 a day</span></span>
+              <input type="range" id="abk-demo-traffic" min="20" max="100" value="60" step="1" aria-label="Orders per group per day" />
             </label>
-          </div>
-          <div class="abk-demo-actions">
-            <button type="button" class="abk-demo-btn" id="abk-demo-replay">Replay</button>
-            <button type="button" class="abk-demo-btn" id="abk-demo-reseed">New sample</button>
           </div>
         </div>
       </div>
@@ -349,7 +391,7 @@ const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
             the statistics are one click away.
           </p>
         </div>
-        <div class="screens" id="screens">
+        <div class="screens" data-tabs>
           <div class="screen-tabs" role="tablist" aria-label="Screens of the web app">
             {
               screens.map((x, i) => (
@@ -458,18 +500,28 @@ const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
         <div class="section-head">
           <h2>A test is one file in your repository</h2>
           <p class="sub">
-            Metrics are written once and shared by every test. Changes go through review like any
-            other code, and <code>abk run</code> does the rest by hand, from cron or from Prefect.
+            A metric is one SQL query, written once and shared by every test. Changes go through
+            review like any other code. Run <code>abk run</code> by hand, from cron or from Prefect.
           </p>
         </div>
         <div class="code-pair">
-          <div class="term">
-            <div class="term-bar"><span class="term-file">experiments/checkout_one_page.yml</span></div>
-            <div class="term-body code" set:html={declareHtml}></div>
+          <div class="term" data-tabs>
+            <div class="term-bar term-tabs" role="tablist" aria-label="Files of the test">
+              <button type="button" role="tab" id="tab-file-test" aria-controls="file-test" aria-selected="true" tabindex="0">The test</button>
+              <button type="button" role="tab" id="tab-file-metric" aria-controls="file-metric" aria-selected="false" tabindex="-1">Its metric</button>
+            </div>
+            <div role="tabpanel" id="file-test" aria-labelledby="tab-file-test">
+              <p class="term-path">experiments/checkout_one_page.yml</p>
+              <div class="term-body code" set:html={declareHtml}></div>
+            </div>
+            <div role="tabpanel" id="file-metric" aria-labelledby="tab-file-metric" hidden>
+              <p class="term-path">metrics/checkout_conversion.yml</p>
+              <div class="term-body code" set:html={metricHtml}></div>
+            </div>
           </div>
           <div class="term">
             <div class="term-bar"><span class="term-file">Terminal</span></div>
-            <div class="term-body" set:html={cliHtml}></div>
+            <div class="term-body code" set:html={cliHtml}></div>
           </div>
         </div>
       </div>
@@ -557,18 +609,29 @@ const aaPct = (v: number) => `${(v * 100).toFixed(1)}%`;
       <div class="cta-band">
         <div class="grid-bg" aria-hidden="true"></div>
         <div class="cta-copy">
-          <h2>Try it on one test.</h2>
+          <h2>Try it on an example test</h2>
           <p>
-            <code>abk init</code> writes an example project with its own data. Load it into ClickHouse and
-            read your first verdict in about five minutes.
+            Four commands take you from nothing to a report with a verdict. The example brings its own
+            data and expects a ClickHouse on localhost; any other address goes in <code>profiles.yml</code>.
           </p>
+          <div class="cta-actions">
+            <a class="pip" href="/getting-started/quickstart/">Open the quickstart</a>
+            <a class="cta-ghost" href={docsHref}>Read the docs</a>
+          </div>
         </div>
-        <div class="cta-actions">
-          <a class="pip" href="/getting-started/quickstart/">Open the quickstart</a>
-          <a class="cta-ghost" href={docsHref}>Read the docs</a>
+        <div class="term cta-term">
+          <div class="term-bar">
+            <span class="term-file">Terminal</span>
+            <button type="button" class="term-copy" data-copy={startSteps.join('\n')}><span class="copy-hint" aria-live="polite">Copy all</span></button>
+          </div>
+          <ol class="term-body cta-steps">
+            {startSteps.map((c) => (<li><code>{c.split(' ').map((w, i) => (<Fragment>{i > 0 && ' '}<span>{w}</span></Fragment>))}</code></li>))}
+          </ol>
         </div>
       </div>
     </section>
+
+    </main>
 
     <footer class="wrap footer">
       <div class="footer-grid">
