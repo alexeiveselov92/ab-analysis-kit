@@ -9,7 +9,7 @@ This server answers in abkit's own terms (experiments, verdicts, the cumulative
 series, A/A calibration, planning) and serves the abkit guides for the installed
 version, so they always match the `abk` you run.
 
-How people ask: they name an EXPERIMENT ("what's wrong with icekingdom?") or a
+How people ask: they name an EXPERIMENT ("what's wrong with winter_sale?") or a
 metric, and quote the web ("it says Needs a fix"). A project is only the folder
 that holds them — most servers serve one, and then `project` can be left out.
 Never pass an experiment's name as `project`.

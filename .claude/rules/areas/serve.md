@@ -612,7 +612,7 @@ paths:
 ### How an agent finds what a person names
 
 - **A wrong `project` says what the name IS** (`ProjectRegistry._unknown_project`:
-  an experiment or metric, and how to pass it) — an agent passed "icekingdom" as
+  an experiment or metric, and how to pass it) — an agent passed "winter_sale" as
   `project` and gave up. `reads._experiment` matches case-blind and lists close names.
 - **`reads.web_state` is `format.ts` `judge` for agents** (same order, same words;
   `WEB_GROUPS`), as `web` on `list_experiments` and `get_readout` (built by

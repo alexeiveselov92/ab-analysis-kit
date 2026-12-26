@@ -117,7 +117,7 @@ export function judge(entry: Entry, row: ExperimentRow | undefined, now = Date.n
   }
   if (row.guardrail_regressed) {
     // Name the safety metrics that got worse, not every safety metric: the
-    // first build listed all four on icekingdom where one had dropped.
+    // first build listed all four on winter_sale where one had dropped.
     const { what, where } = regressedWords(row);
     return {
       ...base,

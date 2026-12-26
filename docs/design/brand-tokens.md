@@ -19,12 +19,13 @@ Tagline: *"Call it once it stabilizes."*
 
 | Role | Family | Weights | Source |
 |---|---|---|---|
-| UI · headings · body | **Schibsted Grotesk** (`system-ui, sans-serif` fallback) | 400 / 500 / 600 / 700 / 800 | Google Fonts |
-| Stats · code · CLI · numeric | **JetBrains Mono** (`monospace` fallback) | 400 / 500 / 600 / 700 | Google Fonts |
+| UI · headings · body | **Schibsted Grotesk** (`system-ui, sans-serif` fallback) | 400 / 500 / 600 / 700 | self-hosted |
+| Stats · code · CLI · numeric | **JetBrains Mono** (`monospace` fallback) | 400 / 500 / 600 | self-hosted |
 
-Google Fonts URL (site chrome only — the self-contained bundles must **self-host or fall
-back**, never fetch an external host):
-`https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap`
+Both families are self-hosted everywhere (OFL): the files live in `abkit/serve/assets/fonts/`, the
+hosted web serves them, the site bundles the same ones (`website/src/styles/brand.css`), and a saved
+report carries them inside. No surface fetches a font from an external host. 800 and mono 700 are not
+shipped: text asking for them gets 700 and 600.
 
 ## Palette — light (default)
 

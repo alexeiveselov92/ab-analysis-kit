@@ -1,4 +1,4 @@
-// The landing's chrome: the theme toggle and the GitHub star count.
+// The landing's chrome: the theme toggle, the demo's sliders, the copy buttons.
 //
 // The theme is the docs' own (Starlight's `starlight-theme` key), so a switch
 // here is the switch on every docs page too. The head script sets it before
@@ -21,30 +21,6 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
   setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 });
 
-// Stars: one unauthenticated GitHub call per tab session (60/hour per IP is
-// plenty), cached in sessionStorage; on any failure the count simply stays hidden.
-const stars = document.getElementById('gh-stars');
-if (stars) {
-  const CACHE = 'abk-gh-stars';
-  const show = (n: number): void => {
-    stars.textContent = n >= 1000 ? `★ ${(n / 1000).toFixed(1)}k` : `★ ${n}`;
-    stars.hidden = false;
-  };
-  const cached = Number(sessionStorage.getItem(CACHE));
-  if (cached > 0) show(cached);
-  else
-    fetch('https://api.github.com/repos/alexeiveselov92/ab-analysis-kit', { headers: { Accept: 'application/vnd.github+json' } })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { stargazers_count?: number } | null) => {
-        const n = j?.stargazers_count;
-        if (typeof n === 'number' && n > 0) {
-          sessionStorage.setItem(CACHE, String(n));
-          show(n);
-        }
-      })
-      .catch(() => undefined);
-}
-
 // The demo sliders are drawn (see landing.css): WebKit has no progress pseudo,
 // so the filled part of the track is a gradient sized by --fill.
 for (const el of document.querySelectorAll<HTMLInputElement>('.abk-demo-ctl input[type="range"]')) {
@@ -55,4 +31,25 @@ for (const el of document.querySelectorAll<HTMLInputElement>('.abk-demo-ctl inpu
   };
   paint();
   el.addEventListener('input', paint);
+}
+
+// Commands: a click copies the full text, which can be longer than what is shown.
+for (const el of document.querySelectorAll<HTMLButtonElement>('.copy-cmd')) {
+  const hint = el.querySelector<HTMLElement>('.copy-hint');
+  let timer = 0;
+  el.addEventListener('click', async () => {
+    let text = 'Copied';
+    try {
+      await navigator.clipboard.writeText(el.dataset.copy ?? '');
+    } catch {
+      text = 'Select it'; // no clipboard access: leave the command selected instead
+      const code = el.querySelector('code');
+      if (code) getSelection()?.selectAllChildren(code);
+    }
+    if (hint) hint.textContent = text;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      if (hint) hint.textContent = 'Copy';
+    }, 1800);
+  });
 }
