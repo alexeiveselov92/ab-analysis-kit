@@ -12,7 +12,13 @@ export default defineConfig({
         'Declarative A/B experiment analysis in SQL + YAML. Watch the cumulative effect and its confidence interval converge, then read a WIN / LOSE / FLAT / INCONCLUSIVE verdict.',
       logo: { src: './src/assets/logomark.svg', alt: 'abkit' },
       favicon: '/favicon.svg',
-      customCss: ['./src/styles/brand.css', './src/styles/landing.css'],
+      // The picture a chat shows for a shared docs link (the landing sets its own).
+      head: [
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://abkit.pipelab.dev/og.png' } },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+      ],
+      customCss: ['./src/styles/brand.css'],
       // Brand uses dark terminal surfaces everywhere — keep code blocks dark on both themes.
       expressiveCode: {
         themes: ['github-dark'],

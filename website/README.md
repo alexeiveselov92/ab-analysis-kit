@@ -47,6 +47,7 @@ sample conversation come from a synthetic shop run through the real engine and t
 ```bash
 python website/scripts/demo_shop.py /tmp/shop --serve   # build it, run it, serve it on :47832
 python website/scripts/shoot_demo_shop.py               # retake public/shots/ (light, dark, phone)
+python website/scripts/make_og.py                       # remake public/og.png from them
 ```
 
 After a retake, check the numbers quoted in `src/pages/index.astro`. `public/shots/web-list-*.jpg` is
@@ -59,6 +60,7 @@ loaded by path from the repository README and from its copy on PyPI: never renam
 npm run build    # runs sync-docs, then astro build → ./dist (static)
 npm run preview  # serve ./dist locally
 npm run check    # astro type-check
+npm run check:links  # after a build: every internal link lands on a page that exists
 ```
 
 The build is fully static — copy `website/dist/` to any static host / nginx root

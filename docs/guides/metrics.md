@@ -54,8 +54,7 @@ maturity_days: 7                 # optional — days after entry before a value 
 ```
 
 Provide **exactly one** of `sql:` (inline; `query:` is an accepted alias) or
-`query_file:` (a path relative to the project root) — never both, never neither
-(declarative-config §3). The field names above are the authoritative pydantic
+`query_file:` (a path relative to the project root) — never both, never neither. The field names above are the authoritative pydantic
 model in `abkit/config/metric_config.py`.
 
 `abk init` scaffolds two runnable metrics you can copy — `example_signup_cr`
@@ -65,7 +64,7 @@ model in `abkit/config/metric_config.py`.
 
 `type` tells the loader which stats container to build; `columns` names the SQL
 result column for each role. Roles are validated against the type — a missing
-required role or an off-type role fails config-lint (declarative-config §3).
+required role or an off-type role fails config-lint.
 
 | `type`     | Required roles              | Optional roles          | What it models |
 |------------|-----------------------------|-------------------------|----------------|
@@ -94,7 +93,7 @@ Guidance per type:
 ## The one-row-per-unit + additive contract
 
 Every metric SQL must return **exactly one row per `unit_key`**, with columns
-that are **additive over the cumulative window** (declarative-config §3). This is
+that are **additive over the cumulative window**. This is
 the single contract that makes abkit's cumulative stabilization series correct.
 
 The window is **pinned-start / moving-end**: the left edge (`ab_start_date` /
@@ -116,7 +115,7 @@ points are the stabilization series you see in the report.
 Every metric SQL **must** import and use the packaged assignment macro. The
 correctness-critical cohort join, the cumulative-window filter, the exposure
 filter, and per-unit dedup all live in the macro once — so your metric SQL
-describes only its own aggregation (declarative-config §4):
+describes only its own aggregation:
 
 ```jinja
 {% import 'abkit_assignment.jinja' as ab %}
@@ -158,8 +157,7 @@ change numbers invisibly. The macro projects the cohort's columns under
 
 Metric SQL is rendered by `abkit/loaders/query_template.py` under
 **`StrictUndefined`** — referencing a variable that is not a built-in is a hard
-render error, never a silent empty string. The authoritative variables
-(declarative-config §5):
+render error, never a silent empty string. The authoritative variables:
 
 | Variable | Meaning |
 |---|---|
@@ -186,8 +184,7 @@ active profile (see [profiles / project setup](configuration.md)).
 
 **Built-ins win over caller context.** This is a deliberate, recorded deviation
 from the donor's context-wins behaviour: a context key that shadows an `ab_*`
-built-in raises a render error rather than silently changing the analysis window
-(declarative-config §5).
+built-in raises a render error rather than silently changing the analysis window.
 
 ## `is_main_metric` and the two-tier alpha
 
@@ -198,7 +195,7 @@ It is called out here because it changes the effective alpha applied to *this
 metric's* result.
 
 abkit applies a **two-tier Bonferroni** keyed off `is_main_metric`
-(declarative-config §6; `abkit/stats/correction.py`):
+(`abkit/stats/correction.py`):
 
 - the **main** metric is corrected as `adjust_alpha(alpha, groups, 1)`;
 - every **secondary** metric shares the secondary budget:
@@ -241,7 +238,7 @@ pre-period window `[start_ts − lookback, start_ts)` with the exposure filter
 dropped, and uses that pre-period `value` as the covariate, keyed by unit (units
 absent pre-period default to `0.0`). This reproduces the legacy CUPED semantics —
 the covariate is the metric's own pre-period value — at zero extra authoring
-cost (statistics-changes §5; declarative-config §3). Because CUPED needs no extra
+cost. Because CUPED needs no extra
 SQL, keep the metric a plain additive `sum(...)`.
 
 `covariate_lookback` rules enforced at config-lint

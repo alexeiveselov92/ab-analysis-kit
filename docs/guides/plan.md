@@ -4,7 +4,7 @@
 experiment worth launching, and how big must it be?* It is a read-only power and
 sizing calculator that reports, per comparison, the **required sample size**, the
 **achievable MDE**, and the **achieved power** — all at the exact effective alpha
-your `abk run` and readout will use (cli-and-dx §1).
+your `abk run` and readout will use.
 
 Think of it as the pre-launch sibling of [`abk validate`](validate.md): validate
 audits a *live* cohort's false-positive rate after data lands; plan sizes the

@@ -54,7 +54,7 @@ validate never resamples invented data.
 
 ## How the placebo split works
 
-The mechanism (aa-false-positive-matrix §1) is a standard permutation-A/A:
+The mechanism is a standard permutation-A/A:
 
 1. **Source = the experiment's own cohort**, rendered over the real cadence
    grid — the same grid, cadence, cohort, and metric SQL the pipeline uses. There is
@@ -81,7 +81,7 @@ The mechanism (aa-false-positive-matrix §1) is a standard permutation-A/A:
 5. Persist one `_ab_aa_runs` row **per cell**, then emit the recommendation.
 
 Seeds are derived from `("aa", experiment, metric, method_config_id, iteration)` with
-no wall-clock input (aa-false-positive-matrix §1), so the FPR numbers are a
+no wall-clock input, so the FPR numbers are a
 deterministic, reproducible invariant — the same command on the same data returns the
 same matrix.
 
@@ -123,7 +123,7 @@ Two consequences worth planning around:
 
 This is the headline of the matrix, because the abkit product **is** the daily
 cumulative chart, and a chart invites peeking. The matrix reports two FPRs side by
-side (aa-false-positive-matrix §3):
+side:
 
 - **single-look FPR** — significance at the **horizon cutoff only**. This is the
   honest fixed-horizon number.
@@ -150,7 +150,7 @@ may be subsampled (cap ~100 points, denser early); the matrix states the
 ## Reading the matrix — the three classic failures
 
 A worked matrix over the synthetic fixture (α = 5%, budget = α × 1.5 = 7.5%, 14-day
-grid; aa-false-positive-matrix §8):
+grid):
 
 | metric (kind) | method | single-look FPR | peeking FPR | power @ δ=15% | coverage | verdict |
 |---|---|---|---|---|---|---|
@@ -178,7 +178,7 @@ the peeking headline.
 
 If you set `sequential: {enabled: true}` on a sequential-eligible experiment (see the
 [sequential guide](sequential.md)), `abk validate` adds the **always-valid twin beside**
-the fixed peeking column (aa-false-positive-matrix §8.1). The always-valid confidence
+the fixed peeking column. The always-valid confidence
 sequence widens the CI so it is peeking-valid at _every_ look, pulling the
 optional-stopping hazard back toward ≈ α:
 
@@ -197,8 +197,7 @@ two-tier Bonferroni (compute-time) then a read-time family rule (Benjamini-Hochb
 or Holm since 0.8.0). Per-cell FPR is
 necessary but not sufficient, so `abk validate` can also sweep the empirical
 **family-wise error rate** and **false-discovery rate** over one shared union-cohort
-placebo assignment per iteration, under the _same_ composed rule the readout applies
-(aa-false-positive-matrix §8.1).
+placebo assignment per iteration, under the _same_ composed rule the readout applies.
 
 > **Behavior change in 0.2.0:** the family sweep is now **opt-in** via
 > `--family-sweep`. It used to run automatically on every multi-metric invocation,
@@ -281,8 +280,7 @@ Notes on behavior (aa-false-positive-matrix; validate.py):
 
 ## The `aa_fpr_budget` override
 
-`aa_fpr_budget` colors the FPR cells: green in-band, red out. It resolves in this order
-(aa-false-positive-matrix §"Budget bands"):
+`aa_fpr_budget` colors the FPR cells: green in-band, red out. It resolves in this order:
 
 1. the metric YAML `aa_fpr_budget:` field, then
 2. the project `statistics.aa_fpr_budget`, then
@@ -309,7 +307,7 @@ statistics:
 
 Validate persists one row **per cell** (`run_id = "{run_stamp}:{cell_hash}"`; no
 `ReplacingMergeTree` collapse). The table is informational and is **never pruned by
-`abk clean`** (aa-false-positive-matrix §7). Columns include:
+`abk clean`**. Columns include:
 
 `experiment`, `run_id`, `metric`, `method_name`, `method_params`, `method_config_id`,
 `mode` (the `--scoring` objective), `iterations`, `alpha` (the **effective

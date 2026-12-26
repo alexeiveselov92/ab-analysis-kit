@@ -12,8 +12,6 @@ in batch and `abk validate` measures false-positive cost, **explore is where you
 decide what the method should be** — by playing with it, not by editing YAML
 blind and re-running.
 
-> Governing contracts: `data-contract-and-reporting.md §5` and `cli-and-dx.md §2`.
-
 ## Run it
 
 ```bash
@@ -50,8 +48,7 @@ abk explore --select signup_test
 ```
 
 On a project with no computed rows yet, explore prints a friendly noop telling
-you to run `abk run` first, and exits — it does not create schema or invent data
-(`data-contract-and-reporting.md §5.1`, D2).
+you to run `abk run` first, and exits — it does not create schema or invent data.
 
 Freshness is whatever your last `abk run` produced. The cockpit header shows the
 latest `end_ts` / watermark so staleness is always visible. **explore is a
@@ -85,7 +82,7 @@ true` (`scheme: always_valid`), change this — see
 
 The knobs are **auto-derived from the live method's parameter specs**, so the
 rail always matches the method that's actually selected. It has two disclosure
-levels (`cli-and-dx.md §2`):
+levels:
 
 - **Basic** — the median-analyst surface: the method picker (choose `cuped-t-test`
   for CUPED), `test_type`, and `alpha`.
@@ -95,8 +92,7 @@ levels (`cli-and-dx.md §2`):
 
 What is **not** on the rail: sidedness and winsorization. The shipped stats core
 has no such parameters (p-values are two-sided; there is no winsor param), and
-the rail refuses to fake UI against math that doesn't exist
-(`data-contract-and-reporting.md §5.1`, D12).
+the rail refuses to fake UI against math that doesn't exist.
 
 ### Modes
 
@@ -191,7 +187,7 @@ is for the tuning loop; to make the calibration **stick for the whole team**, ru
 
 Nothing is written while you tune. **Apply is explore's sole mutation seam**, it
 is always explicit, and its order is **validate → archive → re-emit**
-(`explore.md` operator rule; `data-contract-and-reporting.md §5.1`):
+(PLACE):
 
 1. **Validate** — the edited config is validated as a whole (`ExperimentConfig`)
    before anything is written.

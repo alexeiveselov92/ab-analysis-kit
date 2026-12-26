@@ -10,6 +10,7 @@
     "build": "npm run sync && astro build",
     "preview": "astro preview",
     "check": "astro check",
+    "check:links": "node scripts/check-links.mjs",
     "check:demo-parity": "node scripts/check-demo-parity.mjs"
   },
   "dependencies": {

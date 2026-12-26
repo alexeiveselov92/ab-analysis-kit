@@ -13,8 +13,7 @@ field, which is the database key and must be globally unique across the project
 (experiments and metrics share one namespace). The filename is not the key.
 
 The authoritative field list is the pydantic model in
-`abkit/config/experiment_config.py`; the governing contract is
-declarative-config §2. This page documents every field that model accepts.
+`abkit/config/experiment_config.py`. This page documents every field that model accepts.
 
 ## Minimal experiment
 
@@ -175,8 +174,7 @@ cadence:
   - {every: 1d}                # daily thereafter
 ```
 
-A scalar and the equivalent single-segment schedule produce identical grids
-(cumulative-intervals §6).
+A scalar and the equivalent single-segment schedule produce identical grids.
 
 ### `interval_anchor`
 
@@ -227,8 +225,7 @@ incrementally-updated copy into `_ab_exposures` instead.
 
 - **`query_file`** or **`query`** — the assignment SQL. Provide exactly one
   (both, or neither, is an error). The query must SELECT `unit_key`, `variant`,
-  and an exposure timestamp (`exposure_ts`), optionally a `stratum`
-  (declarative-config §8).
+  and an exposure timestamp (`exposure_ts`), optionally a `stratum`.
 - **`added_filters`** (optional) — an extra SQL fragment appended to the
   packaged cohort WHERE clause. If set, it must start with `AND`. This is the
   only escape hatch for extra conditions.
@@ -362,7 +359,7 @@ method's parameter schema (for example `test_type`, `calculate_mde`,
 validate/plan time, never mid-run.
 
 **`method_config_id`** is a hash of the method name plus its non-default
-*identity* parameters (declarative-config §7). `alpha` is post-correction,
+*identity* parameters. `alpha` is post-correction,
 experiment-level, and is deliberately **not** part of this identity. Editing an
 identity-bearing parameter changes the id and **orphans the prior results
 series** — recompute, then prune with `abk clean --select <experiment>`.
@@ -371,7 +368,7 @@ series** — recompute, then prune with `abk clean --select <experiment>`.
 is set with the method param `covariate_lookback` (e.g. `14d`). The loader
 renders the same metric SQL a second time over the pre-period window
 `[start_ts - lookback, start_ts)` and uses that pre-period value as the
-covariate (declarative-config §3). Units absent from the pre-period default to
+covariate. Units absent from the pre-period default to
 `0`.
 
 ## Alpha and multiple-testing correction
@@ -385,7 +382,7 @@ covariate (declarative-config §3). Units absent from the pre-period default to
   secondary metrics); Benjamini-Hochberg (FDR) and Holm (FWER) are **read-time**
   rules applied across the experiment's metrics at every read — the rows keep
   the raw alpha, and under them a verdict may legitimately differ from the
-  interval stored beside it (declarative-config §6; the trade-offs are in
+  interval stored beside it (the trade-offs are in
   [Project setup](configuration.md#correction)).
 
 - **`guardrail_correction`** (optional, project or experiment) — `inherit`
@@ -393,8 +390,7 @@ covariate (declarative-config §3). Units absent from the pre-period default to
   `none` (the guardrail is tested at the **raw** alpha and leaves the secondary
   divisor, which also loosens alpha for the screening metrics that remain). A
   guardrail exists to catch harm, so correcting it makes you *less* likely to
-  catch it — but the flip moves persisted numbers, so it is opt-in
-  (declarative-config §6.1).
+  catch it — but the flip moves persisted numbers, so it is opt-in.
 - **`secondary_correction`** (optional, project or experiment) — the same
   choice for the **other** metrics (neither main nor guardrail). `inherit`
   (default) keeps them in the secondary tier; `none` tests them at the **raw**
@@ -402,7 +398,7 @@ covariate (declarative-config §3). Units absent from the pre-period default to
   main metric and the guardrails — tracking twenty exploratory metrics no longer
   weakens the safety checks. The price is honest: each uncorrected metric is a
   1-in-20 false alarm on its own, and the web marks it `no correction`. Treat a
-  clear change there as a lead to check, not a result (declarative-config §6.1).
+  clear change there as a lead to check, not a result.
 - **`contrasts`** (optional, experiment level) — `all_pairs` (default: every
   variant pair is compared and corrected for) or `vs_control` (only the `g−1`
   contrasts against the **control arm** — `assignment.control`, defaulting to
@@ -410,7 +406,7 @@ covariate (declarative-config §3). Units absent from the pre-period default to
   family multiplies every tier's alpha by `g/2` — ≈ +10 points of power at four
   arms — because you stop paying for treatment-vs-treatment comparisons you
   never make. Under `vs_control` those pairs are *not computed at all*: they
-  get no result rows and no verdicts (declarative-config §6.2).
+  get no result rows and no verdicts.
 
 ```yaml
 contrasts: vs_control            # all_pairs (default) | vs_control
@@ -432,7 +428,7 @@ false-positive rate. Accordingly:
   informational only.
 - Set `sequential: {enabled: true}` on a sequential-eligible method to get
   **always-valid (peeking-safe) confidence sequences**, so WIN / LOSE can be
-  read before the horizon (statistics-changes §4). Toggling `enabled` re-plans
+  read before the horizon. Toggling `enabled` re-plans
   the series; a bare `abk run` re-plans it for you.
 - **`scheme`** defaults to `always_valid`, which is the only implemented scheme.
   `scheme: alpha_spending` (group-sequential) is **not implemented** and is
@@ -474,7 +470,7 @@ interactively, open the cockpit with [`abk explore`](explore.md).
 `variants` accepts any number `>= 2` — the control is the first declared variant
 unless `assignment.control` names another, and abkit computes a full comparison
 for every DECLARED contrast: every pair under `all_pairs`, the
-control-vs-treatment ones under `vs_control` (declarative-config §2). A 3+-arm
+control-vs-treatment ones under `vs_control`. A 3+-arm
 experiment runs end to end: the pipeline computes every pair, the readout
 verdicts each one, and the HTML report shows a card per pair plus a **cross-arm
 overview** naming the leader and whether it separated from the other treatments

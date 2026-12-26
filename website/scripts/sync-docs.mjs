@@ -81,6 +81,16 @@ const DIR_TO_ROUTE = new Map([
 
 let warnings = 0;
 
+/** A repository file the site has no page for (a spec, the roadmap): link to it on GitHub. */
+const REPO = 'https://github.com/alexeiveselov92/ab-analysis-kit';
+function repoLink(target, srcRel) {
+  const [rawPath, anchor] = target.split(/(?=#)/);
+  const abs = path.posix.normalize(path.posix.join(path.posix.dirname(srcRel), rawPath));
+  if (abs.startsWith('..')) return undefined;
+  const isDir = rawPath.endsWith('/') || path.posix.extname(abs) === '';
+  return `${REPO}/${isDir ? 'tree' : 'blob'}/main/${abs.replace(/\/$/, '')}${anchor ?? ''}`;
+}
+
 /** Drop a leading YAML frontmatter block (the rules' `paths:`); Starlight gets its own. */
 function stripFrontmatter(content) {
   const m = content.match(/^---\n[\s\S]*?\n---\n/);
@@ -137,7 +147,8 @@ function rewriteLinks(body, srcRel) {
     if (!m) return whole;
     const url = m[1];
     const rest = m[2] || '';
-    const resolved = resolveLink(url, srcRel);
+    let resolved = resolveLink(url, srcRel);
+    if (resolved === undefined) resolved = repoLink(url, srcRel);
     if (resolved === null) return whole; // leave external/absolute/anchor as-is
     if (resolved === undefined) {
       warnings++;
@@ -147,6 +158,21 @@ function rewriteLinks(body, srcRel) {
     return `](${resolved}${rest})`;
   });
 }
+
+const NOT_FOUND = `---
+title: This page is not here
+template: splash
+editUrl: false
+---
+
+The address may have changed. Search with the box above, or start from one of these:
+
+- [Overview](/overview/): what abkit does and how a project is laid out
+- [Quickstart](/getting-started/quickstart/): a first verdict in about five minutes
+- [Compute methods](/guides/compute-methods/): which method fits which metric
+- [Connect your AI agent](/getting-started/ai-agents/)
+- [The home page](/)
+`;
 
 async function main() {
   await fs.rm(OUT, { recursive: true, force: true });
@@ -167,6 +193,8 @@ async function main() {
     await fs.mkdir(path.dirname(destAbs), { recursive: true });
     await fs.writeFile(destAbs, frontmatter + rewritten.replace(/^\n+/, ''), 'utf8');
   }
+
+  await fs.writeFile(path.join(OUT, '404.md'), NOT_FOUND, 'utf8');
 
   // ship referenced config examples as static downloads under /examples/, FLATTENED by
   // basename to match resolveLink's `/examples/<basename>` mapping. Walk recursively so the

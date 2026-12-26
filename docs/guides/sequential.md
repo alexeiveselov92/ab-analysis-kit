@@ -23,7 +23,7 @@ turn it on, and what changes when you do.
 Out of the box, `sequential.enabled` is `false`. Every row carries
 `ci_kind: fixed`, and the readout **refuses to call WIN, LOSE, or FLAT before the
 planned horizon** — a pre-horizon fixed-CI series is informational only
-(data-contract-and-reporting §1; the numeric rule is m3-implementation-plan D5(d)).
+(the numeric rule is m3-implementation-plan D5(d)).
 This is the "peeking is the product" discipline: rather than let you stop early on
 an invalid CI, abkit withholds the verdict until `is_horizon`, and the readout says
 so in its rationale:
@@ -80,8 +80,7 @@ took effect, not how you request it.
 
 ## What always-valid mode actually is
 
-It is an **experiment-level MODE transform, not a new method** (statistics-changes
-§4.1). abkit does not add a registry entry or special-case any method name — it
+It is an **experiment-level MODE transform, not a new method**. abkit does not add a registry entry or special-case any method name — it
 takes whatever `(effect, SE)` your configured method already produced and widens
 the interval into an always-valid confidence sequence.
 
@@ -104,7 +103,7 @@ Two facts worth internalizing:
 - **The always-valid CI is always strictly wider than the fixed CI.** That extra
   width is the honest price of anytime validity — roughly **~1.55× the fixed
   half-width** at the reference look, and somewhat wider (≈1.6-1.9×) at later
-  looks with more data (statistics-changes §4.1). You trade a bit of width for the
+  looks with more data. You trade a bit of width for the
   right to look whenever you want.
 - **The guarantee is exact if the estimate were exactly Gaussian, and
   asymptotic-anytime in practice.** It is *not* claimed as an exact finite-sample
@@ -210,8 +209,7 @@ especially for metrics with strong weekday/weekend structure.
 
 Sequential mode is the sanctioned path for **impatient, sub-day cadences**. A
 coarsening `cadence` schedule (dense early, then daily) can produce dozens of looks
-per day — exactly the peeking regime that fixed CIs cannot survive
-(cumulative-intervals §6). A sub-day cadence (densest step `< 1d`) also **requires
+per day — exactly the peeking regime that fixed CIs cannot survive. A sub-day cadence (densest step `< 1d`) also **requires
 `data_lag`** — you must declare your ingestion SLA so "which cutoffs are complete"
 is deterministic (see [experiments](experiments.md)):
 
@@ -236,7 +234,7 @@ One thing switches over automatically at sub-day grain: **the SRM gate**. Peekin
 a χ² goodness-of-fit test dozens of times a day would itself throw false SRM
 alarms, so for `cadence < 1d` abkit swaps χ² for an **anytime-valid
 Dirichlet-multinomial e-process** (Lindon & Malek, NeurIPS 2022), valid at every
-look by construction (statistics-changes §4.2). This is **cadence-dispatched by the
+look by construction. This is **cadence-dispatched by the
 driver, never configured** — you do not select it and there is no method name for
 it; daily-and-coarser experiments keep the χ² gate. Both use the same strict
 `0.001` gate.

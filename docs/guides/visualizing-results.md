@@ -1,8 +1,7 @@
 # Visualizing results in BI
 
 abkit writes everything it computes into internal `_ab_*` tables in your
-warehouse. **abkit owns the correct numbers, not the dashboard**
-(data-contract-and-reporting §3) — so there are two ways to see an experiment's
+warehouse. **abkit owns the correct numbers, not the dashboard** — so there are two ways to see an experiment's
 results:
 
 - **Self-contained HTML reports** — the quickest look. `abk run --report`
@@ -18,8 +17,7 @@ results:
   panels, point **any** BI tool at the results table and chart it with plain
   SQL (Grafana, Lightdash, Metabase, Superset, Redash, or a `clickhouse-client`
   / `psql` session). The results contract, `_ab_results`, is a stable,
-  BI-friendly warehouse table designed for exactly this
-  (data-contract-and-reporting §2). See [Connecting a BI tool](#connecting-a-bi-tool).
+  BI-friendly warehouse table designed for exactly this. See [Connecting a BI tool](#connecting-a-bi-tool).
 
 > **Want to change the method, not just look at it?** The HTML report is
 > read-only — it replays what already ran. To turn a method's knobs on the real
@@ -72,8 +70,7 @@ queries read from. The `abk init` seed names it `abkit_internal` (ClickHouse) or
 `abkit` (MySQL database / PostgreSQL schema); the BI recipes use
 `abkit_internal._ab_results` as a placeholder you replace with your own.
 
-The table you chart is **`_ab_results`** — the clean, greenfield BI contract
-(data-contract-and-reporting §2). One row per
+The table you chart is **`_ab_results`** — the clean, greenfield BI contract. One row per
 `(experiment, metric, variant-pair, method_config_id, end_ts)`, where `end_ts`
 is the cumulative-window cutoff (UTC, half-open/exclusive) and each point is
 cumulative from `start_ts`. Plotting `effect` and its `[left_bound, right_bound]`
@@ -130,8 +127,7 @@ them if you write your own, because getting one wrong makes the dashboard lie.
 
 3. **Compare `pvalue` to the row's own `alpha`, never `0.05`.** abkit applies a
    two-tier Bonferroni correction (main metrics vs secondary/guardrail metrics),
-   so the effective `alpha` differs per row and is stored per row
-   (data-contract-and-reporting §1). Hardcoding `alpha = 0.05` mis-reports every
+   so the effective `alpha` differs per row and is stored per row. Hardcoding `alpha = 0.05` mis-reports every
    secondary metric. Prefer abkit's own `reject` flag (`pvalue < alpha`), which
    encodes that per-row Bonferroni decision. The **read-time** schemes (opt-in
    `correction: benjamini_hochberg` or `holm`) are applied by the readout and
@@ -143,7 +139,7 @@ them if you write your own, because getting one wrong makes the dashboard lie.
 4. **Respect the peeking guard.** A fixed-horizon CI read *before* the planned
    horizon is **not** peeking-valid — treating it as a stop signal is exactly
    the optional-stopping error that [`abk validate`](validate.md) exists to
-   expose (data-contract-and-reporting §4). Fixed-horizon is the default;
+   expose. Fixed-horizon is the default;
    always-valid confidence sequences are opt-in per experiment via
    `sequential.enabled: true`, which stamps `ci_kind = always_valid` on the
    rows (`ci_kind` is an output column, not a config key). Trust a decision only when
@@ -189,7 +185,7 @@ assigned split — the randomization or the cohort query is broken. abkit blocks
 the decision when it fires (`decision_blocked = true`), and a significant effect
 on top of an SRM-failed experiment is **not** trustworthy. A plain effect
 dashboard won't necessarily surface `srm_flag`, so the CLI and HTML report are
-the canonical SRM gate (data-contract-and-reporting §6) — but you should still
+the canonical SRM gate — but you should still
 pin the [`srm_panel.sql`](../examples/bi/srm_panel.sql) red/green board **above**
 every effect chart. The gate runs at α = 0.001 (χ² at daily-and-coarser cadence;
 an anytime-valid multinomial test below one-day cadence). The *expected* split

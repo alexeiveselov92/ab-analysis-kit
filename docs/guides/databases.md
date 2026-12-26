@@ -176,7 +176,7 @@ shapes and semantics live one layer up and are identical across backends, which
 is why the same experiment produces the same results contract on ClickHouse,
 PostgreSQL, or MySQL.
 
-The internal state, in the internal location (architecture §6):
+The internal state, in the internal location:
 
 | Table | Role |
 |---|---|
@@ -202,8 +202,7 @@ the leftover columns.
 ## Referencing your data location in SQL
 
 In metric and assignment SQL, qualify tables with the location built-ins rather
-than hard-coding a database name, so the same SQL works across profiles
-(declarative-config §5):
+than hard-coding a database name, so the same SQL works across profiles:
 
 ```sql
 {% import 'abkit_assignment.jinja' as ab %}

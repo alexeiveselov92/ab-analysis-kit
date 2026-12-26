@@ -18,7 +18,13 @@
 }
 /* captions here are text people read: a step darker than the brand's --subtle */
 :root.landing-root {
-  --subtle: #766e61;
+  --subtle: #6f675b;
+  /* the verdict colours one step deeper: for white text on them, and for small text in them */
+  --win-fill: #127148;
+  --lose-fill: #c23a32;
+  --win-text: #127148;
+  --lose-text: #b5332b;
+  --iris-fill: #6a45c4;
   --shade: #1b1916; /* shadows: never the ink, which is light on the dark theme */
 }
 :root.landing-root[data-theme='dark'] {
@@ -27,6 +33,8 @@
   --ink: #f1ece2;
   --muted: #b3ab9c;
   --subtle: #9f9788;
+  --win-text: #4cc38f;
+  --lose-text: #f0837b;
   --shade: #000;
   --faint: #8a8373;
   --border: #36312a;
@@ -165,11 +173,11 @@
   transition: all 0.15s ease;
 }
 .btn-primary {
-  background: var(--iris);
+  background: var(--iris-fill);
   color: var(--on-color);
 }
 .btn-primary:hover {
-  background: var(--iris-700);
+  background: color-mix(in srgb, var(--iris-fill) 86%, #000);
 }
 
 /* ---------- hero ---------- */
@@ -341,17 +349,17 @@ a.badge:hover {
   color: var(--on-color);
 }
 .abk-demo-verdict.abk-v-win {
-  background: var(--win);
+  background: var(--win-fill);
 }
 .abk-demo-verdict.abk-v-lose {
-  background: var(--lose);
+  background: var(--lose-fill);
 }
 .abk-demo-verdict.abk-v-flat {
-  background: var(--flat);
+  background: color-mix(in srgb, var(--flat) 80%, #000);
 }
 .abk-demo-verdict.abk-v-inconclusive {
   background: var(--inconclusive);
-  color: var(--ink); /* amber needs dark text for AA contrast */
+  color: #1b1916; /* amber needs dark text, on the dark theme too */
 }
 .abk-demo-controls {
   display: grid;
@@ -416,11 +424,6 @@ a.badge:hover {
   background: var(--iris);
   border: 2px solid var(--surface);
 }
-.abk-demo-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 14px;
-}
 .abk-demo-btn {
   flex: 1;
   cursor: pointer;
@@ -455,7 +458,7 @@ a.badge:hover {
 
 /* ---------- works-with strip (reads from / feeds) ---------- */
 .io-strip-wrap {
-  padding-bottom: 4px;
+  padding-bottom: 12px;
 }
 .io-strip {
   display: flex;
@@ -464,7 +467,6 @@ a.badge:hover {
   gap: 14px 26px;
   padding: 20px 0;
   border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
 }
 .io-label {
   font-family: var(--mono);
@@ -682,17 +684,6 @@ a.badge:hover {
 }
 
 /* ---------- 02 compute — method cards ---------- */
-.method-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-}
-.method-name {
-  font-size: 18px;
-  font-weight: 700;
-  margin-bottom: 6px;
-  letter-spacing: -0.01em;
-}
 
 /* ---------- 03 stabilize — signature card ---------- */
 .sw {
@@ -762,13 +753,6 @@ a.badge:hover {
   height: 8px;
   border-radius: 50%;
   background: var(--vc);
-}
-.verdict-effect {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--fg-on-dark);
-  margin-bottom: 6px;
 }
 .verdict-desc {
   font-size: 15px;
@@ -844,13 +828,13 @@ a.badge:hover {
   font-weight: 600;
 }
 .aa-v-good {
-  color: var(--win);
+  color: var(--win-text);
 }
 .aa-v-warn {
-  color: color-mix(in srgb, var(--inconclusive) 62%, var(--ink));
+  color: color-mix(in srgb, var(--inconclusive) 55%, var(--ink));
 }
 .aa-v-bad {
-  color: var(--lose);
+  color: var(--lose-text);
 }
 .aa-num {
   font-family: var(--mono);
@@ -872,13 +856,10 @@ a.badge:hover {
   border-radius: 5px;
 }
 .aa-good {
-  background: var(--win);
-}
-.aa-warn {
-  background: var(--inconclusive);
+  background: var(--win-fill);
 }
 .aa-bad {
-  background: var(--lose);
+  background: var(--lose-fill);
 }
 .aa-legend {
   display: flex;
@@ -908,29 +889,12 @@ a.badge:hover {
   border-radius: 3px;
 }
 .aa-sw-good {
-  background: var(--win);
+  background: var(--win-fill);
 }
 .aa-sw-bad {
-  background: var(--lose);
+  background: var(--lose-fill);
 }
 
-/* ---------- 06 explore — cockpit mock ---------- */
-.cockpit {
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  overflow: hidden;
-  box-shadow: 0 30px 70px -40px color-mix(in srgb, var(--shade) 32%, transparent);
-  display: grid;
-  grid-template-columns: 230px 1fr;
-}
-.toggle {
-  width: 34px;
-  height: 20px;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--border) 55%, var(--subtle));
-  position: relative;
-  flex: none;
-}
 
 /* ---------- CTA band ---------- */
 .footer-cta-wrap {
@@ -939,7 +903,7 @@ a.badge:hover {
 .cta-band {
   position: relative;
   overflow: hidden;
-  background: var(--iris);
+  background: var(--iris-fill);
   border-radius: 20px;
   padding: 56px 48px;
   display: flex;
@@ -969,7 +933,7 @@ a.badge:hover {
 }
 .cta-copy p {
   font-size: 16px;
-  color: color-mix(in srgb, var(--on-color) 88%, var(--iris));
+  color: color-mix(in srgb, var(--on-color) 88%, var(--iris-fill));
   margin: 0;
   max-width: 52ch;
 }
@@ -1143,7 +1107,6 @@ a.badge:hover {
   .validate-grid {
     grid-template-columns: 1fr;
     gap: 32px;
-    padding-block: 48px;
   }
   .section {
     padding-block: 60px;
@@ -1158,13 +1121,6 @@ a.badge:hover {
   .hero .cta-row .btn {
     text-align: center;
   }
-  .method-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-  /* reset the 3-col edge trims for the 2-col layout */
-  .cockpit {
-    grid-template-columns: 1fr;
-  }
   .footer-grid {
     grid-template-columns: 1fr 1fr;
   }
@@ -1178,9 +1134,6 @@ a.badge:hover {
   }
   .verdict-grid {
     grid-template-columns: 1fr 1fr;
-  }
-  .method-grid {
-    grid-template-columns: 1fr;
   }
   .hd-stats {
     flex-wrap: wrap;
@@ -1453,11 +1406,11 @@ a.badge:hover {
   font-weight: 600;
 }
 .chat-fix {
-  color: color-mix(in srgb, var(--lose) 82%, var(--ink));
+  color: var(--lose-text);
   background: color-mix(in srgb, var(--lose) 14%, transparent);
 }
 .chat-ship {
-  color: color-mix(in srgb, var(--win) 72%, var(--ink));
+  color: var(--win-text);
   background: color-mix(in srgb, var(--win) 15%, transparent);
 }
 .chat .chat-note {
@@ -1521,7 +1474,7 @@ a.badge:hover {
   display: flex;
   justify-content: space-between;
   gap: 20px;
-  padding: 18px 2px;
+  padding: 18px 0;
   font-size: 17px;
   font-weight: 600;
   cursor: pointer;
@@ -1598,4 +1551,216 @@ a.badge:hover {
 }
 .footer-cta-wrap {
   padding-bottom: 56px;
+}
+
+/* ---------- keyboard: the skip link and the menu ---------- */
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -60px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--paper);
+}
+.skip:focus {
+  top: 12px;
+}
+.nav-toggle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (min-width: 881px) {
+  .nav-toggle {
+    display: none;
+  }
+}
+.nav-toggle:focus-visible ~ .hamburger {
+  outline: 2px solid var(--iris);
+  outline-offset: -2px;
+  border-radius: 9px;
+}
+
+/* ---------- the demo's invitation ---------- */
+.hd-try {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.hd-try p {
+  margin: 0 auto 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.hd-try .abk-demo-btn {
+  flex: none;
+  width: auto;
+  padding: 7px 12px;
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.hd-try + .abk-demo-controls {
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* ---------- a test beside its metric ---------- */
+.term-tabs {
+  gap: 4px;
+  padding: 0 10px;
+}
+.term-tabs button {
+  padding: 12px 12px 11px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--term-text) 72%, var(--term-bg));
+  cursor: pointer;
+}
+.term-tabs button:hover,
+.term-tabs button[aria-selected='true'] {
+  color: var(--term-text);
+}
+.term-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--iris-on-dark, #b9a4f0);
+}
+.landing .term-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.term-path {
+  margin: 0;
+  padding: 16px 22px 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: color-mix(in srgb, var(--term-text) 72%, var(--term-bg));
+}
+.term-path + .term-body {
+  padding-top: 12px;
+}
+
+/* ---------- the last block: four commands ---------- */
+.cta-band {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  gap: 48px;
+}
+.cta-copy p {
+  line-height: 1.5;
+}
+.cta-copy .cta-actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-top: 26px;
+}
+.cta-term {
+  position: relative;
+  box-shadow: none;
+}
+.cta-term .term-bar {
+  justify-content: space-between;
+}
+.term-copy {
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--term-text);
+  cursor: pointer;
+}
+.term-copy .copy-hint {
+  color: inherit;
+}
+.landing .term-copy:hover {
+  text-decoration: underline;
+}
+.cta-steps {
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+.cta-steps li {
+  padding-left: 18px;
+  text-indent: -18px;
+}
+.cta-steps li::before {
+  content: '$ ';
+  color: var(--win-on-dark);
+}
+.cta-steps code {
+  font-family: var(--mono);
+}
+.cta-steps code span {
+  white-space: nowrap;
+}
+@media (max-width: 880px) {
+  .cta-band {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
+@media (max-width: 560px) {
+  .methods {
+    margin-top: 48px;
+  }
+  .validate-grid {
+    gap: 28px;
+  }
+  .aa-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .aa-legend .aa-source {
+    margin-left: 0;
+  }
+  /* code fits the screen instead of being cut at its edge */
+  .term-body.code {
+    padding-inline: 14px;
+    font-size: clamp(9px, 2.62vw, 11.5px);
+  }
+  .term-path {
+    padding-inline: 14px;
+  }
+  .cta-steps {
+    padding-inline: 14px;
+    font-size: 11px;
+  }
+  .cta-copy .cta-actions {
+    flex-direction: column;
+  }
+}
+@media (max-width: 560px) {
+  .hd-try {
+    flex-wrap: wrap;
+  }
+  .hd-try p {
+    flex: 1 0 100%;
+  }
+  .hd-try .abk-demo-btn {
+    flex: 1;
+  }
+  .db-badges {
+    gap: 10px 14px;
+  }
+  .io-feeds {
+    gap: 8px 18px;
+  }
+  .hd-ci {
+    flex: 1 0 100%;
+  }
 }
